@@ -725,6 +725,7 @@ BResult WCacheManager::Stat(uint16_t ptId, const Key &key, CacheObjStat &cacheOb
     if (sliceRef != nullptr) {
         cacheObjStat.size = sliceRef->GetSlice()->GetLength();
         cacheObjStat.time = time(nullptr);
+        cacheObjStat.sessionId = sliceRef->GetSlice()->GetSessionId();
         sliceRef->Release();
         return BIO_OK;
     }

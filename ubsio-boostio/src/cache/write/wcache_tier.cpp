@@ -113,6 +113,7 @@ BResult WCacheTier::Write(const Key &key, const WCacheSlicePtr &slice, const Sli
         }
     }
 
+    dataSlice->SetSessionId(slice->GetSessionId());
     destSliceRef = MakeRef<WCacheSliceRef>(dataSlice, SLICE_PENDING);
     ChkTrueNot(destSliceRef != nullptr, BIO_INNER_RETRY);
     LOG_DEBUG("Wcache write memory success, key: " << key << ".");

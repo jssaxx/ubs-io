@@ -38,7 +38,14 @@ public:
 
     BResult List(const char *prefix, std::unordered_map<std::string, ObjStat> &objStat) override;
 
+    BResult PutWithSession(const UbsioKvObjectPut &request) override;
+
+    BResult StatWithSession(const char *key, UbsioKvObjectStat &info) override;
+
 private:
+    BResult WriteSessionAttribute(int32_t fd, const UbsioKvObjectPut &request) const;
+    BResult PublishSessionFile(const UbsioKvObjectPut &request, const std::string &temporaryPath,
+        const std::string &finalPath, int32_t fd) const;
     using Sha256Function = unsigned char *(*)(const unsigned char *data, size_t len, unsigned char *digest);
 
     BResult BuildHash(const char *key, std::string &hashHex) const;

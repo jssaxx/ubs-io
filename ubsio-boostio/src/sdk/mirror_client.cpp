@@ -994,6 +994,7 @@ BResult MirrorClient::PreparePutWithSpace(MirrorPut &param, CmPtInfo &ptEntry, C
     req->tenantId = param.attr.mTenantId;
     req->affinity = param.attr.affinity;
     req->strategy = param.attr.strategy;
+    req->session = param.session;
     CopyKey(req->key, param.key, KEY_MAX_SIZE);
     req->length = param.length;
     req->mrKey = net::BioClientNet::Instance()->GetLocalMrKey();
@@ -1801,13 +1802,14 @@ BResult MirrorClient::StatObject(const char *key, const ObjLocation &location, O
     return ret;
 }
 
-BResult MirrorClient::BatchStat(const char **keys, ObjLocation *locations, uint32_t count, BatchObjStat *stats)
+BResult MirrorClient::BatchStat(const char **keys, ObjLocation *locations, uint32_t count, BatchObjStat *stats,
+    char *const *sessions)
 {
     if (UNLIKELY(mMode != STANDALONE)) {
         CLIENT_LOG_WARN("Batch stat only supports standalone deployment.");
         return BIO_INVALID_PARAM;
     }
-    return agent::BioClientAgent::Instance()->BatchStatLocalSync(keys, locations, count, stats);
+    return agent::BioClientAgent::Instance()->BatchStatLocalSync(keys, locations, count, stats, sessions);
 }
 
 BResult MirrorClient::StatObjectImpl(const char *key, const ObjLocation &location, ObjStat &stat)
@@ -2316,6 +2318,7 @@ void MirrorClient::ConstructPutReq(PutRequest *req, CmPtInfo &ptEntry, MirrorPut
     req->tenantId = param.attr.mTenantId;
     req->affinity = param.attr.affinity;
     req->strategy = param.attr.strategy;
+    req->session = param.session;
     CopyKey(req->key, param.key, KEY_MAX_SIZE);
     req->length = param.length;
     req->flowId = flowId;
@@ -2346,6 +2349,7 @@ void MirrorClient::ConstructPutReq(PutRequest *req, CmPtInfo &ptEntry, MirrorPut
     req->tenantId = param.attr.mTenantId;
     req->affinity = param.attr.affinity;
     req->strategy = param.attr.strategy;
+    req->session = param.session;
     CopyKey(req->key, param.key, KEY_MAX_SIZE);
     req->length = param.length;
     req->flowId = flowId;

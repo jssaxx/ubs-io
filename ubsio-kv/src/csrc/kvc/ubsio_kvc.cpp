@@ -205,7 +205,8 @@ UBSIO_API void UbsioKvCacheExit(void)
     KvcExit();
 }
 
-UBSIO_API int32_t UbsioKvCachePut(const char *key, void *buf, size_t length, uint32_t flags)
+UBSIO_API int32_t UbsioKvCachePut(const char *key, void *buf, size_t length, uint32_t flags,
+    const char *session)
 {
     if (UNLIKELY(key == nullptr || buf == nullptr || length == 0)) {
         LOG_ERROR("Invalid parameter, length:" << length);
@@ -215,7 +216,11 @@ UBSIO_API int32_t UbsioKvCachePut(const char *key, void *buf, size_t length, uin
         LOG_ERROR("Invalid parameter");
         return UBSIO_KVC_INVALID_PARAM;
     }
-    return KvcPutData(key, buf, length, flags);
+    if (session != nullptr && strnlen(session, UBSIO_KV_SESSION_BUFFER_SIZE) > UBSIO_KV_MAX_SESSION_BYTES) {
+        LOG_ERROR("Session exceeds maximum length:" << UBSIO_KV_MAX_SESSION_BYTES << ".");
+        return UBSIO_KVC_INVALID_PARAM;
+    }
+    return KvcPutData(key, buf, length, flags, session);
 }
 
 UBSIO_API int32_t UbsioKvCacheBatchPut(const char **keys, 
@@ -223,7 +228,8 @@ UBSIO_API int32_t UbsioKvCacheBatchPut(const char **keys,
                                         void **bufs, 
                                         size_t *lengths, 
                                         int *results, 
-                                        uint32_t flags) 
+                                        uint32_t flags,
+                                        const char *const *sessions)
  { 
     if (keys == nullptr || bufs == nullptr || lengths == nullptr || results == nullptr) { 
         LOG_ERROR("Invalid params, keysCount: " << keysCount); 
@@ -254,12 +260,17 @@ UBSIO_API int32_t UbsioKvCacheBatchPut(const char **keys,
             LOG_ERROR("Get invalid bufs address [" << i << "]"); 
             return UBSIO_KVC_INVALID_PARAM; 
         } 
+        if (sessions != nullptr && sessions[i] != nullptr &&
+            strnlen(sessions[i], UBSIO_KV_SESSION_BUFFER_SIZE) > UBSIO_KV_MAX_SESSION_BYTES) {
+            LOG_ERROR("Session exceeds maximum length, item:" << i << ".");
+            return UBSIO_KVC_INVALID_PARAM;
+        }
         key_vector.emplace_back(keys[i]); 
         bufs_vector.emplace_back(bufs[i]); 
         lengths_vector.emplace_back(lengths[i]); 
     } 
  
-    auto ret = KvcBatchPutData(key_vector, bufs_vector, lengths_vector, batchResult, flags); 
+    auto ret = KvcBatchPutData(key_vector, bufs_vector, lengths_vector, batchResult, flags, sessions);
     if (ret != UBSIO_KVC_OK) { 
         LOG_ERROR("batch put failed, keysCount: " << keysCount); 
         return UBSIO_KVC_ERR; 
@@ -435,17 +446,26 @@ UBSIO_API int32_t UbsioKvCacheBatchGet(const char **keys,
 }
 
 UBSIO_API int32_t UbsioKvCacheBatchStat(const char **keys, uint32_t keysCount, UbsioKvBatchStat *stats,
-    uint32_t flags)
+    uint32_t flags, char *const *sessions)
 {
     if (UNLIKELY(!IsBatchStatRequestValid(keys, keysCount, stats, flags))) {
         return UBSIO_KVC_INVALID_PARAM;
     }
 
+    if (sessions != nullptr) {
+        for (uint32_t index = 0; index < keysCount; ++index) {
+            if (sessions[index] == nullptr) {
+                LOG_ERROR("Invalid Session output buffer, item:" << index << ".");
+                return UBSIO_KVC_INVALID_PARAM;
+            }
+            sessions[index][0] = '\0';
+        }
+    }
     static thread_local std::vector<ObjLocation> locations;
     if (UNLIKELY(!PrepareBatchStatLocations(keys, keysCount, locations))) {
         return UBSIO_KVC_BIO_ERR;
     }
-    auto ret = DlBioSdkApi::BatchStat(DEFAULT_TENANT_ID, keys, locations.data(), keysCount, stats);
+    auto ret = DlBioSdkApi::BatchStat(DEFAULT_TENANT_ID, keys, locations.data(), keysCount, stats, sessions);
     if (UNLIKELY(ret != RET_CACHE_OK)) {
         LOG_ERROR("Bio batch stat failed, ret:" << ret << ", keys count:" << keysCount << ".");
         return UBSIO_KVC_BIO_ERR;

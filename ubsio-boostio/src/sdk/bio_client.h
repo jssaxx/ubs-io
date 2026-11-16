@@ -141,9 +141,10 @@ public:
         return mMirror->StatObject(key, location, stat);
     }
 
-    inline BResult BatchStat(const char **keys, ObjLocation *locations, uint32_t count, BatchObjStat *stats)
+    inline BResult BatchStat(const char **keys, ObjLocation *locations, uint32_t count, BatchObjStat *stats,
+        char *const *sessions = nullptr)
     {
-        return mMirror->BatchStat(keys, locations, count, stats);
+        return mMirror->BatchStat(keys, locations, count, stats, sessions);
     }
 
     inline BResult BatchExist(const char *key[], ObjLocation location[], uint32_t count, bool *result)

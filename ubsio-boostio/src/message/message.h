@@ -265,6 +265,11 @@ typedef struct {
 
 /* Put */
 typedef struct {
+    uint32_t length;
+    char value[UBSIO_KV_MAX_SESSION_BYTES];
+} PutSessionMetadata;
+
+typedef struct {
     RequestComm comm;
     uint64_t tenantId;
     uint8_t affinity;
@@ -286,6 +291,7 @@ typedef struct {
     uint64_t quotaNid;
     uint64_t quotaCid;
     uint32_t dataCrc;
+    PutSessionMetadata session;
     char sliceBuf[0];
 } PutRequest;
 

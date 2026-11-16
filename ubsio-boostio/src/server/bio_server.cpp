@@ -1995,10 +1995,11 @@ int32_t Stat(StatRequest *req, StatResponse *rsp)
     return static_cast<int32_t>(ret);
 }
 
-int32_t BatchStat(const char **keys, ObjLocation *locations, uint32_t count, BatchObjStat *stats)
+int32_t BatchStat(const char **keys, ObjLocation *locations, uint32_t count, BatchObjStat *stats,
+    char *const *sessions)
 {
     return static_cast<int32_t>(
-        BioServer::Instance()->GetMirrorServer()->BatchStatConvergence(keys, locations, count, stats));
+        BioServer::Instance()->GetMirrorServer()->BatchStatConvergence(keys, locations, count, stats, sessions));
 }
 
 int32_t Load(LoadRequest *req)

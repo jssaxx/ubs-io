@@ -13,6 +13,7 @@
 #ifndef BOOSTIO_CACHE_DEF_H
 #define BOOSTIO_CACHE_DEF_H
 
+#include "session_metadata.h"
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -102,8 +103,12 @@ struct CacheAttr {
 };
 
 struct CacheObjStat {
+    CacheObjStat(uint64_t objectSize = 0, time_t objectTime = 0) : size(objectSize), time(objectTime) {}
+
     uint64_t size; // value size
     time_t time;   // modify time;
+    bool withSession{false};
+    SessionIdPtr sessionId;
 };
 }
 }

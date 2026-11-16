@@ -16,6 +16,7 @@
 #include <string>
 #include <unordered_map>
 
+#include "underfs_object_metadata.h"
 #include "bio_err.h"
 #include "bio_ref.h"
 
@@ -56,6 +57,16 @@ public:
     virtual BResult Stat(const char *key, ObjStat &objStat) = 0;
 
     virtual BResult List(const char *prefix, std::unordered_map<std::string, ObjStat> &objStat) = 0;
+
+    virtual BResult PutWithSession(const UbsioKvObjectPut &)
+    {
+        return BIO_ERR;
+    }
+
+    virtual BResult StatWithSession(const char *, UbsioKvObjectStat &)
+    {
+        return BIO_ERR;
+    }
 
 protected:
     bool mInited{ false };

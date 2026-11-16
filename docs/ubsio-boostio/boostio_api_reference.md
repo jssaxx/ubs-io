@@ -2983,3 +2983,14 @@ CResult BioAddDisk\(const char \*diskPath\)
 # 版权说明<a name="ZH-CN_TOPIC_0000002553669131"></a>
 
 Copyright \(c\) Huawei Technologies Co., Ltd. 2026. All rights reserved.
+
+
+## 原 Put/Stat 接口的可选 Session
+
+`BioPut` 末尾增加 `const char *session`，`BioStat`、`BioBatchStat` 末尾增加 `char *session` / `char *const *sessions` 输出，操作名称不变。C++ 默认空参数保持原调用写法，C 显式传 NULL；调用方与库需配套重编译，旧二进制不兼容。
+
+Session 为以 `\0` 结尾的普通字符串，最多 256 字节内容（不含结束符），不支持内嵌 `\0`；NULL/空串表示普通写入。Stat 的输出缓冲区由调用方提供，每项至少 `UBSIO_KV_SESSION_BUFFER_SIZE`（257）字节，成功但无 Session 或逐项失败时为空串；输出指针为 NULL 表示不查询 Session。
+
+非空 Session 限定 standalone + local UnderFS + 无 BDM 盘。SDK 在申请写入资源前校验模式及长度（最多 256 字节），按原 PutRequest/WCache 链路传递；Session 与具体驻留 slice 关联，发布索引前安装，原后台刷盘时与数据一起写入 xattr。普通无 Session 的模式和 BDM 格式不变。
+
+查询 Session 时先取 WCache 条目的 size/Session，miss 后取文件属性；不请求 Session 的 Stat 不增加 xattr 查询。带 Session 输出的单 Stat 复用 BatchStat 单项路径，只保证 size/Session，time 为 0；需要原修改时间时使用不带 Session 输出的 Stat。数据读取继续使用原 Get/BatchGet，没有新增直读文件接口。

@@ -104,7 +104,8 @@ public:
     BResult GetConvergence(GetRequest &req, GetResponse &rsp);
     BResult BatchGetConvergence(BatchGetRequest &req, BatchGetResponse &rsp);
     BResult BatchGetConvergenceParallel(BatchGetRequest &req, BatchGetResponse &rsp);
-    BResult BatchStatConvergence(const char **keys, ObjLocation *locations, uint32_t count, BatchObjStat *stats);
+    BResult BatchStatConvergence(const char **keys, ObjLocation *locations, uint32_t count, BatchObjStat *stats,
+        char *const *sessions = nullptr);
     BResult BatchExistStandalone(const char **keys, ObjLocation *locations, uint32_t count, bool *results);
     BResult BatchExistConvergence(BatchExistRequest &req, BatchExistResponse &rsp);
     BResult ParseKeyAddr(const Key &key, uint16_t ptId, BatchKeyAddrInfo *info);
@@ -121,12 +122,17 @@ public:
     void GetUnderFsBatchEntryWithScratch(GetKeyInfo &keyInfo, const std::function<void()> &complete);
     RCacheSlicePtr MakeUnderFsBatchGetSlice(const GetKeyInfo &keyInfo, uintptr_t address);
     BResult ReadUnderFsBatchEntry(GetKeyInfo &keyInfo, const RCacheSlicePtr &sliceP);
+    struct BatchStatContext {
+        std::vector<uint32_t> missIndices;
+        char *const *sessions;
+    };
     void PrepareBatchStatEntry(const char *key, const ObjLocation &location, BatchObjStat &stat, uint32_t index,
-        std::vector<uint32_t> &missIndices);
-    void FillBatchStatResult(const char *key, BResult result, const CacheObjStat &cacheStat, BatchObjStat &stat);
+        BatchStatContext &context);
+    void FillBatchStatResult(const char *key, BResult result, const CacheObjStat &cacheStat, BatchObjStat &stat,
+        char *session);
     BResult DispatchUnderFsBatchStatEntries(const char **keys, BatchObjStat *stats,
-        const std::vector<uint32_t> &missIndices);
-    void GetUnderFsBatchStatEntry(const char *key, BatchObjStat &stat);
+        const std::vector<uint32_t> &missIndices, char *const *sessions);
+    void GetUnderFsBatchStatEntry(const char *key, BatchObjStat &stat, char *session);
     void PrepareBatchExistEntries(const char **keys, ObjLocation *locations, uint32_t count, bool *results,
         std::vector<uint32_t> &missIndices);
     BResult DispatchUnderFsBatchExistEntries(const char **keys, bool *results,

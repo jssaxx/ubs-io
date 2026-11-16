@@ -48,6 +48,10 @@ int32_t UfsInit();
 
 void UfsStop();
 
+int32_t UfsPutWithSession(const UbsioKvObjectPut *request);
+
+int32_t UfsStatWithSession(const char *key, UbsioKvObjectStat *info);
+
 int32_t UfsPut(const char *key, const char *value, const size_t len);
 
 int32_t UfsGet(const char *key, char *value, const size_t len, const uint64_t off);

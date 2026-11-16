@@ -32,10 +32,13 @@ using BioCreateCacheFunc = CResult (*)(CacheDescriptor desc);
 using BioCalLocationFunc = CResult (*)(uint64_t tenantId, uint64_t objectId, ObjLocation *location);
 using BioGetFunc = CResult (*)(uint64_t tenantId, const char *key, uint64_t offset, uint64_t length, ObjLocation location,
                            char *value, uint64_t *realLength);
-using BioPutFunc = CResult (*)(uint64_t tenantId, const char *key, const char *value, uint64_t length, ObjLocation location);
-using BioStatFunc = CResult (*)(uint64_t tenantId, const char *key, ObjLocation location, ObjStat *stat);
+using BioPutFunc = CResult (*)(uint64_t tenantId, const char *key, const char *value,
+    uint64_t length, ObjLocation location,
+    const char *session);
+using BioStatFunc = CResult (*)(uint64_t tenantId, const char *key, ObjLocation location, ObjStat *stat,
+    char *session);
 using BioBatchStatFunc = CResult (*)(uint64_t tenantId, const char **keys, ObjLocation *locations, uint32_t count,
-    BatchObjStat *stats);
+    BatchObjStat *stats, char *const *sessions);
 using BioBatchGetFunc = CResult (*)(uint64_t tenantId, const char **keys, const uint32_t count, uint64_t *offsets,
                                 uint64_t *lengths, ObjLocation *locations, uintptr_t *valueAddrs, uint64_t *realLengths, int32_t *results);
 using BioBatchExistFunc = CResult (*)(uint64_t tenantId, const char *key[], ObjLocation location[], uint32_t count, bool result[]);
@@ -83,20 +86,22 @@ public:
         return static_cast<CResult>(pBioGet(tenantId, key, offset, length, location, value, realLength));
     }
 
-    static CResult Put(uint64_t tenantId, const char *key, const char *value, uint64_t length, ObjLocation location)
+    static CResult Put(uint64_t tenantId, const char *key, const char *value, uint64_t length, ObjLocation location,
+        const char *session = nullptr)
     {
-        return static_cast<CResult>(pBioPut(tenantId, key, value, length, location));
+        return static_cast<CResult>(pBioPut(tenantId, key, value, length, location, session));
     }
 
-    static CResult Stat(uint64_t tenantId, const char *key, ObjLocation location, ObjStat *stat)
+    static CResult Stat(uint64_t tenantId, const char *key, ObjLocation location, ObjStat *stat,
+        char *session = nullptr)
     {
-        return static_cast<CResult>(pBioStat(tenantId, key, location, stat));
+        return static_cast<CResult>(pBioStat(tenantId, key, location, stat, session));
     }
 
     static CResult BatchStat(uint64_t tenantId, const char **keys, ObjLocation *locations, uint32_t count,
-        BatchObjStat *stats)
+        BatchObjStat *stats, char *const *sessions = nullptr)
     {
-        return static_cast<CResult>(pBioBatchStat(tenantId, keys, locations, count, stats));
+        return static_cast<CResult>(pBioBatchStat(tenantId, keys, locations, count, stats, sessions));
     }
 
     static CResult BatchExist(uint64_t tenantId, const char *key[], ObjLocation location[], uint32_t count, bool result[])

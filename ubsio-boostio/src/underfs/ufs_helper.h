@@ -13,6 +13,7 @@
 #ifndef BOOSTIO_UFS_HELPER_H
 #define BOOSTIO_UFS_HELPER_H
 
+#include "session_metadata.h"
 #include <string>
 #include <unordered_map>
 #include <functional>
@@ -85,6 +86,16 @@ namespace bio {
                 return;
             }
             stopOp();
+        }
+
+        BResult Put(const char *key, const char *value, size_t len, const SessionIdPtr &sessionId)
+        {
+            if (sessionId == nullptr || sessionId->empty()) {
+                return Put(key, value, len);
+            }
+            const UbsioKvObjectPut request{key, value, static_cast<uint64_t>(len), sessionId->data(),
+                static_cast<uint32_t>(sessionId->size()), BIO_ERR};
+            return PutWithSession(request);
         }
 
         BResult Put(const char *key, const char *value, const size_t len)
@@ -190,6 +201,16 @@ namespace bio {
             return BIO_OK;
         }
 
+        BResult PutWithSession(const UbsioKvObjectPut &request)
+        {
+            return putWithSessionOp == nullptr ? BIO_NOT_READY : putWithSessionOp(&request);
+        }
+
+        BResult StatWithSession(const char *key, UbsioKvObjectStat &info)
+        {
+            return statWithSessionOp == nullptr ? BIO_NOT_READY : statWithSessionOp(key, &info);
+        }
+
         DEFINE_REF_COUNT_FUNCTIONS;
 
     private:
@@ -206,6 +227,8 @@ namespace bio {
 
         BResult InitOperations()
         {
+            putWithSessionOp = reinterpret_cast<PutWithSessionFuncPtr>(dlsym(handler, "UfsPutWithSession"));
+            statWithSessionOp = reinterpret_cast<StatWithSessionFuncPtr>(dlsym(handler, "UfsStatWithSession"));
             if ((initOp = reinterpret_cast<InitFuncPtr>(LoadFunction("UfsInit"))) == nullptr) {
                 return BIO_INNER_ERR;
             }
@@ -240,6 +263,11 @@ namespace bio {
             }
             return BIO_OK;
         }
+
+        using PutWithSessionFuncPtr = int32_t (*)(const UbsioKvObjectPut *);
+        using StatWithSessionFuncPtr = int32_t (*)(const char *, UbsioKvObjectStat *);
+        PutWithSessionFuncPtr putWithSessionOp = nullptr;
+        StatWithSessionFuncPtr statWithSessionOp = nullptr;
 
         using InitFuncPtr = int (*)();
         using StopFuncPtr = void (*)();

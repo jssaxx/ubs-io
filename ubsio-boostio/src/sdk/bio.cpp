@@ -150,7 +150,8 @@ CResult Bio::CalculateLocation(uint64_t objectId, ObjLocation &location)
     return ToCResult(gClient->CalculateLocation(objectId, mAffinity, location));
 }
 
-CResult Bio::Put(const char *key, const char *value, uint64_t length, const ObjLocation &location)
+CResult Bio::Put(const char *key, const char *value, uint64_t length, const ObjLocation &location,
+    const char *session)
 {
     if (UNLIKELY(!gClient->Ready())) {
         return RET_CACHE_NOT_READY;
@@ -161,10 +162,27 @@ CResult Bio::Put(const char *key, const char *value, uint64_t length, const ObjL
         return RET_CACHE_EPERM;
     }
 
-    StatisticPutIoSize(length);
-    BIO_TRACE_START(SDK_TRACE_PUT);
     MirrorClient::MirrorPut param = { { mTenantId, mAffinity, mStrategy }, const_cast<char *>(key),
         const_cast<char *>(value), length, location, 0 };
+    if (session != nullptr) {
+        const size_t sessionLength = strnlen(session, UBSIO_KV_SESSION_BUFFER_SIZE);
+        if (sessionLength > UBSIO_KV_MAX_SESSION_BYTES) {
+            CLIENT_LOG_WARN("Session exceeds maximum length:" << UBSIO_KV_MAX_SESSION_BYTES << ".");
+            return RET_CACHE_EPERM;
+        }
+        if (sessionLength != 0 && gClient->GetMode() != STANDALONE) {
+            CLIENT_LOG_WARN("Session Put requires standalone mode.");
+            return RET_CACHE_EPERM;
+        }
+        param.session.length = static_cast<uint32_t>(sessionLength);
+        if (sessionLength != 0 && memcpy_s(param.session.value, sizeof(param.session.value),
+            session, sessionLength) != BIO_OK) {
+            CLIENT_LOG_WARN("Copy Put Session failed, length:" << sessionLength << ".");
+            return RET_CACHE_EPERM;
+        }
+    }
+    StatisticPutIoSize(length);
+    BIO_TRACE_START(SDK_TRACE_PUT);
     BResult ret = gClient->Put(param);
     BIO_TRACE_END(SDK_TRACE_PUT, ret);
     CResult cRet = ToCResult(ret);
@@ -443,7 +461,8 @@ CResult Bio::ListAll(const char *prefix, std::unordered_map<std::string, ObjStat
     return ToCResult(ret);
 }
 
-CResult Bio::Stat(const char *key, const ObjLocation &location, ObjStat &stat)
+CResult Bio::Stat(const char *key, const ObjLocation &location, ObjStat &stat,
+    char *session)
 {
     if (UNLIKELY(!gClient->Ready())) {
         return RET_CACHE_NOT_READY;
@@ -454,13 +473,28 @@ CResult Bio::Stat(const char *key, const ObjLocation &location, ObjStat &stat)
         return RET_CACHE_EPERM;
     }
 
+    if (session != nullptr) {
+        BatchObjStat result{};
+        ObjLocation mutableLocation = location;
+        constexpr uint32_t SINGLE_STAT_COUNT = 1;
+        char *sessionOutputs[] = {session};
+        auto ret = BatchStat(&key, &mutableLocation, SINGLE_STAT_COUNT, &result, sessionOutputs);
+        if (ret == RET_CACHE_OK && result.result == RET_CACHE_OK) {
+            CopyKey(stat.key, key, MAX_KEY_SIZE);
+            stat.size = result.size;
+            stat.time = 0;
+        }
+        return ret == RET_CACHE_OK ? static_cast<CResult>(result.result) : ret;
+    }
+
     BIO_TRACE_START(SDK_TRACE_STAT);
     auto ret = gClient->Stat(key, location, stat);
     BIO_TRACE_END(SDK_TRACE_STAT, ret);
     return ToCResult(ret);
 }
 
-CResult Bio::BatchStat(const char **keys, ObjLocation *locations, uint32_t count, BatchObjStat *stats)
+CResult Bio::BatchStat(const char **keys, ObjLocation *locations, uint32_t count, BatchObjStat *stats,
+    char *const *sessions)
 {
     if (UNLIKELY(!gClient->Ready())) {
         return RET_CACHE_NOT_READY;
@@ -478,9 +512,16 @@ CResult Bio::BatchStat(const char **keys, ObjLocation *locations, uint32_t count
             CLIENT_LOG_WARN("Invalid batch stat key, index:" << index << ".");
             return RET_CACHE_EPERM;
         }
+        if (sessions != nullptr) {
+            if (sessions[index] == nullptr) {
+                CLIENT_LOG_WARN("Invalid Session output buffer, item:" << index << ".");
+                return RET_CACHE_EPERM;
+            }
+            sessions[index][0] = '\0';
+        }
     }
 
-    BResult ret = gClient->BatchStat(keys, locations, count, stats);
+    BResult ret = gClient->BatchStat(keys, locations, count, stats, sessions);
     if (UNLIKELY(ret != BIO_OK)) {
         return ToCResult(ret);
     }
@@ -1049,7 +1090,8 @@ CResult BioPutWithCopyFree(uint64_t tenantId, const char *key, CacheSpaceDesc *s
     return bioInstance->Put(key, *space);
 }
 
-CResult BioPut(uint64_t tenantId, const char *key, const char *value, uint64_t length, ObjLocation location)
+CResult BioPut(uint64_t tenantId, const char *key, const char *value, uint64_t length, ObjLocation location,
+    const char *session)
 {
     std::shared_ptr<Bio> bioInstance = nullptr;
     {
@@ -1060,7 +1102,7 @@ CResult BioPut(uint64_t tenantId, const char *key, const char *value, uint64_t l
         }
         bioInstance = iter->second;
     }
-    return bioInstance->Put(key, value, length, location);
+    return bioInstance->Put(key, value, length, location, session);
 }
 
 CResult BioAsyncPut(uint64_t tenantId, const char *key, const char *value, uint64_t length, ObjLocation location,
@@ -1271,7 +1313,7 @@ void BioFreeListResources(ObjStat **objs, uint64_t objNum)
     *objs = nullptr;
 }
 
-CResult BioStat(uint64_t tenantId, const char *key, ObjLocation location, ObjStat *stat)
+CResult BioStat(uint64_t tenantId, const char *key, ObjLocation location, ObjStat *stat, char *session)
 {
     if (UNLIKELY(key == nullptr || stat == nullptr)) {
         return RET_CACHE_ERROR;
@@ -1287,7 +1329,7 @@ CResult BioStat(uint64_t tenantId, const char *key, ObjLocation location, ObjSta
     }
 
     ObjStat statInfo;
-    auto ret = bioInstance->Stat(key, location, statInfo);
+    auto ret = bioInstance->Stat(key, location, statInfo, session);
     if (LIKELY(ret == RET_CACHE_OK)) {
         *stat = statInfo;
     }
@@ -1295,7 +1337,7 @@ CResult BioStat(uint64_t tenantId, const char *key, ObjLocation location, ObjSta
 }
 
 CResult BioBatchStat(uint64_t tenantId, const char **keys, ObjLocation *locations, uint32_t count,
-    BatchObjStat *stats)
+    BatchObjStat *stats, char *const *sessions)
 {
     std::shared_ptr<Bio> bioInstance = nullptr;
     {
@@ -1306,7 +1348,7 @@ CResult BioBatchStat(uint64_t tenantId, const char **keys, ObjLocation *location
         }
         bioInstance = iter->second;
     }
-    return bioInstance->BatchStat(keys, locations, count, stats);
+    return bioInstance->BatchStat(keys, locations, count, stats, sessions);
 }
 
 CResult BioBatchExist(uint64_t tenantId, const char *key[], ObjLocation location[], uint32_t count, bool result[])

@@ -10,16 +10,19 @@
  * See the Mulan PSL v2 for more details.
  */
 
+#include <array>
 #include <cerrno>
 #include <climits>
 #include <cstring>
 
 #include <fcntl.h>
 #include <sys/stat.h>
+#include <sys/xattr.h>
 #include <sys/types.h>
 #include <unistd.h>
 #include <dlfcn.h>
 
+#include "securec.h"
 #include "bio_log.h"
 #include "bio_types.h"
 #include "underfs_config.h"
@@ -422,5 +425,123 @@ void LocalSystem::CleanupTemporaryFile(const std::string &temporaryPath) const
         LOG_WARN("Clean local underfs temporary file failed, errno:" << errno << ".");
     }
 }
+
+namespace {
+constexpr size_t OBJECT_SIZE_BYTES = sizeof(uint64_t);
+constexpr size_t OBJECT_ATTRIBUTE_BYTES = OBJECT_SIZE_BYTES + UBSIO_KV_MAX_SESSION_BYTES;
+constexpr uint64_t OBJECT_BYTE_MASK = 0xFF;
+constexpr size_t OBJECT_BYTE_BITS = 8;
+constexpr char OBJECT_ATTRIBUTE_NAME[] = "user.ubsio.objmeta";
+}
+
+BResult LocalSystem::WriteSessionAttribute(int32_t fd, const UbsioKvObjectPut &request) const
+{
+    std::array<unsigned char, OBJECT_ATTRIBUTE_BYTES> bytes{};
+    uint64_t size = request.size;
+    for (size_t remaining = OBJECT_SIZE_BYTES; remaining > 0; --remaining) {
+        bytes[remaining - 1] = static_cast<unsigned char>(size & OBJECT_BYTE_MASK);
+        size >>= OBJECT_BYTE_BITS;
+    }
+    if (request.sessionLen > 0 && memcpy_s(bytes.data() + OBJECT_SIZE_BYTES, UBSIO_KV_MAX_SESSION_BYTES,
+        request.sessionId, request.sessionLen) != EOK) {
+        LOG_ERROR("Copy object Session attribute failed, length:" << request.sessionLen << ".");
+        return BIO_INVALID_PARAM;
+    }
+    if (fsetxattr(fd, OBJECT_ATTRIBUTE_NAME, bytes.data(), OBJECT_SIZE_BYTES + request.sessionLen, 0) != 0) {
+        LOG_ERROR("Write object Session attribute failed, errno:" << errno << ".");
+        return BIO_UFS_IOERR;
+    }
+    return BIO_OK;
+}
+
+BResult LocalSystem::PublishSessionFile(const UbsioKvObjectPut &request, const std::string &temporaryPath,
+    const std::string &finalPath, int32_t fd) const
+{
+    BResult ret = WriteAll(fd, static_cast<const char *>(request.value), static_cast<size_t>(request.size));
+    if (ret == BIO_OK) {
+        ret = WriteSessionAttribute(fd, request);
+    }
+    if (close(fd) != 0 && ret == BIO_OK) {
+        LOG_ERROR("Close Session value file failed, errno:" << errno << ".");
+        ret = BIO_UFS_IOERR;
+    }
+    if (ret != BIO_OK) {
+        CleanupTemporaryFile(temporaryPath);
+        return ret;
+    }
+    if (rename(temporaryPath.c_str(), finalPath.c_str()) != 0) {
+        LOG_ERROR("Publish Session value file failed, errno:" << errno << ".");
+        CleanupTemporaryFile(temporaryPath);
+        return BIO_UFS_IOERR;
+    }
+    return BIO_OK;
+}
+
+BResult LocalSystem::PutWithSession(const UbsioKvObjectPut &request)
+{
+    if (UNLIKELY(request.key == nullptr || request.value == nullptr || request.size == 0 ||
+        request.size > IO_MAX_LEN || request.sessionLen > UBSIO_KV_MAX_SESSION_BYTES ||
+        (request.sessionLen != 0 && request.sessionId == nullptr))) {
+        LOG_ERROR("Invalid Session value request, size:" << request.size << ", Session length:" <<
+            request.sessionLen << ".");
+        return BIO_INVALID_PARAM;
+    }
+    std::string hashHex;
+    BResult ret = BuildHash(request.key, hashHex);
+    if (ret != BIO_OK) {
+        return ret;
+    }
+    const std::string finalPath = BuildFilePath(BuildLeafPath(hashHex), hashHex);
+    std::string leafPath;
+    std::string temporaryPath;
+    int32_t fd = -1;
+    const auto *value = static_cast<const char *>(request.value);
+    ret = CreateValueTemporaryFile(hashHex, leafPath, temporaryPath, fd,
+        IsDirectIoAligned(value, static_cast<size_t>(request.size), 0));
+    if (ret != BIO_OK) {
+        return ret;
+    }
+    return PublishSessionFile(request, temporaryPath, finalPath, fd);
+}
+
+BResult LocalSystem::StatWithSession(const char *key, UbsioKvObjectStat &info)
+{
+    info = {};
+    std::string filePath;
+    BResult ret = BuildFilePath(key, filePath);
+    if (ret != BIO_OK) {
+        return ret;
+    }
+    std::array<unsigned char, OBJECT_ATTRIBUTE_BYTES> bytes{};
+    const ssize_t length = getxattr(filePath.c_str(), OBJECT_ATTRIBUTE_NAME, bytes.data(), bytes.size());
+    if (length < 0) {
+        if (errno == ENODATA) {
+            ObjStat legacy{};
+            ret = Stat(key, legacy);
+            info.size = legacy.size;
+            return ret;
+        }
+        return HandleOpenError("Read object Session attribute", errno);
+    }
+    if (UNLIKELY(static_cast<size_t>(length) < OBJECT_SIZE_BYTES)) {
+        LOG_ERROR("Invalid object attribute length:" << length << ".");
+        return BIO_UFS_IOERR;
+    }
+    for (size_t index = 0; index < OBJECT_SIZE_BYTES; ++index) {
+        info.size = (info.size << OBJECT_BYTE_BITS) | static_cast<uint64_t>(bytes[index]);
+    }
+    if (UNLIKELY(info.size == 0 || info.size > IO_MAX_LEN)) {
+        LOG_ERROR("Invalid object attribute value size:" << info.size << ".");
+        return BIO_UFS_IOERR;
+    }
+    info.sessionLen = static_cast<uint32_t>(static_cast<size_t>(length) - OBJECT_SIZE_BYTES);
+    if (info.sessionLen > 0 && memcpy_s(info.sessionId, sizeof(info.sessionId), bytes.data() + OBJECT_SIZE_BYTES,
+        info.sessionLen) != EOK) {
+        LOG_ERROR("Copy stored Session failed, length:" << info.sessionLen << ".");
+        return BIO_UFS_IOERR;
+    }
+    return BIO_OK;
+}
+
 }
 }

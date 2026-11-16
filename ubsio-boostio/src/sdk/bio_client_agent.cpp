@@ -1096,13 +1096,13 @@ BResult BioClientAgent::StatLocal(StatRequest &req, ObjStat &objInfo)
 }
 
 BResult BioClientAgent::BatchStatLocalSync(const char **keys, ObjLocation *locations, uint32_t count,
-    BatchObjStat *stats)
+    BatchObjStat *stats, char *const *sessions)
 {
     if (UNLIKELY(mMode != STANDALONE || batchStatOp == nullptr)) {
         CLIENT_LOG_WARN("Batch stat only supports standalone direct mode.");
         return BIO_NOT_READY;
     }
-    return static_cast<BResult>(batchStatOp(keys, locations, count, stats));
+    return static_cast<BResult>(batchStatOp(keys, locations, count, stats, sessions));
 }
 
 BResult BioClientAgent::BatchExistStandaloneLocalSync(const char **keys, ObjLocation *locations, uint32_t count,

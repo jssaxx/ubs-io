@@ -16,8 +16,19 @@
 #include <stdint.h>
 #include <stddef.h>
 
+#ifndef UBSIO_KV_SESSION_LIMITS_DEFINED
+#define UBSIO_KV_SESSION_LIMITS_DEFINED
+enum {
+    UBSIO_KV_MAX_SESSION_BYTES = 256,
+    UBSIO_KV_SESSION_BUFFER_SIZE = UBSIO_KV_MAX_SESSION_BYTES + 1
+};
+#endif
+
 #ifdef __cplusplus
+#define UBSIO_OPTIONAL_SESSION = nullptr
 extern "C" {
+#else
+#define UBSIO_OPTIONAL_SESSION
 #endif
 
 #define UBSIO_RESOURCE_DISK_PATH_MAX_SIZE (256)
@@ -144,9 +155,11 @@ void UbsioKvCacheExit(void);
  * @param buf              [in] data to be put
  * @param length           [in] data size
  * @param flags            [in] optional flags, reserved
+ * @param session          [in] Optional null-terminated Session of at most 256 bytes; NULL or empty uses ordinary mode
  * @return 0 if successful
  */
-int32_t UbsioKvCachePut(const char *key, void *buf, size_t length, uint32_t flags);
+int32_t UbsioKvCachePut(const char *key, void *buf, size_t length, uint32_t flags,
+    const char *session UBSIO_OPTIONAL_SESSION);
 
 /**
  * @brief Put multiple data objects into UBS-IO KV Cache
@@ -158,6 +171,7 @@ int32_t UbsioKvCachePut(const char *key, void *buf, size_t length, uint32_t flag
  * @param length         [in] Size of data buf in data buffers
  * @param results        [out] result of data to be put in data buffers
  * @param flags          [in] Optional flags, reserved
+ * @param sessions       [in] Optional array matching keysCount; NULL or empty entries use ordinary mode
  * @return 0 if successful
  */
 int32_t UbsioKvCacheBatchPut(const char **keys,
@@ -165,7 +179,8 @@ int32_t UbsioKvCacheBatchPut(const char **keys,
                              void **bufs,
                              size_t *lengths,
                              int *results,
-                             uint32_t flags);
+                             uint32_t flags,
+                             const char *const *sessions UBSIO_OPTIONAL_SESSION);
 
 
 /**
@@ -299,9 +314,12 @@ int32_t UbsioKvCacheBatchGetLength(const char **keys, uint32_t keysCount, size_t
  * @param keysCount        [in] Number of keys, in the range [1, 16384]
  * @param stats            [out] Key, value size, and result for each input key
  * @param flags            [in] Reserved; must be 0
+ * @param sessions         [out] Optional buffer array matching keysCount;
+ *                              each buffer needs UBSIO_KV_SESSION_BUFFER_SIZE bytes
  * @return 0 if the batch request is processed successfully, positive value if a batch-level error occurs
  */
-int32_t UbsioKvCacheBatchStat(const char **keys, uint32_t keysCount, UbsioKvBatchStat *stats, uint32_t flags);
+int32_t UbsioKvCacheBatchStat(const char **keys, uint32_t keysCount, UbsioKvBatchStat *stats, uint32_t flags,
+    char *const *sessions UBSIO_OPTIONAL_SESSION);
 
 /**
  * @brief Free shm address within the UBS-IO KV Cache
@@ -311,6 +329,8 @@ int32_t UbsioKvCacheBatchStat(const char **keys, uint32_t keysCount, UbsioKvBatc
  * @return 0 if successfully
  */
 int32_t UbsioKvCacheBatchFree(void **bufs, uint32_t keysCount);
+
+#undef UBSIO_OPTIONAL_SESSION
 
 #ifdef __cplusplus
 }
