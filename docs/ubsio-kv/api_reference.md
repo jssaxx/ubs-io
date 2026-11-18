@@ -28,6 +28,39 @@ int32_t UbsioKvCacheInit(int32_t devId);
 
 返回值：`0` 表示初始化成功，非 `0` 表示失败。
 
+## `UbsioGetUnderFsType`
+
+作用：查询初始化后的 UnderFS 文件系统类型枚举。调用前应先成功完成 `UbsioKvCacheInit`。
+
+初始化要求 BoostIO SDK 提供 `BioGetUnderFsType`，并由 server 提供 `GetUnderFsType`；任意符号缺失都会
+导致初始化失败。应用、UBSIO-KV、BoostIO SDK 和 server 使用配套的枚举查询接口。
+
+```c
+typedef enum {
+    UBSIO_UNDERFS_NONE = 0,
+    UBSIO_UNDERFS_CEPH = 1,
+    UBSIO_UNDERFS_HDFS = 2,
+    UBSIO_UNDERFS_LOCAL = 3,
+    UBSIO_UNDERFS_SHARED = 4,
+    UBSIO_UNDERFS_BUTT
+} UbsioUnderFsType;
+
+int32_t UbsioGetUnderFsType(UbsioUnderFsType *type);
+```
+
+| 参数 | 类型/取值范围 | 参数说明 |
+| --- | --- | --- |
+| `type` | `UbsioUnderFsType *`；非 `NULL` | 出参。接收生效的文件系统类型枚举；查询失败时保持原值。`UBSIO_UNDERFS_BUTT` 为范围占位符，不是有效后端类型。 |
+
+配置项 `ubsio.underfs.file_system_type` 使用 `none`、`ceph`、`hdfs`、`local` 或 `shared` 字符串，
+分别对应上述五个有效枚举值。`UBSIO_UNDERFS_NONE` 表示默认的不使用 UnderFS；`UBSIO_UNDERFS_LOCAL` 表示节点本地文件系统，
+`UBSIO_UNDERFS_SHARED` 表示所有相关存储 rank 均可访问的共享文件系统。`local` 与 `shared` 共用文件后端实现，类型查询保留各自的枚举值。
+文件系统后端的配置与部署条件见
+[单机模式配置参考](../standalone_mode_configuration.md#ubsio-underfs-file-system-type)。
+
+返回值：`0`（`UBSIO_KVC_OK`）表示查询成功；指针为空时返回 `3`（`UBSIO_KVC_INVALID_PARAM`）；
+运行库未就绪、查询接口不可用、查询失败或返回的枚举值无效时返回 `1`（`UBSIO_KVC_ERR`）。
+
 ## `UbsioGetResourceInfo`
 
 作用：查询当前进程管理的写缓存和磁盘资源。集群模式不查询其他节点；standalone 模式只返回本进程选择并管理的盘和缓存资源。
@@ -132,7 +165,7 @@ int32_t UbsioKvCachePut(const char *key, void *buf, size_t length, uint32_t flag
 | `flags` | `uint32_t`；当前建议 `0` | 保留字段。 |
 | `session` | `const char *`；可为 `NULL` | 以 `\0` 结尾的 Session ID，内容最多 128 字节；`NULL` 或空串表示不指定 Session。 |
 
-非空 Session 仅支持 standalone、local UnderFS，可配置 BDM 盘；文件系统需支持 `user` 扩展属性，复制或迁移文件时需保留该属性。Session ID 不能包含内嵌 `\0`。写入成功表示缓存提交成功，不保证文件已持久化。
+非空 Session 仅支持 standalone 模式下的 `local` 或 `shared` UnderFS，可配置 BDM 盘。文件系统需支持 `user` 扩展属性，复制或迁移文件时需保留该属性。Session ID 不能包含内嵌 `\0`。写入成功表示缓存提交成功，不保证文件已持久化。
 
 升级时需清空旧版本 BDM 缓存盘；新版本写入 BDM 的数据及 Session 支持重启恢复。保留缓存盘数据重启时，设置 `ubsio.standalone.force_new_disk=false`。
 
