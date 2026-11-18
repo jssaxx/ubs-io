@@ -429,18 +429,15 @@ void LocalSystem::CleanupTemporaryFile(const std::string &temporaryPath) const
 namespace {
 constexpr size_t OBJECT_SIZE_BYTES = sizeof(uint64_t);
 constexpr size_t OBJECT_ATTRIBUTE_BYTES = OBJECT_SIZE_BYTES + UBSIO_KV_MAX_SESSION_BYTES;
-constexpr uint64_t OBJECT_BYTE_MASK = 0xFF;
-constexpr size_t OBJECT_BYTE_BITS = 8;
 constexpr char OBJECT_ATTRIBUTE_NAME[] = "user.ubsio.objmeta";
 }
 
 BResult LocalSystem::WriteSessionAttribute(int32_t fd, const UbsioKvObjectPut &request) const
 {
     std::array<unsigned char, OBJECT_ATTRIBUTE_BYTES> bytes{};
-    uint64_t size = request.size;
-    for (size_t remaining = OBJECT_SIZE_BYTES; remaining > 0; --remaining) {
-        bytes[remaining - 1] = static_cast<unsigned char>(size & OBJECT_BYTE_MASK);
-        size >>= OBJECT_BYTE_BITS;
+    if (UNLIKELY(memcpy_s(bytes.data(), bytes.size(), &request.size, OBJECT_SIZE_BYTES) != EOK)) {
+        LOG_ERROR("Copy object size attribute failed, size:" << request.size << ".");
+        return BIO_INVALID_PARAM;
     }
     if (request.sessionLen > 0 && memcpy_s(bytes.data() + OBJECT_SIZE_BYTES, UBSIO_KV_MAX_SESSION_BYTES,
         request.sessionId, request.sessionLen) != EOK) {
@@ -514,7 +511,7 @@ BResult LocalSystem::StatWithSession(const char *key, UbsioKvObjectStat &info)
     }
     std::array<unsigned char, OBJECT_ATTRIBUTE_BYTES> bytes{};
     const ssize_t length = getxattr(filePath.c_str(), OBJECT_ATTRIBUTE_NAME, bytes.data(), bytes.size());
-    if (length < 0) {
+    if (length < 0) { // 读取文件拓展属性失败，回退为普通stat
         if (errno == ENODATA) {
             ObjStat legacy{};
             ret = Stat(key, legacy);
@@ -527,8 +524,9 @@ BResult LocalSystem::StatWithSession(const char *key, UbsioKvObjectStat &info)
         LOG_ERROR("Invalid object attribute length:" << length << ".");
         return BIO_UFS_IOERR;
     }
-    for (size_t index = 0; index < OBJECT_SIZE_BYTES; ++index) {
-        info.size = (info.size << OBJECT_BYTE_BITS) | static_cast<uint64_t>(bytes[index]);
+    if (UNLIKELY(memcpy_s(&info.size, sizeof(info.size), bytes.data(), OBJECT_SIZE_BYTES) != EOK)) {
+        LOG_ERROR("Copy stored object size failed, attributeLength:" << length << ".");
+        return BIO_UFS_IOERR;
     }
     if (UNLIKELY(info.size == 0 || info.size > IO_MAX_LEN)) {
         LOG_ERROR("Invalid object attribute value size:" << info.size << ".");
