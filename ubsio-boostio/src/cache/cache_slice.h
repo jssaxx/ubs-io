@@ -14,7 +14,6 @@
 #define BOOSTIO_CACHE_SLICE_H
 
 #include <utility>
-#include "session_metadata.h"
 #include "bio_log.h"
 #include "securec.h"
 #include "slice.h"

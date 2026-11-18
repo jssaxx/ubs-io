@@ -13,12 +13,12 @@
 #ifndef BOOSTIO_UFS_HELPER_H
 #define BOOSTIO_UFS_HELPER_H
 
-#include "session_metadata.h"
 #include <string>
 #include <unordered_map>
 #include <functional>
 #include <dlfcn.h>
 #include "bio_err.h"
+#include "bio_types.h"
 #include "underfs_c.h"
 #include "bio_trace.h"
 

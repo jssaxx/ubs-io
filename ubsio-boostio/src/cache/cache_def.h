@@ -13,7 +13,6 @@
 #ifndef BOOSTIO_CACHE_DEF_H
 #define BOOSTIO_CACHE_DEF_H
 
-#include "session_metadata.h"
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -22,6 +21,7 @@
 #include <ctime>
 #include <vector>
 #include "bio.h"
+#include "bio_types.h"
 #include "slice.h"
 
 namespace ock {

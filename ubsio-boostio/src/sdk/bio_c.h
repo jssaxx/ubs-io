@@ -17,7 +17,13 @@
 #include <time.h>
 #include <limits.h>
 
-#include "bio_session.h"
+#ifndef UBSIO_KV_SESSION_LIMITS_DEFINED
+#define UBSIO_KV_SESSION_LIMITS_DEFINED
+enum {
+    UBSIO_KV_MAX_SESSION_BYTES = 256,
+    UBSIO_KV_SESSION_BUFFER_SIZE = UBSIO_KV_MAX_SESSION_BYTES + 1
+};
+#endif
 
 #ifdef __cplusplus
 #define UBSIO_OPTIONAL_SESSION = nullptr

@@ -16,9 +16,28 @@
 #include <string>
 #include <unordered_map>
 
-#include "underfs_object_metadata.h"
+#include "bio_c.h"
 #include "bio_err.h"
 #include "bio_ref.h"
+
+#ifndef UBSIO_KV_OBJECT_METADATA_DEFINED
+#define UBSIO_KV_OBJECT_METADATA_DEFINED
+typedef struct {
+    uint64_t size;
+    uint32_t sessionLen;
+    char sessionId[UBSIO_KV_MAX_SESSION_BYTES];
+    int32_t result;
+} UbsioKvObjectStat;
+
+typedef struct {
+    const char *key;
+    const void *value;
+    uint64_t size;
+    const char *sessionId;
+    uint32_t sessionLen;
+    int32_t result;
+} UbsioKvObjectPut;
+#endif
 
 namespace ock {
 namespace bio {
