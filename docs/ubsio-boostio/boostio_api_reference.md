@@ -580,9 +580,11 @@ CResult BioCalcLocation\(uint64\_t tenantId, uint64\_t objectId, ObjLocation \*l
 
 CResult BioPut\(uint64\_t tenantId, const char \*key, const char \*value, uint64\_t length, ObjLocation location, const char \*session\)
 
-`session` 为可选入参：以 `\0` 结尾，内容最多 256 字节；`NULL` 或空串表示不指定 Session。C++ 可省略该参数，C 调用需显式传 `NULL`；调用方及配套库需使用新版头文件重新编译。
+`session` 为可选入参：以 `\0` 结尾，内容最多 128 字节；`NULL` 或空串表示不指定 Session。C++ 可省略该参数，C 调用需显式传 `NULL`；调用方及配套库需使用新版头文件重新编译。
 
-非空 Session 仅支持 standalone、local UnderFS 且无 BDM 盘（`ubsio.disk.path` 为空），文件系统需支持 `user` 扩展属性；Session ID 不能包含内嵌 `\0`。复制或迁移文件时需保留扩展属性。写入成功表示缓存提交成功，不保证文件已持久化。
+非空 Session 仅支持 standalone、local UnderFS，可配置 BDM 盘，文件系统需支持 `user` 扩展属性；Session ID 不能包含内嵌 `\0`。复制或迁移文件时需保留扩展属性。写入成功表示缓存提交成功，不保证文件已持久化。
+
+升级时需清空旧版本 BDM 缓存盘；新版本写入 BDM 的数据及 Session 支持重启恢复。保留缓存盘数据重启时，设置 `ubsio.standalone.force_new_disk=false`。
 
 **参数说明<a name="section13350116182717"></a>**
 
@@ -1258,7 +1260,7 @@ void BioFreeListResources\(ObjStat \*\*objs, uint64\_t objNum\)
 
 CResult BioStat\(uint64\_t tenantId, const char \*key, ObjLocation location, ObjStat \*stat, char \*session\)
 
-`session` 为可选输出，指向调用方提供的至少 257 字节（`UBSIO_KV_SESSION_BUFFER_SIZE`）缓冲区；`NULL` 表示不查询 Session。C++ 可省略，C 调用需显式传 `NULL`；调用方及配套库需使用新版头文件重新编译。
+`session` 为可选输出，指向调用方提供的至少 129 字节（`UBSIO_KV_SESSION_BUFFER_SIZE`）缓冲区；`NULL` 表示不查询 Session。C++ 可省略，C 调用需显式传 `NULL`；调用方及配套库需使用新版头文件重新编译。
 
 查询 Session 仅支持 standalone 模式，输出以 `\0` 结尾，查询成功但对象没有 Session 时为空串。查询成功时 `stat` 返回大小，`time=0`；需要修改时间时传入 `session=NULL`。
 
@@ -1378,7 +1380,7 @@ CResult BioBatchStat(uint64_t tenantId, const char **keys, ObjLocation *location
 - `keys`、`locations`：与 `count` 等长的 key 和位置数组。
 - `count`：查询数量，范围为 `1-16384`。
 - `stats`：与 `count` 等长的输出数组，每项返回 key、size 和 result。
-- `sessions`：可选输出数组，与 `count` 等长；每项指向调用方提供的至少 257 字节（`UBSIO_KV_SESSION_BUFFER_SIZE`）缓冲区。`NULL` 表示不查询 Session，C++ 可省略。
+- `sessions`：可选输出数组，与 `count` 等长；每项指向调用方提供的至少 129 字节（`UBSIO_KV_SESSION_BUFFER_SIZE`）缓冲区。`NULL` 表示不查询 Session，C++ 可省略。
 
 Session 输出规则同 BioStat。C 调用需显式传入 `sessions`，不查询时传 `NULL`。返回 `RET_CACHE_OK` 表示批量请求处理成功，仍需检查 `stats[i].result`。
 

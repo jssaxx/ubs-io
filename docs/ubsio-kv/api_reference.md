@@ -130,9 +130,11 @@ int32_t UbsioKvCachePut(const char *key, void *buf, size_t length, uint32_t flag
 | `buf` | `void *`；非 `NULL` | 待写入的数据地址。 |
 | `length` | `size_t`；`> 0` | 待写入数据长度，单位为字节。 |
 | `flags` | `uint32_t`；当前建议 `0` | 保留字段。 |
-| `session` | `const char *`；可为 `NULL` | 以 `\0` 结尾的 Session ID，内容最多 256 字节；`NULL` 或空串表示不指定 Session。 |
+| `session` | `const char *`；可为 `NULL` | 以 `\0` 结尾的 Session ID，内容最多 128 字节；`NULL` 或空串表示不指定 Session。 |
 
-非空 Session 仅支持 standalone、local UnderFS 且无 BDM 盘（`ubsio.disk.path` 为空）；文件系统需支持 `user` 扩展属性，复制或迁移文件时需保留该属性。Session ID 不能包含内嵌 `\0`。写入成功表示缓存提交成功，不保证文件已持久化。
+非空 Session 仅支持 standalone、local UnderFS，可配置 BDM 盘；文件系统需支持 `user` 扩展属性，复制或迁移文件时需保留该属性。Session ID 不能包含内嵌 `\0`。写入成功表示缓存提交成功，不保证文件已持久化。
+
+升级时需清空旧版本 BDM 缓存盘；新版本写入 BDM 的数据及 Session 支持重启恢复。保留缓存盘数据重启时，设置 `ubsio.standalone.force_new_disk=false`。
 
 返回值：`0` 表示写入成功，非 `0` 表示失败。
 
@@ -356,7 +358,7 @@ int32_t UbsioKvCacheBatchStat(const char **keys, uint32_t keysCount, UbsioKvBatc
 | `keysCount` | `uint32_t`；`1-16384` | 查询的 key 数量。 |
 | `stats` | `UbsioKvBatchStat *`；数组长度为 `keysCount` | 出参，每项返回 key、size 和 result。 |
 | `flags` | `uint32_t`；必须为 `0` | 保留字段。 |
-| `sessions` | `char *const *`；可为 `NULL` | 可选出参数组，与 keys 等长；每项指向调用方提供的至少 257 字节（`UBSIO_KV_SESSION_BUFFER_SIZE`）缓冲区。 |
+| `sessions` | `char *const *`；可为 `NULL` | 可选出参数组，与 keys 等长；每项指向调用方提供的至少 129 字节（`UBSIO_KV_SESSION_BUFFER_SIZE`）缓冲区。 |
 
 `sessions=NULL` 表示不查询 Session。输出字符串以 `\0` 结尾，无 Session 的对象或逐项查询失败时为空串。调用方负责缓冲区的分配和释放。未保存 Session 的旧文件返回实际大小和空 Session。
 

@@ -20,7 +20,7 @@
 #ifndef UBSIO_KV_SESSION_LIMITS_DEFINED
 #define UBSIO_KV_SESSION_LIMITS_DEFINED
 enum {
-    UBSIO_KV_MAX_SESSION_BYTES = 256,
+    UBSIO_KV_MAX_SESSION_BYTES = 128,
     UBSIO_KV_SESSION_BUFFER_SIZE = UBSIO_KV_MAX_SESSION_BYTES + 1
 };
 #endif
@@ -371,7 +371,7 @@ CResult BioCalcLocation(uint64_t tenantId, uint64_t objectId, ObjLocation *locat
  * @param[in]: value: value
  * @param[in]: length: value length
  * @param[in]: location: location info
- * @param[in]: session: optional null-terminated string of at most 256 bytes; NULL or empty uses ordinary mode
+ * @param[in]: session: optional null-terminated string of at most 128 bytes; NULL or empty uses ordinary mode
  * @return: return RETURN_CACHE_OK mean success, others, return non-zero value
  */
 CResult BioPut(uint64_t tenantId, const char *key, const char *value, uint64_t length, ObjLocation location,

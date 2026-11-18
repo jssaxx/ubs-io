@@ -730,6 +730,13 @@ BResult WCache::Recover(RecoverCallback recoverCallback)
             continue;
         }
 
+        if (UNLIKELY(sliceMeta.sessionLen > UBSIO_KV_MAX_SESSION_BYTES)) {
+            LOG_WARN("Invalid recovered Session length, flowId:" << mFlowId << ", index:" << flowIndex <<
+                ", length:" << sliceMeta.sessionLen << ".");
+            diskCache->MarkEvictedIndex(flowIndex);
+            continue;
+        }
+
         if (sliceMeta.length == 0 || sliceMeta.length > UINT32_MAX || sliceMeta.offset < dataRangeStart ||
             sliceMeta.offset > dataRangeEnd || sliceMeta.length > dataRangeEnd - sliceMeta.offset) {
             diskCache->MarkEvictedIndex(flowIndex);
@@ -741,6 +748,15 @@ BResult WCache::Recover(RecoverCallback recoverCallback)
         WCacheSlicePtr dataSlice = nullptr;
         ret = diskCache->GetDataSlice(sliceKey, dataSlice, true);
         ChkTrue(ret == BIO_OK, ret, "Failed to get data slice:" << ret);
+
+        if (sliceMeta.sessionLen != 0) {
+            try {
+                dataSlice->SetSessionId(std::make_shared<const std::string>(sliceMeta.sessionId, sliceMeta.sessionLen));
+            } catch (const std::bad_alloc &) {
+                LOG_ERROR("Restore disk Session failed, flowId:" << mFlowId << ", index:" << flowIndex << ".");
+                return BIO_ALLOC_FAIL;
+            }
+        }
 
         auto sliceRef = MakeRef<WCacheSliceRef>(dataSlice,
             sliceMeta.hasEvict == 0 ? SLICE_PENDING : SLICE_INVALID);
@@ -950,6 +966,7 @@ BResult WCache::EvictFromMemToDiskImpl(WCacheSliceRefPtr sliceRef, bool isFront)
 
     BIO_TRACE_START(WCACHE_TRACE_ED_SETSLICE);
     diskMetaDataSlice.dataSlice->SetDataCrc(slice->GetDataCrc());
+    diskMetaDataSlice.dataSlice->SetSessionId(slice->GetSessionId());
     sliceRef->SetSlice(diskMetaDataSlice.dataSlice, callback);
     BIO_TRACE_END(WCACHE_TRACE_ED_SETSLICE, BIO_OK);
     BIO_TRACE_END(WCACHE_TRACE_EVICT2DISK_SUM, BIO_OK);

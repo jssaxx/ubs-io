@@ -23,12 +23,17 @@
 namespace ock {
 namespace bio {
 struct WFlowSliceMeta {
-    char key[NO_512 - NO_32]; // 512对齐，走DIRECT IO
+    char key[MAX_KEY_SIZE];
+    uint32_t sessionLen;
+    char sessionId[UBSIO_KV_MAX_SESSION_BYTES];
+    char reserved[NO_512 - NO_32 - MAX_KEY_SIZE - sizeof(uint32_t) - UBSIO_KV_MAX_SESSION_BYTES];
     uint64_t offset;
     uint64_t length;
     uint64_t magic;
     uint64_t hasEvict;
 };
+
+static_assert(sizeof(WFlowSliceMeta) == NO_512, "WFlow metadata must occupy one 512-byte sector.");
 
 struct WFlowCompactSliceMeta {
     char key[NO_256];

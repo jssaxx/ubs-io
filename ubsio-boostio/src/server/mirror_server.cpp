@@ -47,9 +47,9 @@ BResult PreparePutSession(const PutSessionMetadata &session, const WCacheSlicePt
         return BIO_INVALID_PARAM;
     }
     if (session.length != 0) {
-        if (!BioServer::Instance()->IsStandaloneMode() || BioConfig::Instance()->GetDaemonConfig().hasDiskCache ||
+        if (!BioServer::Instance()->IsStandaloneMode() ||
             BioConfig::Instance()->GetUnderFsConfig().underFsType != "local") {
-            LOG_ERROR("Session Put requires standalone local UnderFS without a BDM disk.");
+            LOG_ERROR("Session Put requires standalone local UnderFS.");
             return BIO_INVALID_PARAM;
         }
         try {

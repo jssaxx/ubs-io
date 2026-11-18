@@ -90,6 +90,13 @@ BResult WCacheTier::Write(const Key &key, const WCacheSlicePtr &slice, const Sli
         sliceMeta.length = slice->GetLength();
         sliceMeta.magic = slice->GetFlowId();
         sliceMeta.hasEvict = 0;
+        const auto &sessionId = slice->GetSessionId();
+        if (sessionId != nullptr) {
+            sliceMeta.sessionLen = static_cast<uint32_t>(sessionId->size());
+            ret = memcpy_s(sliceMeta.sessionId, sizeof(sliceMeta.sessionId), sessionId->data(), sessionId->size());
+            ChkTrue(ret == EOK, BIO_INNER_RETRY,
+                "Copy wcache Session failed, length:" << sessionId->size() << ".");
+        }
         ret = mSliceOperator.Copy(reinterpret_cast<const char *>(&sliceMeta), metaSlice.Get());
     }
     ChkTrueNot(ret == BIO_OK, ret);

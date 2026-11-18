@@ -19,7 +19,7 @@
 #ifndef UBSIO_KV_SESSION_LIMITS_DEFINED
 #define UBSIO_KV_SESSION_LIMITS_DEFINED
 enum {
-    UBSIO_KV_MAX_SESSION_BYTES = 256,
+    UBSIO_KV_MAX_SESSION_BYTES = 128,
     UBSIO_KV_SESSION_BUFFER_SIZE = UBSIO_KV_MAX_SESSION_BYTES + 1
 };
 #endif
@@ -155,7 +155,7 @@ void UbsioKvCacheExit(void);
  * @param buf              [in] data to be put
  * @param length           [in] data size
  * @param flags            [in] optional flags, reserved
- * @param session          [in] Optional null-terminated Session of at most 256 bytes; NULL or empty uses ordinary mode
+ * @param session          [in] Optional null-terminated Session of at most 128 bytes; NULL or empty uses ordinary mode
  * @return 0 if successful
  */
 int32_t UbsioKvCachePut(const char *key, void *buf, size_t length, uint32_t flags,
