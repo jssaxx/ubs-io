@@ -578,7 +578,11 @@ CResult BioCalcLocation\(uint64\_t tenantId, uint64\_t objectId, ObjLocation \*l
 
 **实现方法<a name="section11350171616279"></a>**
 
-CResult BioPut\(uint64\_t tenantId, const char \*key, const char \*value, uint64\_t length, ObjLocation location\)
+CResult BioPut\(uint64\_t tenantId, const char \*key, const char \*value, uint64\_t length, ObjLocation location, const char \*session\)
+
+`session` 为可选入参：以 `\0` 结尾，内容最多 256 字节；`NULL` 或空串表示不指定 Session。C++ 可省略该参数，C 调用需显式传 `NULL`；调用方及配套库需使用新版头文件重新编译。
+
+非空 Session 仅支持 standalone、local UnderFS 且无 BDM 盘（`ubsio.disk.path` 为空），文件系统需支持 `user` 扩展属性；Session ID 不能包含内嵌 `\0`。复制或迁移文件时需保留扩展属性。写入成功表示缓存提交成功，不保证文件已持久化。
 
 **参数说明<a name="section13350116182717"></a>**
 
@@ -1252,7 +1256,11 @@ void BioFreeListResources\(ObjStat \*\*objs, uint64\_t objNum\)
 
 **实现方法<a name="section11350171616279"></a>**
 
-CResult BioStat\(uint64\_t tenantId, const char \*key, ObjLocation location, ObjStat \*stat\)
+CResult BioStat\(uint64\_t tenantId, const char \*key, ObjLocation location, ObjStat \*stat, char \*session\)
+
+`session` 为可选输出，指向调用方提供的至少 257 字节（`UBSIO_KV_SESSION_BUFFER_SIZE`）缓冲区；`NULL` 表示不查询 Session。C++ 可省略，C 调用需显式传 `NULL`；调用方及配套库需使用新版头文件重新编译。
+
+查询 Session 仅支持 standalone 模式，输出以 `\0` 结尾，查询成功但对象没有 Session 时为空串。查询成功时 `stat` 返回大小，`time=0`；需要修改时间时传入 `session=NULL`。
 
 **参数说明<a name="section13350116182717"></a>**
 
@@ -1356,6 +1364,23 @@ CResult BioStat\(uint64\_t tenantId, const char \*key, ObjLocation location, Obj
 </tr>
 </tbody>
 </table>
+
+## BioBatchStat
+
+批量查询对象大小及可选 Session ID，仅支持 standalone 模式。
+
+```c
+CResult BioBatchStat(uint64_t tenantId, const char **keys, ObjLocation *locations, uint32_t count,
+                     BatchObjStat *stats, char *const *sessions);
+```
+
+- `tenantId`：租户 ID。
+- `keys`、`locations`：与 `count` 等长的 key 和位置数组。
+- `count`：查询数量，范围为 `1-16384`。
+- `stats`：与 `count` 等长的输出数组，每项返回 key、size 和 result。
+- `sessions`：可选输出数组，与 `count` 等长；每项指向调用方提供的至少 257 字节（`UBSIO_KV_SESSION_BUFFER_SIZE`）缓冲区。`NULL` 表示不查询 Session，C++ 可省略。
+
+Session 输出规则同 BioStat。C 调用需显式传入 `sessions`，不查询时传 `NULL`。返回 `RET_CACHE_OK` 表示批量请求处理成功，仍需检查 `stats[i].result`。
 
 ## BioNotifyUpgradePrepare<a name="ZH-CN_TOPIC_0000002552860619"></a>
 
@@ -2983,14 +3008,3 @@ CResult BioAddDisk\(const char \*diskPath\)
 # 版权说明<a name="ZH-CN_TOPIC_0000002553669131"></a>
 
 Copyright \(c\) Huawei Technologies Co., Ltd. 2026. All rights reserved.
-
-
-## 原 Put/Stat 接口的可选 Session
-
-`BioPut` 末尾增加 `const char *session`，`BioStat`、`BioBatchStat` 末尾增加 `char *session` / `char *const *sessions` 输出，操作名称不变。C++ 默认空参数保持原调用写法，C 显式传 NULL；调用方与库需配套重编译，旧二进制不兼容。
-
-Session 为以 `\0` 结尾的普通字符串，最多 256 字节内容（不含结束符），不支持内嵌 `\0`；NULL/空串表示普通写入。Stat 的输出缓冲区由调用方提供，每项至少 `UBSIO_KV_SESSION_BUFFER_SIZE`（257）字节，成功但无 Session 或逐项失败时为空串；输出指针为 NULL 表示不查询 Session。
-
-非空 Session 限定 standalone + local UnderFS + 无 BDM 盘。SDK 在申请写入资源前校验模式及长度（最多 256 字节），按原 PutRequest/WCache 链路传递；Session 与具体驻留 slice 关联，发布索引前安装，原后台刷盘时与数据一起写入 xattr。普通无 Session 的模式和 BDM 格式不变。
-
-查询 Session 时先取 WCache 条目的 size/Session，miss 后取文件属性；不请求 Session 的 Stat 不增加 xattr 查询。带 Session 输出的单 Stat 复用 BatchStat 单项路径，只保证 size/Session，time 为 0；需要原修改时间时使用不带 Session 输出的 Stat。数据读取继续使用原 Get/BatchGet，没有新增直读文件接口。
