@@ -165,9 +165,7 @@ int32_t UbsioKvCachePut(const char *key, void *buf, size_t length, uint32_t flag
 | `flags` | `uint32_t`；当前建议 `0` | 保留字段。 |
 | `session` | `const char *`；可为 `NULL` | 以 `\0` 结尾的 Session ID，内容最多 128 字节；`NULL` 或空串表示不指定 Session。 |
 
-非空 Session 仅支持 standalone 模式下的 `local` 或 `shared` UnderFS，可配置 BDM 盘。文件系统需支持 `user` 扩展属性，复制或迁移文件时需保留该属性。Session ID 不能包含内嵌 `\0`。写入成功表示缓存提交成功，不保证文件已持久化。
-
-升级时需清空旧版本 BDM 缓存盘；新版本写入 BDM 的数据及 Session 支持重启恢复。保留缓存盘数据重启时，设置 `ubsio.standalone.force_new_disk=false`。
+非空 Session 仅支持 standalone 模式下的 `local` 或 `shared` UnderFS，可配置 BDM 盘。文件系统需支持 `user` 扩展属性。
 
 返回值：`0` 表示写入成功，非 `0` 表示失败。
 
