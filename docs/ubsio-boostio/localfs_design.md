@@ -14,22 +14,20 @@ LocalFS 文件淘汰在本实例占用超过 90% 时触发，每轮按索引条�
 
 ## 架构
 
-![LocalFS 架构图](image/localfs_architecture.png)
-
-灰色表示复用模块，蓝色表示新增能力。上方为数据访问路径，底部为元数据协同；
-虚线表示 SharedSystem 对 LocalSystem 的继承与方法复用。
+![LocalFS 对接架构](image/localfs_architecture.png)
 
 ## local 与 shared
 
 UnderFS 工厂根据类型创建 LocalSystem 或 SharedSystem，SharedSystem 继承 LocalSystem。
-公共方法提供哈希路径、临时文件、同步 POSIX 读写和 rename 发布；
-local 管理文件元数据、索引、容量与淘汰，shared 按 key 读写共享目录中的文件。
+两者复用哈希路径、目录创建和 POSIX 读取。
+local 管理文件索引、容量和淘汰，shared 在共享目录保存 value 和 Session。
 
 | 行为 | local | shared |
 | --- | --- | --- |
 | 实现类 | [LocalSystem](../../ubsio-boostio/src/underfs/local_system.cpp) | `SharedSystem` |
-| 目录归属 | 本实例独占 `slot_<id>`，持有目录内的 `.eviction.lock` | 由部署方保证相关 rank 可见 |
-| 文件内容 | `[value][完整 key][11 字节固定尾部]` | `[value][128 字节 Session 槽][14 字节尾部]` |
+| 目录归属 | 本实例管理分配到的 `slot_<id>` | 由部署方保证相关 rank 可见 `v1` 目录 |
+| 文件内容 | `[value][补零][完整 key][11 字节固定尾部]` | `[value][128 字节 Session 槽][14 字节尾部]` |
+| 写入方式 | 通过 `O_DIRECT` 向量直写目标 `.kv`，关闭后提交索引 | `mkostemp` 创建临时文件，向量写入 value 和尾部，关闭后用 `rename` 原子发布 |
 | 容量管理 | 文件系统总容量的 90% 按配置设备数均分，预留写入空间，按水位回收 | 由共享存储管理容量 |
 | 文件定位 | 按原始 key 查询索引，再计算哈希文件名 | 按 key 计算哈希路径 |
 | value 偏移与长度 | 从文件偏移 0 开始，Stat 返回 value 长度 | 从文件偏移 0 开始，Stat 返回 value 长度 |
@@ -44,16 +42,16 @@ slot 按需分配和释放时，容量分母保持稳定，未启动进程对应
 不同容器命名空间中的分配域独立，应使用不同 root_path。
 
 standalone 初始化顺序为申请 slot、初始化并恢复 UnderFS、发布槽位初始化就绪，再初始化后续缓存模块。
-LocalFS 初始化失败时释放 slot；正常退出先停止 LocalFS、释放目录锁，再释放 slot。
+LocalFS 初始化失败时释放 slot。正常退出先停止 LocalFS，再释放 slot。
 slot 按空闲位置分配，进程重启后恢复当前获分配目录的数据，slot 与 worker/rank 不建立固定映射。
 shared 的目录可见性、容量与租户配额由部署方管理。
 
 ## 文件格式
 
 local 文件路径为 `root_path/slot_<id>/<SHA-256 前 2 位>/<接下来的 3 位>/<完整 SHA-256>.kv`。
-shared 文件存放于共享目录，通过 SHA-256 两级分片及完整哈希定位。
+shared 文件路径为 `root_path/<SHA-256 前 2 位>/<接下来的 3 位>/<完整 SHA-256>.kv`。
 `LocalFilePack` 编解码追加在 value 后的 key 和固定尾部。
-文件布局为 `[value][完整 key][11 字节固定尾部]`，value 从文件偏移 0 开始，key 为 1–256 字节且不含 NUL。
+文件布局为 `[value][补零][完整 key][11 字节固定尾部]`。value 从文件偏移 0 开始，key 为 1–256 字节且不含 NUL。
 固定尾部整数采用小端字节序。
 
 | 尾部内字节偏移 | 长度 | 内容 |
@@ -63,20 +61,18 @@ shared 文件存放于共享目录，通过 SHA-256 两级分片及完整哈希�
 | 7 | 4 | `value_len`（uint32），value 的字节长度 |
 
 尾部恰好 11 字节，仅包含 magic、key_len 和 value_len。
-单个 local value 的长度范围为 0–4294967295 字节；超过 UINT32_MAX 的 Put 在文件写入前返回 `BIO_INVALID_PARAM`。
-文件长度为 `value_len + key_len + 11`，无头部、独立 version 字段或对齐填充。
-LocalFilePack 的长度参数、索引中的完整文件长度和容量记账使用 64 位表示，支持 value 与追加元数据的长度之和。
-Get 的偏移相对于 value；Stat 和 key 扫描返回 value_len。
-常驻索引保存完整文件长度，读取时根据索引 key 的长度扣除 `key_len + 11`，确定 value 边界。
+固定尾部的 value_len 可表示 0–4294967295 字节。超过 UINT32_MAX 的 Put 在文件写入前返回 `BIO_INVALID_PARAM`。
+写入时将 `value_len + key_len + 11` 向上对齐到 512 字节。补零区为 0–511 字节，位于 value 与 key 之间。
+常驻索引保存 32 位的 value_len 和 16 位的附加长度，附加长度是补零、key 和固定尾部的总长度。两者按 64 位相加得到完整文件长度，用于容量记账。Get 以 value_len 为读取边界，Stat 和 key 扫描返回 value_len。
 
-恢复使用缓冲 I/O 读取文件末尾至多 266 字节，从最后 11 字节解析长度并提取其前的完整 key。
-恢复按 11 字节尾部布局校验 magic、key 边界、value 长度、文件总长度及哈希路径。
-损坏文件被移到同目录的 `.corrupt.` 前缀路径，扫描继续恢复其他 key。
-实际 I/O 错误或已识别的旧版 header 文件使初始化返回 `BIO_UFS_IOERR`，原文件保持原路径和内容。
+恢复使用缓冲 I/O 读取文件末尾至多 267 字节，从最后 11 字节解析长度并提取其前的完整 key。
+恢复按 11 字节尾部布局校验 magic、key 边界、value 长度、文件总长度及哈希路径。文件总长度可等于 `value_len + key_len + 11` 或其 512 字节对齐后的长度。
+写入中断后遗留的 `.kv` 文件参与相同校验。未通过校验的文件移到同目录的 `.corrupt.` 前缀路径，扫描继续恢复其他 key。
+读取文件元数据发生 I/O 错误时，初始化返回 `BIO_UFS_IOERR`，该文件保持原路径和内容。
 
 ### shared v1 文件格式
 
-文件位于 `root_path/v1/`，按请求 key 的 SHA-256 分片定位。value 从偏移 0 开始，后接 128 字节的 Session 槽和 14 字节 footer。Session 从槽首写入，剩余字节补零。空 Session 的长度为 0。
+value 从偏移 0 开始，后接 128 字节的 Session 槽和 14 字节 footer。Session 从槽首写入，剩余字节补零。空 Session 的长度为 0。
 
 | footer 内字节偏移 | 长度 | 内容 |
 | --- | --- | --- |
@@ -95,26 +91,25 @@ LocalFS 同样在文件中保留完整 key，通过 value 在前、元数据在�
 
 | 项目 | Mooncake FilePerKey | LocalFS |
 | --- | --- | --- |
-| 文件内容 | KVEntry 的 protobuf 编码，包含 key 与 value | 原始 value、完整 key、11 字节固定尾部 |
-| 写入数据准备 | ConcatSlicesToString 合并 slices，再 to_pb 生成编码缓冲区 | 多片 value 合并到对齐缓冲区，key 和固定尾部按块对齐写入 |
+| 文件内容 | KVEntry 的 protobuf 编码，包含 key 与 value | 原始 value、补零、完整 key、11 字节固定尾部 |
+| 写入数据准备 | ConcatSlicesToString 合并 slices，再 to_pb 生成编码缓冲区 | 写入向量直接引用原始 value 的完整对齐块，末段余量、补零和元数据拼入栈上尾块 |
 | 正常读取 | BatchLoad 读取编码内容，from_pb 解析，memcpy 将 value 复制到目标 slice | 按索引确定 value 长度，pread 直接读入调用方缓冲区 |
 | Direct I/O 适配 | use_uring 开启时读文件使用 O_DIRECT；UringFile::read 通过 4096 字节对齐临时缓冲区读取后复制到字符串 | 请求缓冲区、实际读取长度和偏移均按 512 字节对齐时使用 O_DIRECT，文件偏移直接等于 value 内偏移 |
-| 元数据恢复 | ScanMeta 读取完整编码文件并 from_pb 解析 | 每个文件读取尾部至多 266 字节，重建 key、value 长度和容量记账 |
+| 元数据恢复 | ScanMeta 读取完整编码文件并 from_pb 解析 | 每个文件读取尾部至多 267 字节，重建 key、value 长度和容量记账 |
 
 LocalFS 对齐读取直接使用调用方缓冲区，正常 Get 路径只访问目标 value 范围，省去完整对象的反序列化与 value 中间复制。
 偏移从 0 开始，使 key 长度不影响 value 的对齐；部分读取同样按 value 内偏移定位。
-写入通过 iovec 追加小段元数据，无需为整个 value 构造序列化副本。
+对齐写入通过 `pwritev` 从原始 value 片段和栈上尾块聚集写入，value 复制量最多为末段的 511 字节余量。
 恢复读取量受 key 长度上限约束，不随 value 大小增长。
 
 Mooncake 的上述行为可由
 [BatchLoad 与 ScanMeta](https://github.com/kvcache-ai/Mooncake/blob/218f2ffdcf2ec10bca28c44af7ce994b18288cca/mooncake-store/src/storage_backend.cpp#L1101) 和
 [UringFile::read](https://github.com/kvcache-ai/Mooncake/blob/218f2ffdcf2ec10bca28c44af7ce994b18288cca/mooncake-store/src/uring_file.cpp#L498) 复核。
 比较范围为 FilePerKey 的适配层路径；Mooncake 的 Bucket 后端具备直接读取对齐 slice 并调整指针的路径，其行为另有实现。
-两者的该文件写入均使用缓冲 I/O；LocalFS 的实际吞吐与延迟收益由相同设备、数据量和并发压力下的测量确定。
 
 ## 元数据所有权与恢复
 
-`FileEvictionPolicy` 定义文件元数据、引用获取、写入发布和候选选择接口，
+`FileEvictionPolicy` 定义文件元数据、引用获取、写入提交和候选选择接口，
 `lru_eviction_policy.cpp` 管理索引与队列。
 职责划分如下：
 
@@ -124,7 +119,7 @@ Mooncake 的上述行为可由
 | FileEvictionPolicy | 常驻文件 map、原子引用计数和 LRU 队列 |
 | MemCache | 聚合元数据、文件副本路由和 Master 上报 |
 
-常驻索引为 `原始 key → IndexedFile`。原始 key 由 map 的键持有，条目保存相对目录 leaf、正式文件总长度、
+常驻索引为 `原始 key → IndexedFile`。原始 key 由 map 的键持有，条目保存相对目录 leaf、value_len、附加长度、
 嵌入式队列节点和原子引用计数；队列节点借用所属 map 的 key。
 单次写入与淘汰候选使用独立快照，快照随操作结束释放。
 访问文件时按完整 key 计算 SHA-256，计算结果用于本次操作。
@@ -132,108 +127,119 @@ Mooncake 的上述行为可由
 
 LocalSystem 初始化按以下顺序恢复：
 
-1. 创建当前 slot 的数据目录，打开 `slot_<id>`，获取目录内 `.eviction.lock` 的独占锁。
-2. 扫描匹配分片布局的普通 .kv 文件，读取文件尾部并校验 key、长度和哈希路径。
-3. 在容量锁内确认写入预留为零，清理本目录中符合生成命名和哈希分片路径的普通临时文件，
-   使用函数内临时 FileIndex 收集正式文件记录与总字节数。
-4. 完整扫描成功后，策略原子接管临时索引，并按 map 遍历顺序逐个头插建立 LRU 队列。
-5. 提交本 slot 的已用字节，执行水位检查，启动后台回收线程；standalone 发布槽位初始化就绪。
+1. 创建并打开当前获分配的 `slot_<id>` 数据目录。
+2. 在容量锁内确认写入预留为零，通过目录 fd 扫描匹配分片布局的普通 `.kv` 文件。
+   读取文件尾部并校验 key、长度和哈希路径，用临时 FileIndex 收集有效文件及总字节数。
+   扫描一个分片目录后，将该目录内的损坏文件隔离到 `.corrupt.` 前缀路径。
+3. 完整扫描成功后，策略原子接管临时索引，并按 map 遍历顺序逐个头插建立 LRU 队列。
+4. 提交本 slot 的已用字节，执行水位检查并启动后台回收线程。standalone 发布槽位初始化就绪。
 
 扫描或策略接管失败时保留已发布的索引和记账。
 临时 FileIndex 的生命周期覆盖本次恢复；常驻索引由策略模块持有。
 初始候选从尾部向头部的选择顺序与 map 遍历顺序一致，后续 Lookup 命中和 Insert 更新热度。
 恢复扫描和 UbsioScanKey 的 LocalFS 快照均只覆盖当前 slot，其他 slot 的文件不进入本进程索引和上层元数据。
-临时文件名为 `.tmp.<完整 SHA-256>.<六位字母或数字>`；恢复清理使用目录 fd 和不跟随符号链接的文件检查。
-符号链接、目录、不匹配的临时文件和锁文件保留。临时文件没有已发布元数据，清理时不发送 DELETE 回调。
-清理失败返回 `BIO_UFS_IOERR`，已发布索引和容量记账保持有效。只读恢复扫描保留临时文件。
 
 ## 写入与读取
 
-WCache 的 LocalFS 下刷与 bypass 使用同一写入入口。WCache 按 value、key 和 11 字节尾部的总长度申请一块
-512 字节对齐的缓冲区，将 value 拷入后通过 UfsPut 将原始长度和缓冲区容量传给 UnderFS。SharedFS 将连续 value 和编码后的尾部写入临时文件。
-LocalSystem 的写入过程如下：
+WCache 的 LocalFS 下刷与 bypass 共用 `PutLocalUnderFS`，由调用方传入 value 的逻辑长度 `length`。`length` 为 0 时直接返回 `BIO_OK`，跳过 UnderFS 写入。
+旁路写入和内存下刷使用 WCache 内存层的 slice。磁盘下刷先将 value 复制到 RCache 内存层或临时对齐缓冲区。
+内存分片由块基址和块内偏移构成，分片总长度由上游构造 slice 时保证。
+WCache 对非空 value 要求分片数大于 0 且小于 `IOV_MAX`，超出范围返回 `BIO_INVALID_PARAM`。通过校验后在栈上按实际分片数分配 `iovec` 并按顺序填充。
+WCache 通过 `UfsPutV(key, iovs, iovCount)` 提交只读分片数组。SharedFS 通过 `UfsPut` 或 `UfsPutWithSession` 接收连续 value，并写入 v1 文件格式。
 
-1. 校验 key、缓冲区与总长度，在容量锁内调用 Insert。
-   map 已有 key 时将其移到 LRU 热端，直接返回 BIO_OK；保持原 value、容量和引用数。
+1. `LocalSystem::PutV` 要求 key 有效且 `iovCount < IOV_MAX`，为尾块留出一个系统写入向量。分片数为零时允许 `iovs == nullptr`，其余情况要求数组指针非空。
+   LocalSystem 跳过零长度分片，校验每个非空段的首地址及累计长度上限。所有非空段的首地址和除最后一个非空段外的各段长度须按 512 字节对齐。
+   参数无效时返回 `BIO_INVALID_PARAM`。校验通过后进入容量准入，已有 key 移到 LRU 热端并返回 `BIO_OK`，保留原 value、容量和引用数。
 2. 新 key 以未发布记录插入 map 和 LRU 热端，并持有一个写入引用。
    使用缓存额度、已用量和在途预留完成准入，预留整个新文件长度。
-   超过缓存水位或剩余额度不足时，先计入本次预留，释放容量锁后调用 CheckAndEvict 查询实际空间并按需回收；
-   准入失败时回滚新条目及本次预留。
-3. 在 WCache 缓冲区的 value 末尾原地编码 key 和固定尾部，补零到对齐长度。
-   计算哈希路径，在容量锁和策略锁外以 `O_DIRECT` 写同目录临时文件，再将文件截回实际长度。
-   文件系统不支持该直写时，以缓冲 I/O 写同一块缓冲区中的实际数据。
-4. 临时文件写入、`fdatasync` 和关闭成功后，LocalSystem 将 PublishFile 作为回调传入 CommitWrite，
-   策略在元数据锁内调用该回调完成 rename，
-   将文件位置和长度转入已插入的条目并释放写入引用。
-   LocalSystem 增加已用字节并释放写入预留。提交保留 Insert 后的队列位置。
-5. 创建临时文件或目录、写入、close、rename 首次返回 ENOSPC 时，先删除失败的临时文件，
-   再查询文件系统空间并按需回收，随后重新写入和发布一次。系统调用处记录空间不足标记，
-   后续 close、trace 和日志不参与错误类别判断。空间复查统一进入 CheckAndEvict，重试保留原占位条目和写入引用；
-   空间复查排除本次已有预留，结束后保持原预留，避免同一文件重复计账。
-6. 非 ENOSPC 错误、清理或空间复查失败、第二次写入发布失败时直接返回错误。
-   WriteReservation 统一清理已创建的临时文件，
-   RollbackWrite 从 map 和链表移除该条目，并释放写入预留。
+   超过缓存水位或剩余额度不足时，先计入本次预留，释放容量锁后调用 CheckAndEvict 查询实际空间并按需回收。准入失败时回滚新条目及本次预留。
+3. 预留成功后，LocalFS 按实际写入向量数创建栈数组。每个含完整 512 字节块的分片占一个槽位，按输入顺序直接引用原始数据，尾块另占一个槽位。
+   末段余量复制到按 512 字节对齐的栈缓冲区，随后补零，并用 `LocalFilePack::Serialize` 写入完整 key 和 11 字节固定尾部。尾块共占 512 或 1024 字节，空 value 仅提交包含补零和元数据的尾块。
+   在容量锁和策略锁外用 `open(O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC | O_DIRECT, 0600)` 直接打开目标 `<hash>.kv`。
+   首次 `open` 返回 `ENOENT` 时，通过 `EnsureLeafDirectory` 创建分片目录后重试一次。
+   `WriteAndClose` 从偏移 0 开始循环调用 `pwritev`。遇到 `EINTR` 时，以相同偏移和向量重试。发生 512 字节对齐的短写时，按实际写入量推进文件偏移，跳过已写完的段。
+   续写位置在段首时直接提交剩余向量，在段内时先用一个栈上的 `iovec` 写完该段剩余字节，再提交后续向量。
+   累计写满含尾块的对齐文件长度时写入成功。返回零字节、返回长度未对齐或超过本次待写长度、向量耗尽仍未写满，均记为 `EIO`。`pwritev` 的其他错误保留 `errno`。
+   写入结束后关闭文件。写入或关闭失败时，`PutV` 返回 `BIO_UFS_IOERR` 并回滚本次写入。
+4. 文件 I/O 成功后，`CommitWrite(key, file)` 在策略元数据锁内完成纯内存提交。
+   提交将文件位置、value_len 和附加长度转入占位条目，保留队列位置并释放写入引用。
+   LocalSystem 在容量锁内增加已用字节并释放写入预留。
+5. 写入预留完成后，缓冲区准备、文件 I/O 或索引提交失败时返回错误。
+   `WriteReservation` 析构时对未提交且已创建的目标执行 `unlink`，随后调用 `ReleaseWriteSpace` 移除占位并释放预留。
+   WCache 下刷失败时将 slice 放回淘汰队列，由上层重新发起写入。
 
 重复 Put 以 map 中存在 key 为成功条件，包括尚在写入的 key；重复请求只提升热度。
-已有 key 路径直接完成，不执行容量探测、序列化、路径哈希或文件 I/O。
-Get 和 ScanKeys 仅返回已发布文件，首次写入完成前查询该 key 返回未命中。
+已有 key 路径复用预分配的查找字符串，直接完成容量准入，无需容量探测、写入缓冲区分配、value 拷贝、序列化、路径哈希或文件 I/O。
+Get、Exist 和 Stat 在该 key 首次写入提交前返回 `BIO_NOT_EXISTS`。ScanKeys 的快照仅包含已提交记录。
 
 ```mermaid
 sequenceDiagram
     participant C as Client
     participant L as LocalSystem
     participant P as LRU / 元数据
+    participant F as 本地文件系统
     C->>L: Put
     L->>P: Insert(key)
     alt map 已有 key
         P->>P: Promote，保持 value 和引用数
         P-->>L: BIO_ALREADY_EXISTS
         L-->>C: BIO_OK
-    else 新 key 的成功路径
+    else 新 key
         P->>P: 插入 map 与 LRU 热端，持有写入引用
         P-->>L: BIO_OK
         L->>L: 按缓存额度准入，压力路径查询与回收，预留文件字节
-        Note over L,P: 首次 ENOSPC 清理后复查空间，成功后保留原占位与预留重试一次
-        L->>L: 编码尾部、计算哈希、写入并同步临时文件
-        L->>P: CommitWrite(key, file, publish)
-        P->>L: rename 发布文件
-        L-->>P: 发布结果
-        P->>P: 成功时发布记录并释放写入引用
-        P-->>L: 提交结果
-        L->>L: 成功时增加已用字节并释放预留
-        Note over L,P: 最终失败时清理临时文件、RollbackWrite 移除条目并释放预留
+        L->>L: 组装独立的写入向量，末槽指向对齐尾块
+        L->>F: open 目标 .kv
+        loop 直至写满或写入出错
+            L->>F: pwritev(剩余数据, 当前偏移)
+        end
+        L->>F: close
+        opt 文件写入和关闭成功
+            L->>P: CommitWrite(key, file)
+            P->>P: 提交索引记录并释放写入引用
+            P-->>L: 提交结果
+        end
+        alt 提交成功
+            L->>L: 增加已用字节并释放预留
+        else 文件 I/O 或索引提交失败
+            L->>F: unlink 已创建的目标 .kv
+            L->>P: RollbackWrite 移除占位
+            L->>L: 释放写入预留
+        end
         L-->>C: 写入结果
     end
     C->>L: Get
     L->>P: Lookup(key, reference)
-    alt 已发布记录
+    alt 已提交记录
         P->>P: 获取引用并 Promote
         P-->>L: 文件快照
         L->>L: open + pread，完成后释放引用
         L-->>C: 读取结果
-    else 未命中或尚未发布
+    else 未命中或尚未提交
         P-->>L: BIO_NOT_EXISTS
         L-->>C: BIO_NOT_EXISTS
     end
 ```
 
-Get、Exist 和 Stat 在策略元数据锁内定位条目并获取引用，Lookup 命中后立即提升到 LRU 热端。
+local 的 Get、Exist 和 Stat 在策略元数据锁内定位条目并获取引用，Lookup 命中后立即提升到 LRU 热端。
 引用覆盖文件定位后的 open、pread 或 stat，操作结束时原子释放。
 LRU 热度在索引命中时更新；文件访问的返回码由相应接口报告。
 Get 要求读满请求长度，GetWithRealLen 输出实际读取长度，进入接口时将输出长度初始化为 0。
 local 将读取范围限制在 value_len 内，追加的 key 与尾部不返回给调用方。
 非空请求从 value 末尾或其后开始时返回 BIO_READ_EXCEED；跨越 value 末尾时，Get 返回 BIO_READ_EXCEED，
 GetWithRealLen 返回 BIO_OK 并输出剩余 value 长度。
+shared 按 key 定位 v1 文件，从文件长度扣除固定尾部，以得到的 value 长度为读取边界。
 
-LocalFS 用 `pwrite` 提交 512 字节对齐的直接写入。SharedFS 用 `pwritev` 提交 value 和尾部。
+LocalFS 用 `pwritev` 写入 512 字节对齐的向量。SharedFS 用 `pwritev` 写入 value 和尾部。两者均按实际写入量推进偏移，收到 `EINTR` 时重试。
 读取在缓冲区地址、实际读取长度和 value 内偏移均满足 512 字节对齐时使用 O_DIRECT，其他请求使用缓冲 I/O。
 local 和 shared 的实际文件偏移均等于 value 内偏移；local 按 value 边界截断后的实际长度参与对齐判断。
-O_DIRECT 依赖底层文件系统支持对应对齐要求；文件打开或读取失败时返回相应错误码。
-写入使用返回的实际字节数推进偏移，收到 EINTR 时重试。
+LocalFS 的底层文件系统须支持 512 字节对齐的直接写入。直接创建或写入最终失败时，返回 `BIO_UFS_IOERR` 并回滚本次写入。
 调用返回后，调用方可以复用缓冲区。
 
-LocalFS 每个文件在发布前完成一次 `fdatasync`，恢复时同步有效文件后再纳入索引。
-NDS 按已发布文件定位数据。SharedFS 文件发布在写入和关闭完成后执行 rename。
+LocalFS 的目标 `.kv` 在打开后即在文件系统可见，索引在写满并成功关闭后提交。
+`UfsResolveFilePath` 按 key 和 slot 计算路径。NDS 等直接按路径读取的调用方以目标文件写入提交为读取前提。
+写入进程重启后，恢复扫描将通过尾部和哈希路径校验的 LocalFS 文件纳入索引。
+SharedFS 的多进程读写通过 `mkostemp`、缓冲写入、关闭和 `rename` 在目标路径原子发布完整文件。
 WRITE_BACK Put 的完成条件为内存写入完成。
 
 ## 引用计数与锁
@@ -243,10 +249,10 @@ TakeCandidates 从尾部向头部选择候选，跳过仍有引用的条目。
 
 多个读请求可以同时持有同一条目。新 key 从 Insert 到提交或回滚持有一个引用。
 重复 Put 只提升已有条目，直接返回成功，保持引用数。
-新占位的文件长度为 0，已进入 LRU 队列，由写入引用保护；Lookup 和扫描将其视为未发布。
+新占位的文件长度为 0，已进入 LRU 队列，由写入引用保护，Lookup 和扫描仅返回已提交记录。
 显式删除引用中的 key 返回 `BIO_INNER_RETRY`。
 
-CommitWrite 在文件发布成功后使记录可查询；Remove 从 map 和 LRU 队列移除记录，
+CommitWrite 在文件 I/O 成功后使记录可查询；Remove 从 map 和 LRU 队列移除记录，
 返回供文件层删除的快照。
 TakeCandidates 在元数据锁内选择引用数为 0 的冷端条目，形成完整快照，
 随后直接从 map 和 LRU 队列摘除整批候选，再释放策略锁。
@@ -256,24 +262,20 @@ TakeCandidates 在元数据锁内选择引用数为 0 的冷端条目，形成�
 | 锁 | 保护范围 |
 | --- | --- |
 | 生命周期读写锁 | 数据和元数据调用持读锁，Init、Stop 持写锁 |
-| 容量锁 mEvictionMutex | 恢复、空间检查、写入预留、发布记账、回滚及文件删除 |
-| 策略元数据锁 | 文件 map、引用获取、LRU 链表结构、热度更新、候选摘除及 rename 发布边界 |
+| 容量锁 mEvictionMutex | 恢复、空间检查、写入预留、提交记账、回滚及文件删除 |
+| 策略元数据锁 | 文件 map、引用获取、LRU 链表结构、写入索引提交、热度更新及候选摘除 |
 | 回调锁 | 回调注册、暂存事件投递和直接回调调用 |
 
 嵌套加锁顺序为 `容量锁 → 策略元数据锁`。
 容量锁覆盖候选摘除至物理删除完成的区间，串行化该区间内的写入预留。
-文件数据读写在容量锁和策略锁外执行；rename 发布持策略元数据锁，文件删除在策略锁外执行。
+文件数据读写和写入失败后的 `unlink` 在容量锁和策略锁外执行，索引提交和记账在锁内完成。
+显式删除和淘汰的文件删除在策略锁外执行。
 
 每个 LocalSystem 通过原子变量 mEvictionInProgress 控制一次容量检查与淘汰任务。
-初始化、Put 压力路径、ENOSPC 复查和后台循环共用 CheckAndEvict：先 CAS 获取执行权，再获取容量锁。
+初始化、Put 准入压力路径和后台循环共用 CheckAndEvict，先 CAS 获取执行权，再获取容量锁。
 已有任务时返回 BIO_INNER_RETRY，不等待容量锁或重复查询文件系统；后台跳过本轮，前台回滚本次新写入并返回上层。
 只有获取执行权的调用通过作用域守卫释放标志；错误、停止和提前返回均释放该调用持有的执行权。
 原子变量控制任务准入，容量锁继续保护预留、记账和候选摘除后的 key 复用边界。
-
-`.eviction.lock` 在实例初始化时使用 `flock(LOCK_EX | LOCK_NB)` 获取，
-获取失败使初始化返回 `BIO_UFS_IOERR`。
-实例存活期间持有该目录锁，Stop 关闭持锁 fd。该锁用于同一 slot 目录的独占校验，
-不同 slot 的目录锁相互独立。
 
 读写由上层 PT 或 SDK worker 在各自调用线程中执行。
 Stop 等待在途调用退出，结束后台水位线程，再释放目录、文件索引及回调资源。
@@ -288,7 +290,7 @@ N 为配置项 `ubsio.standalone.device_count` 的值，经 BioServer、UfsHelpe
 容量折算比例由 FILESYSTEM_CAPACITY_PERCENT 控制，淘汰触发水位由 EVICTION_HIGH_WATER_LEVEL 控制，
 两者是 LocalSystem 内部的独立常量，均为 90%；前者作用于 T，后者作用于 C。
 slot 目录按需分配，当前已分配或占用的 slot 数量不参与额度计算。
-U 表示正式文件已用字节，R 表示在途预留，S 表示本次新文件长度，三者均按 value、完整 key 与 11 字节固定尾部的总长度计算。
+U 表示正式文件已用字节，R 表示在途预留，S 表示本次新文件长度，三者均按包含补零和元数据的完整文件长度计算。
 
 | 配置 | 生效行为 |
 | --- | --- |
@@ -309,20 +311,19 @@ LRU 从冷端尽量选满数量目标，跳过引用中的文件；在途新写�
 正常新增 key 使用缓存 C 检查 `U + R + S <= C`，不调用 fstatvfs。
 `U + R` 超过 90% 水位或 `U + R + S > C` 时，前台先预留 S，再释放容量锁并进入 CheckAndEvict。
 该入口统一查询 T、A，刷新 C、判断水位、执行回收并校验写入空间。
-首次 ENOSPC 同样进入该入口；持有容量锁期间临时排除本次预留，以下计算中的 R 仅包含其他在途写入。
+持有容量锁期间临时排除本次预留，以下计算中的 R 仅包含其他在途写入。
 检查结束后恢复本次预留，失败由写入路径释放；本次 S 不重复计入 R。
 前台压力路径同时回收满足 `U + R + S <= C` 和 `R + S <= A` 所需的字节数。
 `R + S > A` 时，物理空间缺口为 `R + S - A`。
 本批选择持续到本轮数量目标及本次写入字节缺口均已满足，或达到单批上限，
 回收数量可因写入缺口超过本轮比例目标。
-U、R 是按文件长度计算的逻辑记账，A 是整个文件系统的瞬时可用量；
-正常路径不把实例剩余额度当作物理可用量，实际文件访问的 ENOSPC 由有限重试处理。
+U、R 是按文件长度计算的逻辑记账，A 是整个文件系统的瞬时可用量。
+底层文件 I/O 返回 ENOSPC 时，本次 Put 返回 `BIO_UFS_IOERR` 并释放预留。
 
 前台单批至多选取 1024 个文件，后台单批至多选取 128 个；一轮可以分成多个批次完成。
 每批生成有限候选快照并完成文件处理，控制临时 key 副本数量。
-初始化、后台检查、前台额度压力及首次 ENOSPC 查询文件系统空间。
+初始化、后台检查和前台准入压力路径查询文件系统空间。
 每个正常完成且实际删除文件的批次刷新一次 A，前台压力路径复用快照完成额度与物理空间检查。
-首次准入成功后预留 S；ENOSPC 复查保留原有预留，第二次尝试不再申请额度。
 S 大于 C，或 R 加 S 已超过 C 时，直接返回 `BIO_UFS_IOERR`；
 空间检查失败或回收后仍无法容纳时，写入返回错误码并回滚本次新条目。
 
@@ -341,7 +342,7 @@ LocalSystem 管理本轮剩余 key 数与本次写入字节缺口，策略按数
 物理空间释放以文件系统可用量为准。其他程序占用和仍被打开的已删除文件均体现在实际空间检查中。
 回收范围为本实例索引中的文件。
 
-前台额度压力、首次 ENOSPC 和后台水位检查共用以下单批候选摘除与文件删除流程。
+前台准入压力和后台水位检查共用以下单批候选摘除与文件删除流程。
 CheckAndEvict 的原子执行权覆盖容量探测与完整回收过程，直到写入空间校验结束。
 LocalSystem 在同次调用中分批完成本轮数量目标，轮次结束后重新判断 90% 水位，决定是否开始下一轮。
 本轮剩余 key 数和写入空间缺口属于本次调用的局部计算；物理空间检查用于本次前台写入。
@@ -355,7 +356,7 @@ sequenceDiagram
     participant P as LRU / 文件索引
     participant F as POSIX / 文件系统
     participant U as UfsHelper / 上层
-    Note over L,F: 后台检查、前台额度压力或首次 ENOSPC 进入此流程
+    Note over L,F: 后台检查或前台准入压力进入此流程
     L->>L: CheckAndEvict(requiredBytes)，CAS 获取执行权
     alt 已有容量检查与淘汰任务
         L-->>L: 返回 BIO_INNER_RETRY
@@ -422,13 +423,16 @@ local 文件最终淘汰成功或确认已不存在时，UfsHelper 将事件转�
 ## 接口与返回码
 
 SDK、server、UnderFS 和 bio_common 使用配套构建，libbio_underfs 显式链接 bio_common 与 htracer。
-通用加载接口使用 UfsPut 写入，LocalFS 根据调用方提供的缓冲区容量在原地追加尾部。
+通用加载接口 `UfsPut(key, value, len)` 接收连续 value。LocalFS 将其作为单段输入复用向量写入逻辑，要求非空 value 的首地址按 512 字节对齐。
+LocalFS 扩展 `UfsPutV(key, iovs, iovCount)` 接收 `const struct iovec *iovs` 和实际输入分片数 `iovCount`。空 value 可传 `nullptr, 0`。
+调用方在同步写入期间保持数组及分片数据有效。LocalFS 只读访问描述符和数据，调用返回后可直接复用输入数组。
+调用方与动态加载的 `libbio_underfs.so` 使用同一三参数签名配套构建和部署。
 UfsInitUnderFsConfig 通过 UnderFsConfigInfo.localConfig 一次传入 rootPath、slotIndex、deviceCount、
 evictionPolicy 和 checkIntervalSeconds，复制路径并将策略字符串转换为内部枚举，不保留调用方字符串指针。
 配置在初始化前传入，调用顺序为 UfsInitUnderFsConfig、注册 local 元数据回调、UfsInit。
 UfsInit 完成 local 的设备数、slot、检查间隔和策略校验；非法值返回 `BIO_INVALID_PARAM`。
 evictionPolicy 当前为 `"lru"`，空指针、空字符串和不支持的策略名称均不能通过 local 初始化。
-local 初始化加载 UfsSetLocalMetaEventCallback、UfsScanLocalKeys 和 UfsGetStorageMetrics，并自动启用淘汰。
+local 初始化加载 UfsPutV、UfsSetLocalMetaEventCallback、UfsScanLocalKeys 和 UfsGetStorageMetrics，并自动启用淘汰。
 shared 仅使用 localConfig.rootPath，其他 local 参数不参与 shared 初始化。
 shared 按通用 POSIX 接口初始化。local/shared 的通用 List 前缀枚举返回 BIO_ERR，
 local 的存量文件 key 通过 UbsioScanKey 返回。主要返回码如下：
@@ -440,7 +444,7 @@ local 的存量文件 key 通过 UbsioScanKey 返回。主要返回码如下：
 | BIO_NOT_READY | 实例未初始化、已停止，或 local 必要扩展缺失 |
 | BIO_NOT_EXISTS | 索引查询未命中，或读取的目标文件已不存在 |
 | BIO_INNER_RETRY | 已有容量检查与淘汰任务，或条目仍有在途引用；调用方可重试 |
-| BIO_ALLOC_FAIL | 扫描快照或 iovec 描述符的显式分配失败 |
+| BIO_ALLOC_FAIL | 扫描快照分配失败 |
 | BIO_UFS_IOERR | 文件格式、文件访问、目录独占或容量准入失败 |
 | BIO_READ_EXCEED | 要求读满的请求超出 value 范围，或非空请求从 value 末尾及其后开始 |
 | BIO_ERR | local/shared 通用 List 前缀枚举请求 |
@@ -452,10 +456,10 @@ LocalSystem::GetStorageMetrics 返回本实例的容量快照，单位均为字�
 | 字段 | 来源与含义 |
 | --- | --- |
 | totalCapacity | 缓存字段 mCapacityBytes，即文件系统总容量先取 90%，再除以配置的 ubsio.standalone.device_count，逐步向下取整 |
-| usedBytes | 本实例的 mUsedBytes，包含已发布文件的 value、完整 key 和尾部字节，在途写入预留量不计入 |
+| usedBytes | 本实例的 mUsedBytes，已提交文件的完整长度之和，包含 value、补零、完整 key 和固定尾部 |
 
 接口在生命周期读锁和容量锁保护下读取这两个字段，不扫描目录，也不查询文件系统容量。
-容量缓存由现有初始化和容量管理流程维护；文件发布、删除、淘汰和恢复更新本实例使用量。
+容量缓存由初始化和容量管理流程维护。写入提交、删除、淘汰和恢复更新本实例使用量。
 淘汰候选在物理删除完成前仍计入 usedBytes。实例未初始化或已停止时返回 BIO_NOT_READY，输出保持不变。
 UfsGetStorageMetrics 仅接受 local 类型，空输出指针或其他类型返回 BIO_INVALID_PARAM。
 
@@ -481,8 +485,8 @@ UfsTracerType 统一定义入口与核心操作，在实际耗时操作前后使
 | --- | --- |
 | UnderFS 入口 | UFS_TRACE_PUT、UFS_TRACE_GET、UFS_TRACE_DEL、UFS_TRACE_STAT、UFS_TRACE_EXIST、UFS_TRACE_LIST |
 | 写入准入 | UFS_TRACE_PUT_RESERVE |
-| 临时文件创建与写入 | UFS_TRACE_PUT_CREAT 统计 mkostemp，UFS_TRACE_PUT_WRITE 统计写入及 LocalFS 文件同步 |
-| 文件发布 | UFS_TRACE_PUT_RENAME 统计 rename |
+| 文件打开与写入 | UFS_TRACE_PUT_CREAT 统计 LocalFS 目标 `open` 和 SharedFS `mkostemp`，UFS_TRACE_PUT_WRITE 统计整个写入循环，包含 `EINTR` 重试和短写续写 |
+| SharedFS 文件发布 | UFS_TRACE_PUT_RENAME 统计 `rename` |
 | 索引定位与候选选择 | UFS_TRACE_LOOKUP、UFS_TRACE_EVICT_SELECT |
 | key 哈希 | UFS_TRACE_HASH_KEY 仅统计 SHA256 调用 |
 | 文件系统空间 | UFS_TRACE_OBTAIN_SPACE 统计 fstatvfs |

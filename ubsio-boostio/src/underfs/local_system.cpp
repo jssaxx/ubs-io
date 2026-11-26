@@ -12,19 +12,19 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cerrno>
 #include <chrono>
 #include <climits>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <new>
+#include <memory>
 #include <tuple>
 
 #include <dirent.h>
 #include <dlfcn.h>
 #include <fcntl.h>
-#include <sys/file.h>
 #include <sys/stat.h>
 #include <sys/statvfs.h>
 #include <sys/types.h>
@@ -46,12 +46,8 @@ constexpr size_t SHA256_SIZE = 32;
 constexpr size_t SHA256_HEX_SIZE = SHA256_SIZE * 2;
 constexpr size_t LEVEL_ONE_HEX_SIZE = 2;
 constexpr size_t LEVEL_TWO_HEX_SIZE = 3;
-constexpr char SHARED_LAYOUT_DIRECTORY[] = "v1";
 constexpr char FILE_SUFFIX[] = ".kv";
 constexpr char CORRUPT_FILE_PREFIX[] = ".corrupt.";
-constexpr char LEGACY_FILE_MAGIC[] = "UBSIOKV1";
-constexpr char TEMPORARY_FILE_PREFIX[] = ".tmp.";
-constexpr char TEMPORARY_FILE_TEMPLATE[] = ".XXXXXX";
 constexpr char CRYPTO_LIBRARY[] = "libcrypto.so";
 constexpr char SHA256_SYMBOL[] = "SHA256";
 constexpr char HEX_DIGITS[] = "0123456789abcdef";
@@ -60,76 +56,15 @@ constexpr uint32_t EVICTION_HIGH_WATER_LEVEL = 90;
 constexpr size_t EVICTION_KEY_COUNT_DIVISOR = 10;
 constexpr size_t MAX_BACKGROUND_EVICTION_BATCH_FILES = 128;
 constexpr size_t MAX_WRITE_EVICTION_BATCH_FILES = 1024;
-constexpr uint32_t MAX_WRITE_ATTEMPTS = 2;
+constexpr size_t MAX_FILE_EXTRA_BYTES = LOCAL_FILE_MAX_METADATA_SIZE + LOCAL_FILE_IO_ALIGNMENT - 1;
 
-int32_t WriteAll(int32_t fd, const char *value, size_t len, off_t offset) noexcept
+int32_t DirectOpenFile(const std::string &path, int32_t &fd) noexcept
 {
-    size_t written = 0;
-    while (written < len) {
-        const ssize_t n = pwrite(fd, value + written, len - written, offset + static_cast<off_t>(written));
-        if (UNLIKELY(n < 0 && errno == EINTR)) {
-            continue;
-        }
-        if (UNLIKELY(n <= 0)) {
-            return n < 0 ? errno : EIO;
-        }
-        written += static_cast<size_t>(n);
-    }
-    return 0;
-}
-
-// Shared writes submit the value and its tail together without copying the value.
-int32_t WriteWithTail(int32_t fd, const char *value, size_t len, const char *tail, size_t tailSize) noexcept
-{
-    iovec parts[] = {{const_cast<char *>(value), len}, {const_cast<char *>(tail), tailSize}};
-    ssize_t n;
-    do {
-        n = pwritev(fd, parts, 2, 0);
-    } while (n < 0 && errno == EINTR);
-    if (n <= 0) {
-        return n < 0 ? errno : EIO;
-    }
-    const auto written = static_cast<size_t>(n);
-    if (written == len + tailSize) {
-        return 0;
-    }
-    if (written < len) {
-        const int32_t ret = WriteAll(fd, value + written, len - written, written);
-        if (ret != 0) {
-            return ret;
-        }
-    }
-    const size_t tailWritten = written > len ? written - len : 0;
-    return WriteAll(fd, tail + tailWritten, tailSize - tailWritten, len + tailWritten);
-}
-
-int32_t SyncFileData(int32_t fd) noexcept
-{
-    int32_t ret;
-    do {
-        ret = fdatasync(fd);
-    } while (ret != 0 && errno == EINTR);
-    return ret == 0 ? 0 : errno;
-}
-
-int32_t WriteAlignedFile(int32_t fd, const char *buffer, size_t fileSize, size_t alignedSize) noexcept
-{
-    const int32_t flags = fcntl(fd, F_GETFL);
-    if (UNLIKELY(flags < 0)) {
-        return errno;
-    }
-    const bool direct = fcntl(fd, F_SETFL, flags | O_DIRECT) == 0;
-    int32_t ret = direct ? WriteAll(fd, buffer, alignedSize, 0) : errno;
-    if (ret == EINVAL || ret == EOPNOTSUPP) {
-        if (direct && fcntl(fd, F_SETFL, flags) != 0) {
-            return errno;
-        }
-        ret = WriteAll(fd, buffer, fileSize, 0);
-    }
-    if (ret == 0 && alignedSize != fileSize && ftruncate(fd, static_cast<off_t>(fileSize)) != 0) {
-        ret = errno;
-    }
-    return ret;
+    BIO_TRACE_START(UFS_TRACE_PUT_CREAT);
+    fd = open(path.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC | O_DIRECT, S_IRUSR | S_IWUSR);
+    const int32_t errorCode = fd < 0 ? errno : 0;
+    BIO_TRACE_END(UFS_TRACE_PUT_CREAT, fd < 0 ? BIO_UFS_IOERR : BIO_OK);
+    return errorCode;
 }
 
 std::string SlotDirectory(const std::string &root, uint32_t slot)
@@ -175,26 +110,6 @@ bool IsHashPart(const std::string &name, size_t length) noexcept
     return name.size() == length && name.find_first_not_of(HEX_DIGITS) == std::string::npos;
 }
 
-bool IsRecoveryTemporaryFile(const std::string &name, const std::string &firstName,
-                             const std::string &secondName) noexcept
-{
-    constexpr size_t prefixSize = sizeof(TEMPORARY_FILE_PREFIX) - 1;
-    constexpr size_t suffixSize = sizeof(TEMPORARY_FILE_TEMPLATE) - 1;
-    if (name.size() != prefixSize + SHA256_HEX_SIZE + suffixSize ||
-        name.compare(0, prefixSize, TEMPORARY_FILE_PREFIX) != 0 || name[prefixSize + SHA256_HEX_SIZE] != '.') {
-        return false;
-    }
-    const std::string hash = name.substr(prefixSize, SHA256_HEX_SIZE);
-    if (!IsHashPart(hash, SHA256_HEX_SIZE) || hash.compare(0, LEVEL_ONE_HEX_SIZE, firstName) != 0 ||
-        hash.compare(LEVEL_ONE_HEX_SIZE, LEVEL_TWO_HEX_SIZE, secondName) != 0) {
-        return false;
-    }
-    return std::all_of(name.begin() + prefixSize + SHA256_HEX_SIZE + 1, name.end(), [](char character) noexcept {
-        return (character >= '0' && character <= '9') || (character >= 'A' && character <= 'Z') ||
-               (character >= 'a' && character <= 'z');
-    });
-}
-
 uint64_t PercentBytes(uint64_t capacity, uint32_t percent) noexcept
 {
     return capacity / 100 * percent + capacity % 100 * percent / 100;
@@ -206,9 +121,9 @@ bool ExceedsLimit(uint64_t used, uint64_t additional, uint64_t limit) noexcept
 }
 
 BResult AddRecoveryFile(FileIndex &index, std::string &key, const std::string &firstName, const std::string &secondName,
-                        uint64_t bytes) noexcept
+                        FileRecord &record) noexcept
 {
-    FileRecord record{firstName + "/" + secondName, bytes};
+    record.leaf = firstName + "/" + secondName;
     const auto inserted = index.emplace(std::piecewise_construct, std::forward_as_tuple(std::move(key)),
                                         std::forward_as_tuple(std::move(record)));
     return inserted.second ? BIO_OK : BIO_UFS_IOERR;
@@ -220,7 +135,7 @@ BResult QuarantineRecoveryFile(int directory, const std::string &name) noexcept
     std::string target = prefix;
     struct stat existing {
     };
-    // Recovery holds the exclusive slot lock. Keep earlier quarantined copies of the same key.
+    // Keep earlier quarantined copies of the same key in this slot.
     for (uint64_t suffix = 1; fstatat(directory, target.c_str(), &existing, AT_SYMLINK_NOFOLLOW) == 0; ++suffix) {
         target = prefix + "." + std::to_string(suffix);
     }
@@ -263,7 +178,7 @@ public:
     }
     void Commit() noexcept
     {
-        mUsedBytes -= mFiles[mCompleted].record.sizeBytes;
+        mUsedBytes -= mFiles[mCompleted].record.GetFileSize();
         ++mCompleted;
     }
 
@@ -346,13 +261,9 @@ BResult LocalSystem::InitializeFileSystem() noexcept
             return BIO_INVALID_PARAM;
         }
         dataRoot = SlotDirectory(mStorageRoot, config.slotIndex);
-    } else {
-        dataRoot += "/";
-        dataRoot += SHARED_LAYOUT_DIRECTORY;
     }
 
-    bool outOfSpace = false;
-    BResult ret = EnsureDirectory(dataRoot, outOfSpace);
+    BResult ret = EnsureDirectory(dataRoot);
     if (UNLIKELY(ret != BIO_OK)) {
         return ret;
     }
@@ -398,10 +309,6 @@ void LocalSystem::StopLocalSystem() noexcept
     if (mEvictionThread.joinable()) {
         mEvictionThread.join();
     }
-    if (mLeaseFd >= 0) {
-        close(mLeaseFd);
-        mLeaseFd = -1;
-    }
     if (mRootFd >= 0) {
         close(mRootFd);
         mRootFd = -1;
@@ -427,120 +334,190 @@ void LocalSystem::StopFileSystem() noexcept
 
 BResult LocalSystem::Put(const char *key, const char *value, const size_t len) noexcept
 {
-    return PutValue(key, value, len, nullptr, 0);
+    const iovec iov{const_cast<char *>(value), len};
+    return PutV(key, &iov, len == 0 ? 0 : 1);
 }
 
-BResult LocalSystem::Put(const char *key, char *buffer, size_t len, size_t capacity) noexcept
-{
-    if (UNLIKELY(buffer == nullptr || reinterpret_cast<uintptr_t>(buffer) % LOCAL_FILE_IO_ALIGNMENT != 0)) {
-        return BIO_INVALID_PARAM;
-    }
-    return PutValue(key, buffer, len, buffer, capacity);
-}
-
-BResult LocalSystem::PutValue(const char *key, const char *value, size_t len, char *buffer, size_t capacity) noexcept
+BResult LocalSystem::PutV(const char *key, const iovec *iovs, size_t iovCount) noexcept
 {
     ReadLocker<ReadWriteLock> lifecycle(&mLifecycleLock);
-    if (UNLIKELY(!mInited)) {
+    if (UNLIKELY(!mInited || mEvictionPolicy == nullptr)) {
         return BIO_NOT_READY;
     }
     const size_t keySize = key == nullptr ? 0 : strnlen(key, LOCAL_FILE_MAX_KEY_SIZE + 1);
-    if (UNLIKELY(keySize == 0 || keySize > LOCAL_FILE_MAX_KEY_SIZE || (value == nullptr && len != 0) ||
-                 len > LOCAL_FILE_MAX_VALUE_SIZE)) {
-        LOG_ERROR("Invalid local underfs put size, keySize:" << keySize << ", valueSize:" << len
-                                                             << ", maxKeySize:" << LOCAL_FILE_MAX_KEY_SIZE
-                                                             << ", maxValueSize:" << LOCAL_FILE_MAX_VALUE_SIZE << ".");
+    if (UNLIKELY(keySize == 0 || keySize > LOCAL_FILE_MAX_KEY_SIZE || (iovs == nullptr && iovCount != 0) ||
+                 iovCount >= static_cast<size_t>(IOV_MAX))) {
+        LOG_ERROR("Invalid local underfs put size, keySize:" << keySize << ", maxKeySize:" << LOCAL_FILE_MAX_KEY_SIZE
+                                                             << ", keyNull:" << (key == nullptr) << ", iovCount:"
+                                                             << iovCount << ", iovsNull:" << (iovs == nullptr) << ".");
         return BIO_INVALID_PARAM;
     }
-    const size_t fileBytes = len + keySize + LOCAL_FILE_FOOTER_SIZE;
-    const size_t alignedSize = LocalFilePack::AlignedWriteSize(fileBytes);
-    if (UNLIKELY(buffer != nullptr && alignedSize > capacity)) {
-        return BIO_INVALID_PARAM;
+
+    size_t metadataSize = keySize + LOCAL_FILE_FOOTER_SIZE;
+    const size_t maxValueSize = std::min<size_t>(UINT32_MAX, SIZE_MAX - metadataSize - (LOCAL_FILE_IO_ALIGNMENT - 1));
+    size_t valueSize = 0;
+    size_t prefixCount = 0;
+    const iovec *last = nullptr;
+    for (size_t i = 0; i < iovCount; ++i) {
+        const auto &iov = iovs[i];
+        if (iov.iov_len == 0) {
+            continue;
+        }
+        if (UNLIKELY(iov.iov_base == nullptr || iov.iov_len > maxValueSize - valueSize)) {
+            return BIO_INVALID_PARAM;
+        }
+        // 当前业务路径由上层 WCache 保证非空分片首地址按 512 字节对齐。
+        // 只有最后一个非空分片允许长度不对齐。
+        if (UNLIKELY(reinterpret_cast<uintptr_t>(iov.iov_base) % LOCAL_FILE_IO_ALIGNMENT != 0 ||
+                     (last != nullptr && last->iov_len % LOCAL_FILE_IO_ALIGNMENT != 0))) {
+            return BIO_INVALID_PARAM;
+        }
+        valueSize += iov.iov_len;
+        prefixCount += (last != nullptr);
+        last = &iov;
     }
-    EvictionCandidate committed{std::string(key, keySize), {"", fileBytes}};
-    std::string temporaryPath;
+
+    const size_t fileBytes = LocalFilePack::AlignedWriteSize(valueSize + metadataSize);
+    const std::string reservedKey(key, keySize);
+    BIO_TRACE_START(UFS_TRACE_PUT_RESERVE);
+    BResult ret = ReserveWriteSpace(reservedKey, fileBytes);
+    const BResult reserveResult = ret == BIO_ALREADY_EXISTS ? BIO_OK : ret;
+    BIO_TRACE_END(UFS_TRACE_PUT_RESERVE, reserveResult);
+    if (ret != BIO_OK) {
+        return reserveResult;
+    }
+
+    std::string finalPath;
     struct WriteReservation {
         LocalSystem *owner;
         const std::string &key;
-        uint64_t bytes;
-        const std::string &temporaryPath;
+        size_t fileBytes;
+        const std::string &finalPath;
+        bool created;
+
         ~WriteReservation() noexcept
         {
-            if (owner != nullptr) {
-                if (!temporaryPath.empty()) {
-                    owner->CleanupTemporaryFile(temporaryPath);
-                }
-                owner->ReleaseWriteSpace(key, bytes);
+            if (owner == nullptr) {
+                return;
             }
+            // Keep the write placeholder until the target cleanup completes.
+            if (created) {
+                owner->DeleteFile(finalPath);
+            }
+            owner->ReleaseWriteSpace(key, fileBytes);
         }
-    } reservation{nullptr, committed.key, fileBytes, temporaryPath};
-    BIO_TRACE_START(UFS_TRACE_PUT_RESERVE);
-    BResult ret = ReserveWriteSpace(committed.key, fileBytes);
-    BIO_TRACE_END(UFS_TRACE_PUT_RESERVE, ret == BIO_ALREADY_EXISTS ? BIO_OK : ret);
-    if (ret == BIO_ALREADY_EXISTS) {
-        return BIO_OK;
+    } reservation{this, reservedKey, fileBytes, finalPath, false};
+
+    const size_t padding = fileBytes - valueSize - metadataSize;
+    const size_t lastLen = last == nullptr ? 0 : last->iov_len;
+    const size_t rem = lastLen % LOCAL_FILE_IO_ALIGNMENT;
+    const size_t alignedLen = lastLen - rem;
+    const bool writeLast = alignedLen != 0;
+    const size_t writeCount = prefixCount + writeLast + 1;
+    iovec writeIovs[writeCount];
+    iovec *next = writeIovs;
+    if (last != nullptr) {
+        next = std::copy_if(iovs, last, next, [](const iovec &iov) { return iov.iov_len != 0; });
     }
+    if (writeLast) {
+        *next++ = {last->iov_base, alignedLen};
+    }
+    alignas(LOCAL_FILE_IO_ALIGNMENT) char tail[rem + padding + metadataSize];
+    if (rem != 0) {
+        std::memcpy(tail, static_cast<const char *>(last->iov_base) + alignedLen, rem);
+    }
+    *next = {tail, sizeof(tail)};
+    std::memset(tail + rem, 0, padding);
+    ret = LocalFilePack::Serialize(reservedKey.c_str(), valueSize, tail + rem + padding, metadataSize);
     if (UNLIKELY(ret != BIO_OK)) {
         return ret;
     }
-    reservation.owner = this;
-    void *allocation = nullptr;
-    if (buffer == nullptr && posix_memalign(&allocation, LOCAL_FILE_IO_ALIGNMENT, alignedSize) != 0) {
-        return BIO_ALLOC_FAIL;
-    }
-    const std::unique_ptr<void, decltype(&free)> storage(allocation, free);
-    if (buffer == nullptr) {
-        buffer = static_cast<char *>(allocation);
-        if (len != 0) {
-            std::memcpy(buffer, value, len);
-        }
-    }
-    size_t metadataSize = 0;
-    ret = LocalFilePack::Serialize(key, len, buffer + len, metadataSize);
-    if (UNLIKELY(ret != BIO_OK)) {
-        return ret;
-    }
-    std::memset(buffer + fileBytes, 0, alignedSize - fileBytes);
     std::string hashHex;
-    ret = BuildHash(key, hashHex);
+    ret = BuildHash(reservedKey.c_str(), hashHex);
     if (UNLIKELY(ret != BIO_OK)) {
         return ret;
     }
-    committed.record.leaf =
-        hashHex.substr(0, LEVEL_ONE_HEX_SIZE) + "/" + hashHex.substr(LEVEL_ONE_HEX_SIZE, LEVEL_TWO_HEX_SIZE);
-    std::string finalPath;
-    for (uint32_t attempt = 0; attempt < MAX_WRITE_ATTEMPTS; ++attempt) {
-        bool outOfSpace = false;
-        ret = WriteTemporaryValue(hashHex, buffer, fileBytes, alignedSize, temporaryPath, finalPath, outOfSpace);
-        if (ret == BIO_OK) {
-            const std::function<BResult()> publish = [&]() noexcept {
-                return PublishFile(temporaryPath, finalPath, outOfSpace);
-            };
-            {
-                std::lock_guard<std::mutex> capacity(mEvictionMutex);
-                ret = mEvictionPolicy->CommitWrite(committed.key, committed.record, publish);
-                if (ret == BIO_OK) {
-                    mUsedBytes += fileBytes;
-                    mReservedBytes -= fileBytes;
-                    reservation.owner = nullptr;
-                }
-            }
-        }
-        if (ret == BIO_OK || !outOfSpace || attempt + 1 == MAX_WRITE_ATTEMPTS) {
-            break;
-        }
-        if (!temporaryPath.empty()) {
-            if (UNLIKELY(CleanupTemporaryFile(temporaryPath) != BIO_OK)) {
-                return BIO_UFS_IOERR;
-            }
-            temporaryPath.clear();
-        }
-        ret = CheckAndEvict(fileBytes);
-        if (UNLIKELY(ret != BIO_OK)) {
-            return ret;
-        }
+    FileRecord record{
+        hashHex.substr(0, LEVEL_ONE_HEX_SIZE) + "/" + hashHex.substr(LEVEL_ONE_HEX_SIZE, LEVEL_TWO_HEX_SIZE),
+        static_cast<uint32_t>(valueSize), static_cast<uint16_t>(fileBytes - valueSize)};
+    finalPath = BuildFilePath(mRootPath + "/" + record.leaf, hashHex);
+
+    int32_t fd = -1;
+    ret = OpenFile(hashHex, finalPath, fd);
+    if (UNLIKELY(ret != BIO_OK)) {
+        return ret;
+    }
+    reservation.created = true;
+    const int32_t writeRet = WriteAndClose(fd, writeIovs, writeCount, fileBytes);
+    if (UNLIKELY(writeRet != 0)) {
+        return BIO_UFS_IOERR;
+    }
+
+    std::lock_guard<std::mutex> capacity(mEvictionMutex);
+    ret = mEvictionPolicy->CommitWrite(reservedKey, record);
+    if (ret == BIO_OK) {
+        mUsedBytes += fileBytes;
+        mReservedBytes -= fileBytes;
+        reservation.owner = nullptr;
     }
     return ret;
+}
+
+int32_t LocalSystem::WriteAndClose(int32_t fd, const iovec *iovs, size_t iovCount, size_t fileBytes) noexcept
+{
+    BIO_TRACE_START(UFS_TRACE_PUT_WRITE);
+    int32_t writeError = 0;
+    size_t offset = 0;
+    size_t index = 0;
+    size_t consumed = 0;
+    while (offset != fileBytes) {
+        while (index < iovCount && consumed >= iovs[index].iov_len) {
+            consumed -= iovs[index].iov_len;
+            ++index;
+        }
+        if (UNLIKELY(index == iovCount)) {
+            writeError = EIO;
+            break;
+        }
+
+        const iovec *pending = iovs + index;
+        int count = static_cast<int>(iovCount - index);
+        size_t remaining = fileBytes - offset;
+        iovec remainder;
+        if (consumed != 0) {
+            remainder = {static_cast<char *>(pending->iov_base) + consumed, pending->iov_len - consumed};
+            pending = &remainder;
+            count = 1;
+            remaining = std::min(remaining, remainder.iov_len);
+        }
+        const ssize_t written = pwritev(fd, pending, count, static_cast<off_t>(offset));
+        if (UNLIKELY(written < 0)) {
+            if (errno == EINTR) {
+                continue;
+            }
+            writeError = errno;
+            break;
+        }
+        const size_t bytes = static_cast<size_t>(written);
+        if (UNLIKELY(bytes == 0 || bytes % LOCAL_FILE_IO_ALIGNMENT != 0 || bytes > remaining)) {
+            writeError = EIO;
+            break;
+        }
+        offset += bytes;
+        consumed += bytes;
+    }
+    BIO_TRACE_END(UFS_TRACE_PUT_WRITE, writeError == 0 ? BIO_OK : BIO_UFS_IOERR);
+    const int32_t closeRet = close(fd);
+    const int32_t closeError = closeRet != 0 ? errno : 0;
+    if (UNLIKELY(writeError != 0)) {
+        LOG_ERROR("Write local underfs value file failed, errno:" << writeError << ", written:" << offset
+                                                                  << ", expected:" << fileBytes << ".");
+        return writeError;
+    }
+    if (UNLIKELY(closeError != 0)) {
+        LOG_ERROR("Close local underfs value file failed, errno:" << closeError << ".");
+    }
+    return closeError;
 }
 
 BResult LocalSystem::Get(const char *key, char *value, const size_t len, const uint64_t off) noexcept
@@ -753,14 +730,14 @@ BResult LocalSystem::LookupFile(const char *key, std::string &filePath, uint64_t
     }
     filePath = mRootPath + "/" + record.leaf + "/" + hashHex + FILE_SUFFIX;
     const size_t metadataSize = keyName.size() + LOCAL_FILE_FOOTER_SIZE;
-    if (UNLIKELY(record.sizeBytes < metadataSize)) {
+    if (UNLIKELY(record.extraBytes < metadataSize)) {
         return BIO_UFS_IOERR;
     }
-    valueSize = record.sizeBytes - metadataSize;
+    valueSize = record.valueSize;
     return BIO_OK;
 }
 
-BResult LocalSystem::ReadFileMetadata(int fd, std::string &key, uint64_t &valueSize, bool &corrupt) const noexcept
+BResult LocalSystem::ReadFileMetadata(int fd, std::string &key, FileRecord &record, bool &corrupt) const noexcept
 {
     corrupt = false;
     struct stat status {
@@ -769,7 +746,7 @@ BResult LocalSystem::ReadFileMetadata(int fd, std::string &key, uint64_t &valueS
         return BIO_UFS_IOERR;
     }
     const uint64_t fileSize = static_cast<uint64_t>(status.st_size);
-    if (fileSize > LOCAL_FILE_FOOTER_SIZE && fileSize <= LOCAL_FILE_MAX_VALUE_SIZE + LOCAL_FILE_MAX_METADATA_SIZE) {
+    if (fileSize > LOCAL_FILE_FOOTER_SIZE && fileSize <= LOCAL_FILE_MAX_VALUE_SIZE + MAX_FILE_EXTRA_BYTES) {
         char metadata[LOCAL_FILE_MAX_METADATA_SIZE];
         const size_t metadataSize = static_cast<size_t>(std::min<uint64_t>(fileSize, sizeof(metadata)));
         size_t readSize = 0;
@@ -777,22 +754,16 @@ BResult LocalSystem::ReadFileMetadata(int fd, std::string &key, uint64_t &valueS
         if (UNLIKELY(ret != BIO_OK && ret != BIO_READ_EXCEED)) {
             return ret;
         }
-        if (readSize == metadataSize && LocalFilePack::Deserialize(metadata, metadataSize, key, valueSize) == BIO_OK &&
-            fileSize == valueSize + key.size() + LOCAL_FILE_FOOTER_SIZE) {
-            return BIO_OK;
-        }
-    }
-
-    // A supported file can start with arbitrary value bytes. Check the legacy magic only after footer validation fails.
-    char header[sizeof(LEGACY_FILE_MAGIC) - 1];
-    if (fileSize >= sizeof(header)) {
-        size_t readSize = 0;
-        BResult ret = ReadAvailable(fd, header, sizeof(header), 0, readSize, false);
-        if (UNLIKELY(ret != BIO_OK && ret != BIO_READ_EXCEED)) {
-            return ret;
-        }
-        if (readSize == sizeof(header) && std::memcmp(header, LEGACY_FILE_MAGIC, sizeof(header)) == 0) {
-            return BIO_UFS_IOERR;
+        uint64_t valueSize = 0;
+        if (readSize == metadataSize && LocalFilePack::Deserialize(metadata, metadataSize, key, valueSize) == BIO_OK) {
+            const uint64_t contentSize = valueSize + key.size() + LOCAL_FILE_FOOTER_SIZE;
+            if (fileSize == contentSize ||
+                (fileSize > contentSize && fileSize - contentSize < LOCAL_FILE_IO_ALIGNMENT &&
+                 fileSize % LOCAL_FILE_IO_ALIGNMENT == 0)) {
+                record.valueSize = static_cast<uint32_t>(valueSize);
+                record.extraBytes = static_cast<uint16_t>(fileSize - valueSize);
+                return BIO_OK;
+            }
         }
     }
 
@@ -815,17 +786,6 @@ void LocalSystem::NotifyMetaEvent(UfsLocalMetaEventType type, const std::string 
     }
 }
 
-BResult LocalSystem::BuildFilePath(const char *key, std::string &filePath) const noexcept
-{
-    std::string hashHex;
-    BResult ret = BuildHash(key, hashHex);
-    if (UNLIKELY(ret != BIO_OK)) {
-        return ret;
-    }
-    filePath = BuildFilePath(BuildLeafPath(hashHex), hashHex);
-    return BIO_OK;
-}
-
 std::string LocalSystem::BuildLeafPath(const std::string &hashHex) const noexcept
 {
     return BuildLeafPath(mRootPath, hashHex);
@@ -842,64 +802,40 @@ std::string LocalSystem::BuildFilePath(const std::string &leafPath, const std::s
     return leafPath + "/" + hashHex + FILE_SUFFIX;
 }
 
-std::string LocalSystem::BuildTemporaryPath(const std::string &leafPath, const std::string &hashHex) const noexcept
+BResult LocalSystem::OpenFile(const std::string &hashHex, const std::string &finalPath, int32_t &fd) const noexcept
 {
-    return leafPath + "/" + TEMPORARY_FILE_PREFIX + hashHex + TEMPORARY_FILE_TEMPLATE;
-}
-
-BResult LocalSystem::CreateValueTemporaryFile(const std::string &hashHex, std::string &leafPath,
-                                              std::string &temporaryPath, int32_t &fd, bool &outOfSpace) const noexcept
-{
-    leafPath = BuildLeafPath(hashHex);
-    temporaryPath = BuildTemporaryPath(leafPath, hashHex);
-    BResult ret = CreateTemporaryFile(temporaryPath, fd, true, outOfSpace);
-    if (ret != BIO_NOT_EXISTS) {
-        return ret;
-    }
-
-    ret = EnsureLeafDirectory(hashHex, leafPath, outOfSpace);
-    if (UNLIKELY(ret != BIO_OK)) {
-        return ret;
-    }
-    temporaryPath = BuildTemporaryPath(leafPath, hashHex);
-    return CreateTemporaryFile(temporaryPath, fd, false, outOfSpace);
-}
-
-BResult LocalSystem::CreateTemporaryFile(std::string &temporaryPath, int32_t &fd, bool allowMissingDirectory,
-                                         bool &outOfSpace) const noexcept
-{
-    BIO_TRACE_START(UFS_TRACE_PUT_CREAT);
-    fd = mkostemp(&temporaryPath[0], O_CLOEXEC);
-    const int32_t errorCode = fd < 0 ? errno : 0;
-    BIO_TRACE_END(UFS_TRACE_PUT_CREAT, fd < 0 ? BIO_UFS_IOERR : BIO_OK);
-    if (UNLIKELY(fd < 0)) {
-        if (allowMissingDirectory && errorCode == ENOENT) {
-            return BIO_NOT_EXISTS;
+    int32_t errorCode = DirectOpenFile(finalPath, fd);
+    if (errorCode == ENOENT) {
+        std::string leafPath;
+        BResult ret = EnsureLeafDirectory(hashHex, leafPath);
+        if (UNLIKELY(ret != BIO_OK)) {
+            return ret;
         }
-        outOfSpace = errorCode == ENOSPC;
-        LOG_ERROR("Create local underfs temporary file failed, errno:" << errorCode << ".");
+        errorCode = DirectOpenFile(finalPath, fd);
+    }
+    if (UNLIKELY(errorCode != 0)) {
+        LOG_ERROR("Open local underfs value file for writing failed, errno:" << errorCode << ".");
         return BIO_UFS_IOERR;
     }
     return BIO_OK;
 }
 
-BResult LocalSystem::EnsureLeafDirectory(const std::string &hashHex, std::string &leafPath,
-                                         bool &outOfSpace) const noexcept
+BResult LocalSystem::EnsureLeafDirectory(const std::string &hashHex, std::string &leafPath) const noexcept
 {
-    BResult ret = EnsureDirectory(mRootPath, outOfSpace);
+    BResult ret = EnsureDirectory(mRootPath);
     if (UNLIKELY(ret != BIO_OK)) {
         return ret;
     }
     std::string levelOnePath = mRootPath + "/" + hashHex.substr(0, LEVEL_ONE_HEX_SIZE);
-    ret = EnsureDirectory(levelOnePath, outOfSpace);
+    ret = EnsureDirectory(levelOnePath);
     if (UNLIKELY(ret != BIO_OK)) {
         return ret;
     }
     leafPath = BuildLeafPath(hashHex);
-    return EnsureDirectory(leafPath, outOfSpace);
+    return EnsureDirectory(leafPath);
 }
 
-BResult LocalSystem::EnsureDirectory(const std::string &path, bool &outOfSpace) const noexcept
+BResult LocalSystem::EnsureDirectory(const std::string &path) const noexcept
 {
     const int32_t ret = mkdir(path.c_str(), DIRECTORY_MODE);
     const int32_t errorCode = ret != 0 ? errno : 0;
@@ -907,64 +843,12 @@ BResult LocalSystem::EnsureDirectory(const std::string &path, bool &outOfSpace) 
         return BIO_OK;
     }
     if (UNLIKELY(errorCode != EEXIST)) {
-        outOfSpace = errorCode == ENOSPC;
         LOG_ERROR("Create local underfs directory failed, errno:" << errorCode << ".");
         return BIO_UFS_IOERR;
     }
     struct stat directoryStat = {};
     if (UNLIKELY(stat(path.c_str(), &directoryStat) != 0 || !S_ISDIR(directoryStat.st_mode))) {
         LOG_ERROR("local underfs path is not a directory, errno:" << errno << ".");
-        return BIO_UFS_IOERR;
-    }
-    return BIO_OK;
-}
-
-BResult LocalSystem::WriteTemporaryValue(const std::string &hashHex, const char *value, size_t fileSize,
-                                         size_t alignedSize, std::string &temporaryPath, std::string &finalPath,
-                                         bool &outOfSpace, const char *tail, size_t tailSize) const noexcept
-{
-    outOfSpace = false;
-    std::string leafPath;
-    int32_t fd = -1;
-    BResult ret = CreateValueTemporaryFile(hashHex, leafPath, temporaryPath, fd, outOfSpace);
-    if (UNLIKELY(ret != BIO_OK)) {
-        temporaryPath.clear();
-        return ret;
-    }
-    finalPath = BuildFilePath(leafPath, hashHex);
-    BIO_TRACE_START(UFS_TRACE_PUT_WRITE);
-    int32_t writeError = tailSize == 0 ? WriteAlignedFile(fd, value, fileSize, alignedSize) :
-                                         WriteWithTail(fd, value, fileSize, tail, tailSize);
-    if (writeError == 0 && alignedSize != 0) {
-        // Publish the file only after its data and extent metadata are ready for XDS.
-        writeError = SyncFileData(fd);
-    }
-    if (UNLIKELY(writeError != 0)) {
-        outOfSpace = writeError == ENOSPC;
-        ret = BIO_UFS_IOERR;
-        LOG_ERROR("Write underfs temporary file failed, errno:" << writeError << ".");
-    }
-    BIO_TRACE_END(UFS_TRACE_PUT_WRITE, ret);
-    const int32_t closeRet = close(fd);
-    const int32_t closeError = closeRet != 0 ? errno : 0;
-    if (UNLIKELY(closeRet != 0 && ret == BIO_OK)) {
-        outOfSpace = closeError == ENOSPC;
-        LOG_ERROR("Close local underfs temporary file failed, errno:" << closeError << ".");
-        ret = BIO_UFS_IOERR;
-    }
-    return ret;
-}
-
-BResult LocalSystem::PublishFile(const std::string &temporaryPath, const std::string &finalPath,
-                                 bool &outOfSpace) const noexcept
-{
-    BIO_TRACE_START(UFS_TRACE_PUT_RENAME);
-    const int32_t ret = rename(temporaryPath.c_str(), finalPath.c_str());
-    const int32_t errorCode = ret != 0 ? errno : 0;
-    BIO_TRACE_END(UFS_TRACE_PUT_RENAME, ret != 0 ? BIO_UFS_IOERR : BIO_OK);
-    if (UNLIKELY(ret != 0)) {
-        outOfSpace = errorCode == ENOSPC;
-        LOG_ERROR("Replace local underfs value file failed, errno:" << errorCode << ".");
         return BIO_UFS_IOERR;
     }
     return BIO_OK;
@@ -1017,19 +901,6 @@ BResult LocalSystem::HandleOpenError(const char *operation, int32_t errorCode) c
     return BIO_UFS_IOERR;
 }
 
-BResult LocalSystem::CleanupTemporaryFile(const std::string &temporaryPath) const noexcept
-{
-    BIO_TRACE_START(UFS_TRACE_UNLINK);
-    const int32_t ret = unlink(temporaryPath.c_str());
-    const int32_t errorCode = ret != 0 ? errno : 0;
-    BIO_TRACE_END(UFS_TRACE_UNLINK, ret != 0 ? BIO_UFS_IOERR : BIO_OK);
-    if (UNLIKELY(ret != 0 && errorCode != ENOENT)) {
-        LOG_WARN("Clean local underfs temporary file failed, errno:" << errorCode << ".");
-        return BIO_UFS_IOERR;
-    }
-    return BIO_OK;
-}
-
 BResult LocalSystem::InitializeEviction() noexcept
 {
     const auto &config = UnderFsConfig::Instance()->GetUnderFsConfig().localConfig;
@@ -1040,11 +911,6 @@ BResult LocalSystem::InitializeEviction() noexcept
     mRootFd = open(mRootPath.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW);
     if (UNLIKELY(mRootFd < 0)) {
         LOG_ERROR("Open local UnderFS eviction root failed, errno:" << errno << ".");
-        return BIO_UFS_IOERR;
-    }
-    mLeaseFd = openat(mRootFd, ".eviction.lock", O_CREAT | O_RDWR | O_CLOEXEC | O_NOFOLLOW, 0600);
-    if (UNLIKELY(mLeaseFd < 0 || flock(mLeaseFd, LOCK_EX | LOCK_NB) != 0)) {
-        LOG_ERROR("Local UnderFS eviction requires an exclusive directory, errno:" << errno << ".");
         return BIO_UFS_IOERR;
     }
     mDeviceCount = config.deviceCount;
@@ -1097,8 +963,8 @@ BResult LocalSystem::GetFileSystemSpace(uint64_t &total, uint64_t &available) co
     return BIO_OK;
 }
 
-BResult LocalSystem::CollectLeafFiles(int firstFd, const std::string &firstName, FileIndex &index, uint64_t &used,
-                                      bool cleanupFiles) const noexcept
+BResult LocalSystem::CollectLeafFiles(int firstFd, const std::string &firstName, FileIndex &index,
+                                      uint64_t &used) const noexcept
 {
     ScopedDirectory second(openat(firstFd, ".", O_RDONLY | O_DIRECTORY | O_CLOEXEC));
     if (UNLIKELY(second.value == nullptr)) {
@@ -1132,13 +998,6 @@ BResult LocalSystem::CollectLeafFiles(int firstFd, const std::string &firstName,
                 break;
             }
             std::string name(value->d_name);
-            if (cleanupFiles && UNLIKELY(IsRecoveryTemporaryFile(name, firstName, secondName))) {
-                BResult ret = CleanupRecoveredTemporaryFile(dirfd(leaf.value), name);
-                if (UNLIKELY(ret != BIO_OK)) {
-                    return ret;
-                }
-                continue;
-            }
             if (name.size() != SHA256_HEX_SIZE + strlen(FILE_SUFFIX) ||
                 name.compare(SHA256_HEX_SIZE, strlen(FILE_SUFFIX), FILE_SUFFIX) != 0 ||
                 !IsHashPart(name.substr(0, SHA256_HEX_SIZE), SHA256_HEX_SIZE) ||
@@ -1160,15 +1019,14 @@ BResult LocalSystem::CollectLeafFiles(int firstFd, const std::string &firstName,
             if (UNLIKELY(status.st_size < 0)) {
                 return BIO_UFS_IOERR;
             }
-            uint64_t bytes = static_cast<uint64_t>(status.st_size);
             ScopedFd stored(openat(dirfd(leaf.value), name.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW));
             if (UNLIKELY(stored.value < 0)) {
                 return BIO_UFS_IOERR;
             }
             std::string key;
-            uint64_t valueSize = 0;
+            FileRecord record;
             bool corrupt = false;
-            BResult ret = ReadFileMetadata(stored.value, key, valueSize, corrupt);
+            BResult ret = ReadFileMetadata(stored.value, key, record, corrupt);
             if (UNLIKELY(ret != BIO_OK)) {
                 LOG_ERROR("Read local underfs recovery metadata failed, file:" << name << ", ret:" << ret << ".");
                 return ret;
@@ -1182,20 +1040,14 @@ BResult LocalSystem::CollectLeafFiles(int firstFd, const std::string &firstName,
                 corrupt = hash + FILE_SUFFIX != name;
             }
             if (UNLIKELY(corrupt)) {
-                if (cleanupFiles) {
-                    corruptFiles.push_back(std::move(name));
-                }
+                corruptFiles.push_back(std::move(name));
                 continue;
             }
+            const uint64_t bytes = record.GetFileSize();
             if (UNLIKELY(used > UINT64_MAX - bytes)) {
                 return BIO_UFS_IOERR;
             }
-            const int32_t syncError = cleanupFiles ? SyncFileData(stored.value) : 0;
-            if (UNLIKELY(syncError != 0)) {
-                LOG_ERROR("Sync recovered LocalFS file failed, errno:" << syncError << ".");
-                return BIO_UFS_IOERR;
-            }
-            ret = AddRecoveryFile(index, key, firstName, secondName, bytes);
+            ret = AddRecoveryFile(index, key, firstName, secondName, record);
             if (UNLIKELY(ret != BIO_OK)) {
                 return ret;
             }
@@ -1212,24 +1064,7 @@ BResult LocalSystem::CollectLeafFiles(int firstFd, const std::string &firstName,
     return BIO_INNER_RETRY;
 }
 
-BResult LocalSystem::CleanupRecoveredTemporaryFile(int directory, const std::string &name) noexcept
-{
-    struct stat status {
-    };
-    if (UNLIKELY(fstatat(directory, name.c_str(), &status, AT_SYMLINK_NOFOLLOW) != 0)) {
-        return errno == ENOENT ? BIO_OK : BIO_UFS_IOERR;
-    }
-    if (!S_ISREG(status.st_mode)) {
-        return BIO_OK;
-    }
-    if (UNLIKELY(unlinkat(directory, name.c_str(), 0) != 0 && errno != ENOENT)) {
-        LOG_ERROR("Clean local underfs recovery temporary file failed, errno:" << errno << ".");
-        return BIO_UFS_IOERR;
-    }
-    return BIO_OK;
-}
-
-BResult LocalSystem::CollectRecoveryFiles(FileIndex &index, uint64_t &used, bool cleanupFiles) const noexcept
+BResult LocalSystem::CollectRecoveryFiles(FileIndex &index, uint64_t &used) const noexcept
 {
     used = 0;
     // The caller supplies a temporary index; no resident metadata is changed during scanning.
@@ -1256,7 +1091,7 @@ BResult LocalSystem::CollectRecoveryFiles(FileIndex &index, uint64_t &used, bool
             }
             return BIO_UFS_IOERR;
         }
-        BResult ret = CollectLeafFiles(first.value, firstName, index, used, cleanupFiles);
+        BResult ret = CollectLeafFiles(first.value, firstName, index, used);
         if (UNLIKELY(ret != BIO_OK)) {
             return ret;
         }
@@ -1304,12 +1139,12 @@ BResult LocalSystem::ScanKeys(UfsLocalKeyInfo **items, uint64_t *count) noexcept
     uint64_t index = 0;
     BResult ret = mEvictionPolicy->ForEachFile([&](const std::string &key, const FileRecord &file) noexcept {
         const size_t metadataSize = key.size() + LOCAL_FILE_FOOTER_SIZE;
-        if (UNLIKELY(key.size() >= MAX_KEY_SIZE || file.sizeBytes < metadataSize || index >= size)) {
+        if (UNLIKELY(key.size() >= MAX_KEY_SIZE || file.extraBytes < metadataSize || index >= size)) {
             return BIO_UFS_IOERR;
         }
         auto &item = snapshot.get()[index++];
         std::memcpy(item.key, key.c_str(), key.size() + 1);
-        item.valueLen = file.sizeBytes - metadataSize;
+        item.valueLen = file.valueSize;
         return BIO_OK;
     });
     if (UNLIKELY(ret != BIO_OK)) {
@@ -1330,7 +1165,7 @@ BResult LocalSystem::RecoverEvictionState() noexcept
     }
     FileIndex index;
     uint64_t used = 0;
-    BResult ret = CollectRecoveryFiles(index, used, true);
+    BResult ret = CollectRecoveryFiles(index, used);
     if (ret == BIO_OK) {
         ret = mEvictionPolicy->Recover(index);
     }
@@ -1506,7 +1341,7 @@ BResult LocalSystem::EvictFiles(uint64_t requiredBytes, uint64_t &available) noe
             if (remainingKeys != 0) {
                 --remainingKeys;
             }
-            reclaimBytes -= std::min(reclaimBytes, file.sizeBytes);
+            reclaimBytes -= std::min(reclaimBytes, file.GetFileSize());
             return remainingKeys != 0 || reclaimBytes != 0;
         };
         BIO_TRACE_START(UFS_TRACE_EVICT_SELECT);
@@ -1537,7 +1372,7 @@ BResult LocalSystem::EvictFiles(uint64_t requiredBytes, uint64_t &available) noe
             }
             if (deleted) {
                 ++deletedCount;
-                deletedFileBytes += candidate.record.sizeBytes;
+                deletedFileBytes += candidate.record.GetFileSize();
             }
         }
         if (deletedCount != deletedBefore) {

@@ -13,19 +13,25 @@
 #include "shared_system.h"
 #include <fcntl.h>
 #include <sys/stat.h>
+#include <sys/uio.h>
 #include <unistd.h>
 #include <algorithm>
 #include <array>
 #include <cerrno>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include "bio_def.h"
 #include "bio_log.h"
+#include "bio_trace.h"
 #include "securec.h"
 
 namespace ock {
 namespace bio {
 
 namespace {
+constexpr char TEMPORARY_FILE_PREFIX[] = ".tmp.";
+constexpr char TEMPORARY_FILE_TEMPLATE[] = ".XXXXXX";
 constexpr char MAGIC[] = "UBSF1";
 constexpr size_t MAGIC_SIZE = sizeof(MAGIC) - 1;
 constexpr size_t VALUE_LEN_OFFSET = MAGIC_SIZE;
@@ -83,6 +89,61 @@ BResult DecodeTail(const FileTail &tail, uint64_t valueSize, UbsioKvObjectStat &
     info.sessionLen = sessionLen;
     return BIO_OK;
 }
+
+std::string BuildTemporaryPath(const std::string &leafPath, const std::string &hashHex) noexcept
+{
+    return leafPath + "/" + TEMPORARY_FILE_PREFIX + hashHex + TEMPORARY_FILE_TEMPLATE;
+}
+
+int32_t OpenTemporaryFile(std::string &temporaryPath, int32_t &fd) noexcept
+{
+    BIO_TRACE_START(UFS_TRACE_PUT_CREAT);
+    fd = mkostemp(&temporaryPath[0], O_CLOEXEC);
+    const int32_t errorCode = fd < 0 ? errno : 0;
+    BIO_TRACE_END(UFS_TRACE_PUT_CREAT, fd < 0 ? BIO_UFS_IOERR : BIO_OK);
+    return errorCode;
+}
+
+int32_t WriteAll(int32_t fd, const char *value, size_t len, off_t offset) noexcept
+{
+    size_t written = 0;
+    while (written < len) {
+        const ssize_t n = pwrite(fd, value + written, len - written, offset + static_cast<off_t>(written));
+        if (UNLIKELY(n < 0 && errno == EINTR)) {
+            continue;
+        }
+        if (UNLIKELY(n <= 0)) {
+            return n < 0 ? errno : EIO;
+        }
+        written += static_cast<size_t>(n);
+    }
+    return 0;
+}
+
+// Shared writes submit the value and its tail together without copying the value.
+int32_t WriteWithTail(int32_t fd, const char *value, size_t len, const char *tail, size_t tailSize) noexcept
+{
+    iovec parts[] = {{const_cast<char *>(value), len}, {const_cast<char *>(tail), tailSize}};
+    ssize_t n;
+    do {
+        n = pwritev(fd, parts, 2, 0);
+    } while (n < 0 && errno == EINTR);
+    if (n <= 0) {
+        return n < 0 ? errno : EIO;
+    }
+    const auto written = static_cast<size_t>(n);
+    if (written == len + tailSize) {
+        return 0;
+    }
+    if (written < len) {
+        const int32_t ret = WriteAll(fd, value + written, len - written, written);
+        if (ret != 0) {
+            return ret;
+        }
+    }
+    const size_t tailWritten = written > len ? written - len : 0;
+    return WriteAll(fd, tail + tailWritten, tailSize - tailWritten, len + tailWritten);
+}
 } // namespace
 
 BResult SharedSystem::Init() noexcept
@@ -132,26 +193,114 @@ BResult SharedSystem::PutWithSession(const UbsioKvObjectPut &request) noexcept
     }
     std::string temporaryPath;
     std::string finalPath;
-    bool outOfSpace = false;
-    ret = WriteTemporaryValue(hashHex, static_cast<const char *>(request.value), request.size, 0, temporaryPath,
-                              finalPath, outOfSpace, tail.data(), tail.size());
+    ret = WriteTemporaryFile(hashHex, static_cast<const char *>(request.value), request.size, tail.data(), tail.size(),
+                             temporaryPath, finalPath);
     if (UNLIKELY(ret != BIO_OK)) {
         if (!temporaryPath.empty()) {
             CleanupTemporaryFile(temporaryPath);
         }
         return ret;
     }
-    ret = PublishFile(temporaryPath, finalPath, outOfSpace);
+    ret = PublishFile(temporaryPath, finalPath);
     if (UNLIKELY(ret != BIO_OK)) {
         CleanupTemporaryFile(temporaryPath);
     }
     return ret;
 }
 
+BResult SharedSystem::WriteTemporaryFile(const std::string &hashHex, const char *value, size_t fileSize,
+                                         const char *tail, size_t tailSize, std::string &temporaryPath,
+                                         std::string &finalPath) const noexcept
+{
+    std::string leafPath;
+    int32_t fd = -1;
+    BResult ret = CreateTemporaryFile(hashHex, leafPath, temporaryPath, fd);
+    if (UNLIKELY(ret != BIO_OK)) {
+        temporaryPath.clear();
+        return ret;
+    }
+    finalPath = BuildFilePath(leafPath, hashHex);
+    return WriteAndClose(fd, value, fileSize, tail, tailSize) == 0 ? BIO_OK : BIO_UFS_IOERR;
+}
+
+int32_t SharedSystem::WriteAndClose(int32_t fd, const char *value, size_t len, const char *tail,
+                                    size_t tailSize) noexcept
+{
+    BIO_TRACE_START(UFS_TRACE_PUT_WRITE);
+    const int32_t writeError = WriteWithTail(fd, value, len, tail, tailSize);
+    BIO_TRACE_END(UFS_TRACE_PUT_WRITE, writeError == 0 ? BIO_OK : BIO_UFS_IOERR);
+    const int32_t closeRet = close(fd);
+    const int32_t closeError = closeRet != 0 ? errno : 0;
+    if (UNLIKELY(writeError != 0)) {
+        LOG_ERROR("Write underfs value file failed, errno:" << writeError << ".");
+        return writeError;
+    }
+    if (UNLIKELY(closeRet != 0)) {
+        LOG_ERROR("Close underfs value file failed, errno:" << closeError << ".");
+    }
+    return closeError;
+}
+
+BResult SharedSystem::CreateTemporaryFile(const std::string &hashHex, std::string &leafPath, std::string &temporaryPath,
+                                          int32_t &fd) const noexcept
+{
+    leafPath = BuildLeafPath(hashHex);
+    temporaryPath = BuildTemporaryPath(leafPath, hashHex);
+    int32_t errorCode = OpenTemporaryFile(temporaryPath, fd);
+    if (errorCode == ENOENT) {
+        BResult ret = EnsureLeafDirectory(hashHex, leafPath);
+        if (UNLIKELY(ret != BIO_OK)) {
+            return ret;
+        }
+        temporaryPath = BuildTemporaryPath(leafPath, hashHex);
+        errorCode = OpenTemporaryFile(temporaryPath, fd);
+    }
+    if (UNLIKELY(errorCode != 0)) {
+        LOG_ERROR("Create local underfs temporary file failed, errno:" << errorCode << ".");
+        return BIO_UFS_IOERR;
+    }
+    return BIO_OK;
+}
+
+BResult SharedSystem::PublishFile(const std::string &temporaryPath, const std::string &finalPath) noexcept
+{
+    BIO_TRACE_START(UFS_TRACE_PUT_RENAME);
+    const int32_t ret = rename(temporaryPath.c_str(), finalPath.c_str());
+    const int32_t errorCode = ret != 0 ? errno : 0;
+    BIO_TRACE_END(UFS_TRACE_PUT_RENAME, ret != 0 ? BIO_UFS_IOERR : BIO_OK);
+    if (UNLIKELY(ret != 0)) {
+        LOG_ERROR("Replace local underfs value file failed, errno:" << errorCode << ".");
+        return BIO_UFS_IOERR;
+    }
+    return BIO_OK;
+}
+
+void SharedSystem::CleanupTemporaryFile(const std::string &temporaryPath) noexcept
+{
+    BIO_TRACE_START(UFS_TRACE_UNLINK);
+    const int32_t ret = unlink(temporaryPath.c_str());
+    const int32_t errorCode = ret != 0 ? errno : 0;
+    BIO_TRACE_END(UFS_TRACE_UNLINK, ret != 0 ? BIO_UFS_IOERR : BIO_OK);
+    if (UNLIKELY(ret != 0 && errorCode != ENOENT)) {
+        LOG_WARN("Clean shared underfs temporary file failed, errno:" << errorCode << ".");
+    }
+}
+
+BResult SharedSystem::BuildFilePathForKey(const char *key, std::string &filePath) const noexcept
+{
+    std::string hashHex;
+    BResult ret = BuildHash(key, hashHex);
+    if (UNLIKELY(ret != BIO_OK)) {
+        return ret;
+    }
+    filePath = BuildFilePath(BuildLeafPath(hashHex), hashHex);
+    return BIO_OK;
+}
+
 BResult SharedSystem::OpenValue(const char *key, int &fd, uint64_t &valueSize) const noexcept
 {
     std::string path;
-    BResult ret = BuildFilePath(key, path);
+    BResult ret = BuildFilePathForKey(key, path);
     if (ret != BIO_OK) {
         return ret;
     }
@@ -208,7 +357,7 @@ BResult SharedSystem::Delete(const char *key) noexcept
         return BIO_NOT_READY;
     }
     std::string filePath;
-    BResult ret = BuildFilePath(key, filePath);
+    BResult ret = BuildFilePathForKey(key, filePath);
     if (UNLIKELY(ret != BIO_OK)) {
         return ret;
     }
@@ -222,7 +371,7 @@ BResult SharedSystem::Stat(const char *key, ObjStat &objStat) noexcept
         return BIO_NOT_READY;
     }
     std::string filePath;
-    BResult ret = BuildFilePath(key, filePath);
+    BResult ret = BuildFilePathForKey(key, filePath);
     if (UNLIKELY(ret != BIO_OK)) {
         return ret;
     }

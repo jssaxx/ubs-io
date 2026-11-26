@@ -63,7 +63,7 @@ public:
         }
         std::lock_guard<std::mutex> metadata(mMetadataMutex);
         auto found = mIndex.find(key);
-        if (found == mIndex.end() || found->second.record.sizeBytes == 0) {
+        if (found == mIndex.end() || found->second.record.GetFileSize() == 0) {
             return BIO_NOT_EXISTS;
         }
         if (UNLIKELY(found->second.references.load(std::memory_order_relaxed) == UINT32_MAX)) {
@@ -86,7 +86,7 @@ public:
     {
         std::lock_guard<std::mutex> metadata(mMetadataMutex);
         for (const auto &entry : mIndex) {
-            if (entry.second.record.sizeBytes != 0) {
+            if (entry.second.record.GetFileSize() != 0) {
                 BResult ret = visit(entry.first, entry.second.record);
                 if (UNLIKELY(ret != BIO_OK)) {
                     return ret;
@@ -107,8 +107,8 @@ public:
             Promote(found->second.eviction);
             return BIO_ALREADY_EXISTS;
         }
-        auto inserted = mIndex.emplace(std::piecewise_construct, std::forward_as_tuple(key),
-                                       std::forward_as_tuple(FileRecord{"", 0}));
+        auto inserted =
+            mIndex.emplace(std::piecewise_construct, std::forward_as_tuple(key), std::forward_as_tuple(FileRecord{}));
         auto &entry = inserted.first->second;
         entry.eviction.key = &inserted.first->first;
         entry.references.store(1, std::memory_order_relaxed);
@@ -130,21 +130,16 @@ public:
         return BIO_OK;
     }
 
-    BResult CommitWrite(const std::string &key, FileRecord &file,
-                        const std::function<BResult()> &publish) noexcept override
+    BResult CommitWrite(const std::string &key, FileRecord &file) noexcept override
     {
         std::lock_guard<std::mutex> metadata(mMetadataMutex);
         auto found = mIndex.find(key);
-        if (UNLIKELY(found == mIndex.end() || found->second.record.sizeBytes != 0 ||
+        if (UNLIKELY(found == mIndex.end() || found->second.record.GetFileSize() != 0 ||
                      found->second.references.load(std::memory_order_relaxed) == 0)) {
             return BIO_NOT_READY;
         }
-        if (UNLIKELY(file.sizeBytes == 0)) {
+        if (UNLIKELY(file.GetFileSize() == 0)) {
             return BIO_INVALID_PARAM;
-        }
-        BResult ret = publish();
-        if (UNLIKELY(ret != BIO_OK)) {
-            return ret;
         }
         auto &entry = found->second;
         std::swap(entry.record, file);
@@ -156,7 +151,7 @@ public:
     {
         std::lock_guard<std::mutex> metadata(mMetadataMutex);
         auto found = mIndex.find(key);
-        if (found == mIndex.end() || found->second.record.sizeBytes != 0) {
+        if (found == mIndex.end() || found->second.record.GetFileSize() != 0) {
             return;
         }
         Unlink(found->second.eviction);

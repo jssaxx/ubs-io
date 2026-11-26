@@ -22,6 +22,7 @@
 #include <sys/stat.h>
 #include <sys/statvfs.h>
 #include <sys/syscall.h>
+#include <sys/uio.h>
 #include <unistd.h>
 #include <array>
 #include <atomic>
@@ -43,6 +44,7 @@
 #include <vector>
 #include "bio_lock.h"
 #include "bio_log.h"
+#include "bio_types.h"
 #include "mockcpp/mockcpp.hpp"
 #include "underfs_c.h"
 #include "underfs_config.h"
@@ -61,7 +63,28 @@ using namespace ock::bio;
 
 inline uint64_t FileBytes(const std::string &key, uint64_t valueSize = 4097) noexcept
 {
-    return valueSize + key.size() + LOCAL_FILE_FOOTER_SIZE;
+    return LocalFilePack::AlignedWriteSize(valueSize + key.size() + LOCAL_FILE_FOOTER_SIZE);
+}
+
+inline BResult PutAligned(LocalSystem &system, const char *key, const char *value, size_t valueSize) noexcept
+{
+    void *memory = nullptr;
+    if (posix_memalign(&memory, LOCAL_FILE_IO_ALIGNMENT, valueSize) != 0) {
+        return BIO_ALLOC_FAIL;
+    }
+    const std::unique_ptr<void, decltype(&std::free)> aligned(memory, &std::free);
+    std::memcpy(aligned.get(), value, valueSize);
+    return system.Put(key, static_cast<const char *>(aligned.get()), valueSize);
+}
+
+inline BResult BuildTestFilePath(const LocalSystem &system, const char *key, std::string &filePath) noexcept
+{
+    std::string hashHex;
+    const BResult ret = system.BuildHash(key, hashHex);
+    if (ret == BIO_OK) {
+        filePath = system.BuildFilePath(system.BuildLeafPath(hashHex), hashHex);
+    }
+    return ret;
 }
 
 struct FileUsage {
@@ -101,7 +124,7 @@ extern std::thread::id writeThread;
 extern ReadGate *readGate;
 extern ReadGate *spaceGate;
 
-ssize_t ObserveWrite(int fd, const void *value, size_t len, off_t offset) noexcept;
+ssize_t ObserveWrite(int fd, const iovec *iovs, int count, off_t offset) noexcept;
 
 ssize_t BlockingRead(int fd, void *value, size_t len, off_t offset);
 
@@ -111,7 +134,7 @@ int ProbeFileSystemCapacity(int, struct statvfs *space) noexcept;
 
 int FailEvictionUnlink(int, const char *, int);
 
-int ObserveTemporaryCleanup(const char *path) noexcept;
+int ObserveUnlink(const char *path) noexcept;
 
 template <typename System>
 class TestPosixSystem : public testing::Test {
@@ -167,10 +190,11 @@ protected:
 
     void Write(const char *key, char value, time_t age)
     {
-        std::vector<char> data(4097, value);
+        alignas(LOCAL_FILE_IO_ALIGNMENT) std::array<char, NO_4096 + 1> data;
+        data.fill(value);
         ASSERT_EQ(system.Put(key, data.data(), data.size()), BIO_OK);
         std::string path;
-        ASSERT_EQ(system.BuildFilePath(key, path), BIO_OK);
+        ASSERT_EQ(BuildTestFilePath(system, key, path), BIO_OK);
         int fd = open(path.c_str(), O_RDWR);
         ASSERT_GE(fd, 0);
         EXPECT_EQ(fsync(fd), 0);
@@ -207,7 +231,11 @@ protected:
     {
         FileIndex index;
         auto policy = CreateFileEvictionPolicy(config.localConfig.evictionPolicy);
-        BResult ret = system.CollectRecoveryFiles(index, used);
+        BResult ret;
+        {
+            std::lock_guard<std::mutex> capacity(system.mEvictionMutex);
+            ret = system.CollectRecoveryFiles(index, used);
+        }
         keys.clear();
         if (ret == BIO_OK) {
             if (policy == nullptr) {

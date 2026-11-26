@@ -12,6 +12,7 @@
 
 #include <algorithm>
 
+#include "bio_mock.h"
 #include "local_system_test_fixture.h"
 
 using namespace ock::bio;
@@ -19,44 +20,34 @@ using namespace local_system_test;
 
 namespace {
 
-ssize_t OutOfSpaceOnceWrite(int fd, const void *value, size_t len, off_t offset) noexcept
+ssize_t OutOfSpaceOnceWrite(int fd, const iovec *iovs, int count, off_t offset) noexcept
 {
     if (++writeAttempts == 1) {
         errno = ENOSPC;
         return -1;
     }
-    return ObserveWrite(fd, value, len, offset);
+    return ObserveWrite(fd, iovs, count, offset);
 }
 
-int CloseAndClobberErrno(int fd) noexcept
+int OpenTargetWithNoSpace(const char *path, int flags, mode_t mode) noexcept
 {
-    int result = static_cast<int>(syscall(SYS_close, fd));
-    errno = EIO;
-    return result;
-}
-
-int CreateTemporaryAfterNoSpace(char *pattern, int flags) noexcept
-{
-    if (++writeAttempts == 1) {
-        errno = ENOSPC;
-        return -1;
+    if ((flags & O_CREAT) != 0) {
+        std::string target;
+        EXPECT_EQ(BuildTestFilePath(*spaceOwner, "key", target), BIO_OK);
+        EXPECT_EQ(path, target);
+        EXPECT_EQ(flags, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC | O_DIRECT);
+        EXPECT_EQ(mode, static_cast<mode_t>(S_IRUSR | S_IWUSR));
+        if (++writeAttempts == 2) {
+            errno = ENOSPC;
+            return -1;
+        }
     }
-    std::memcpy(pattern + std::strlen(pattern) - 6, "A1b2C3", 6);
-    return open(pattern, O_RDWR | O_CREAT | O_EXCL | flags, 0600);
+    return static_cast<int>(syscall(SYS_openat, AT_FDCWD, path, flags, mode));
 }
 
-int MakeDirectoryAfterNoSpace(const char *path, mode_t mode) noexcept
+int FailDirectoryCreationWithNoSpace(const char *, mode_t) noexcept
 {
-    if (++writeAttempts == 1) {
-        errno = ENOSPC;
-        return -1;
-    }
-    return static_cast<int>(syscall(SYS_mkdirat, AT_FDCWD, path, mode));
-}
-
-int FailTemporaryCleanup(const char *) noexcept
-{
-    errno = EACCES;
+    errno = ENOSPC;
     return -1;
 }
 
@@ -136,7 +127,7 @@ TEST_F(TestLocalEviction, storage_metrics_use_cached_capacity_and_committed_inst
     config.localConfig.deviceCount = 4;
     MockFileSystemCapacity(1024 * 1024 + 3);
     Start();
-    ASSERT_EQ(system.Put("key", "value", 5), BIO_OK);
+    ASSERT_EQ(PutAligned(system, "key", "value", 5), BIO_OK);
     ASSERT_EQ(Reserve("pending", 4096), BIO_OK);
     MockFileSystemCapacity(2 * 1024 * 1024 + 3);
     const auto queries = fileSystemSpaceQueries;
@@ -188,7 +179,7 @@ TEST_F(TestLocalEviction, local_automatically_enables_eviction_and_uses_ninety_p
     Start();
     EXPECT_NE(system.mEvictionPolicy, nullptr);
     EXPECT_TRUE(system.mEvictionThread.joinable());
-    EXPECT_GE(system.mLeaseFd, 0);
+    EXPECT_GE(system.mRootFd, 0);
     struct statvfs space {
     };
     ASSERT_EQ(statvfs(root.c_str(), &space), 0);
@@ -197,18 +188,14 @@ TEST_F(TestLocalEviction, local_automatically_enables_eviction_and_uses_ninety_p
     EXPECT_EQ(system.mCapacityBytes, total / 10 * 9 + total % 10 * 9 / 10);
     system.Stop();
     EXPECT_FALSE(system.mEvictionThread.joinable());
-    EXPECT_EQ(system.mLeaseFd, -1);
+    EXPECT_EQ(system.mRootFd, -1);
 }
 
-TEST_F(TestLocalEviction, exclusive_eviction_owner_and_invalid_configuration)
+TEST_F(TestLocalEviction, rejects_zero_eviction_check_interval)
 {
-    Start();
-    LocalSystem peer;
-    EXPECT_EQ(peer.Init(), BIO_UFS_IOERR);
-    system.Stop();
     config.localConfig.checkIntervalSeconds = 0;
     UnderFsConfig::Initialize(config);
-    EXPECT_EQ(peer.Init(), BIO_INVALID_PARAM);
+    EXPECT_EQ(system.Init(), BIO_INVALID_PARAM);
 }
 
 TEST_F(TestLocalEviction, capacity_uses_configured_device_count_on_each_refresh)
@@ -285,13 +272,13 @@ TEST_F(TestLocalEviction, failed_checks_release_ownership_and_restore_the_write_
 
 TEST_F(TestLocalEviction, busy_eviction_rolls_back_only_the_incoming_write)
 {
-    MockManagedCapacity(1000);
-    Start();
     const std::string value(900, 'x');
-    ASSERT_EQ(system.Put("old", value.data(), value.size()), BIO_OK);
+    MockManagedCapacity(FileBytes("old", value.size()));
+    Start();
+    ASSERT_EQ(PutAligned(system, "old", value.data(), value.size()), BIO_OK);
     const auto queries = fileSystemSpaceQueries;
     system.mEvictionInProgress.store(true);
-    EXPECT_EQ(system.Put("new", "x", 1), BIO_INNER_RETRY);
+    EXPECT_EQ(PutAligned(system, "new", "x", 1), BIO_INNER_RETRY);
     EXPECT_TRUE(system.mEvictionInProgress.load());
     system.mEvictionInProgress.store(false);
     EXPECT_EQ(fileSystemSpaceQueries, queries);
@@ -301,7 +288,7 @@ TEST_F(TestLocalEviction, busy_eviction_rolls_back_only_the_incoming_write)
     EXPECT_EQ(system.Exist("old"), BIO_OK);
     EXPECT_EQ(system.Exist("new"), BIO_NOT_EXISTS);
     EXPECT_TRUE(events.empty());
-    ASSERT_EQ(system.Put("new", "x", 1), BIO_OK);
+    ASSERT_EQ(PutAligned(system, "new", "x", 1), BIO_OK);
     EXPECT_EQ(system.Exist("old"), BIO_NOT_EXISTS);
     EXPECT_EQ(Usage().reservedBytes, 0U);
     EXPECT_FALSE(system.mEvictionInProgress.load());
@@ -365,32 +352,35 @@ TEST_F(TestLocalEviction, repeated_rounds_stop_when_all_files_have_been_evicted)
 
 TEST_F(TestLocalEviction, managed_capacity_and_eviction_watermark_apply_separate_percentages)
 {
-    MockFileSystemCapacity(10000);
+    constexpr uint64_t totalBytes = 100 * LOCAL_FILE_IO_ALIGNMENT;
+    constexpr uint64_t capacity = 90 * LOCAL_FILE_IO_ALIGNMENT;
+    constexpr uint64_t watermark = 81 * LOCAL_FILE_IO_ALIGNMENT;
+    MockFileSystemCapacity(totalBytes);
     Start();
     uint64_t total = 0, available = 0;
     ASSERT_EQ(system.GetFileSystemSpace(total, available), BIO_OK);
-    EXPECT_EQ(total, 10000U);
-    EXPECT_EQ(available, 10000U);
+    EXPECT_EQ(total, totalBytes);
+    EXPECT_EQ(available, totalBytes);
     UfsStorageMetrics metrics{};
     ASSERT_EQ(system.GetStorageMetrics(metrics), BIO_OK);
-    EXPECT_EQ(metrics.totalCapacity, 9000U);
+    EXPECT_EQ(metrics.totalCapacity, capacity);
 
-    const std::string value(900 - FileBytes("key-0", 0), 'x');
+    const std::string value(NO_4096, 'x');
     for (uint32_t index = 0; index < 9; ++index) {
         const auto key = "key-" + std::to_string(index);
-        ASSERT_EQ(system.Put(key.c_str(), value.data(), value.size()), BIO_OK);
+        ASSERT_EQ(PutAligned(system, key.c_str(), value.data(), value.size()), BIO_OK);
     }
     ASSERT_EQ(system.CheckAndEvict(), BIO_OK);
-    EXPECT_EQ(Usage().usedBytes, 8100U);
+    EXPECT_EQ(Usage().usedBytes, watermark);
     EXPECT_EQ(Usage().files, 9U);
     EXPECT_TRUE(events.empty());
 
-    ASSERT_EQ(system.Put("key-9", value.data(), value.size()), BIO_OK);
-    EXPECT_EQ(Usage().usedBytes, 9000U);
+    ASSERT_EQ(PutAligned(system, "key-9", value.data(), value.size()), BIO_OK);
+    EXPECT_EQ(Usage().usedBytes, capacity);
     ASSERT_EQ(system.CheckAndEvict(), BIO_OK);
     ASSERT_EQ(system.GetStorageMetrics(metrics), BIO_OK);
-    EXPECT_EQ(metrics.totalCapacity, 9000U);
-    EXPECT_EQ(metrics.usedBytes, 8100U);
+    EXPECT_EQ(metrics.totalCapacity, capacity);
+    EXPECT_EQ(metrics.usedBytes, watermark);
     EXPECT_EQ(Usage().files, 9U);
     EXPECT_EQ(events.size(), 1U);
     EXPECT_EQ(system.Exist("key-0"), BIO_NOT_EXISTS);
@@ -403,11 +393,12 @@ TEST_F(TestLocalEviction, high_watermark_evicts_ten_percent_of_keys_rounded_up)
     Start();
     const std::string value(100, 'x');
     for (uint32_t i = 0; i < 18; ++i) {
-        ASSERT_EQ(system.Put(("boundary-" + std::to_string(i + 100)).c_str(), value.data(), value.size()), BIO_OK);
+        ASSERT_EQ(PutAligned(system, ("boundary-" + std::to_string(i + 100)).c_str(), value.data(), value.size()),
+                  BIO_OK);
     }
     ASSERT_EQ(system.CheckAndEvict(), BIO_OK);
     EXPECT_EQ(Usage().usedBytes, 18 * FileBytes("boundary-100", 100));
-    ASSERT_EQ(system.Put("boundary-118", value.data(), value.size()), BIO_OK);
+    ASSERT_EQ(PutAligned(system, "boundary-118", value.data(), value.size()), BIO_OK);
     ASSERT_EQ(system.CheckAndEvict(), BIO_OK);
     EXPECT_EQ(Usage().usedBytes, 17 * FileBytes("boundary-100", 100));
     EXPECT_EQ(system.mEvictionPolicy->Size(), 17U);
@@ -425,7 +416,7 @@ TEST_F(TestLocalEviction, one_round_finishes_its_key_target_across_multiple_batc
     Start();
     for (uint32_t i = 0; i < 1301; ++i) {
         const auto key = "round-" + std::to_string(10000 + i);
-        ASSERT_EQ(system.Put(key.c_str(), "x", 1), BIO_OK);
+        ASSERT_EQ(PutAligned(system, key.c_str(), "x", 1), BIO_OK);
     }
     const auto used = Usage().usedBytes;
     SetEvictionTarget(used * 100 / 95);
@@ -440,10 +431,10 @@ TEST_F(TestLocalEviction, variable_sized_keys_trigger_additional_rounds_until_be
     Start();
     for (uint32_t i = 0; i < 10; ++i) {
         const auto key = "small-0" + std::to_string(i);
-        ASSERT_EQ(system.Put(key.c_str(), "x", 1), BIO_OK);
+        ASSERT_EQ(PutAligned(system, key.c_str(), "x", 1), BIO_OK);
     }
     const std::string large(4096, 'x');
-    ASSERT_EQ(system.Put("large-00", large.data(), large.size()), BIO_OK);
+    ASSERT_EQ(PutAligned(system, "large-00", large.data(), large.size()), BIO_OK);
     const uint64_t targetBytes = FileBytes("small-09", 1) + FileBytes("large-00", large.size());
     // Reaching the 90% watermark requires nine cold small files while retaining the hot large file.
     SetEvictionTarget((targetBytes * 100 + 89) / 90);
@@ -462,7 +453,7 @@ TEST_F(TestLocalEviction, round_key_target_uses_index_size_and_skips_pending_pla
     Start();
     for (uint32_t i = 0; i < 10; ++i) {
         const auto key = "key-0" + std::to_string(i);
-        ASSERT_EQ(system.Put(key.c_str(), "x", 1), BIO_OK);
+        ASSERT_EQ(PutAligned(system, key.c_str(), "x", 1), BIO_OK);
     }
     ASSERT_EQ(Reserve("pending", 1), BIO_OK);
     EXPECT_EQ(system.mEvictionPolicy->Size(), 11U);
@@ -481,7 +472,7 @@ TEST_F(TestLocalEviction, a_round_evicts_available_candidates_and_stops_when_rem
     Start();
     for (uint32_t i = 0; i < 11; ++i) {
         const auto key = "key-" + std::to_string(100 + i);
-        ASSERT_EQ(system.Put(key.c_str(), "x", 1), BIO_OK);
+        ASSERT_EQ(PutAligned(system, key.c_str(), "x", 1), BIO_OK);
     }
     FileReference readers[10];
     FileRecord file;
@@ -511,7 +502,7 @@ TEST_F(TestLocalEviction, writes_reclaim_space_and_update_accounting)
     EXPECT_EQ(Usage().reservedBytes, 0U);
     ASSERT_EQ(system.Delete("second"), BIO_OK);
     EXPECT_EQ(Usage().usedBytes, FileBytes("third"));
-    ASSERT_EQ(system.Put("third", "new", 3), BIO_OK);
+    ASSERT_EQ(PutAligned(system, "third", "new", 3), BIO_OK);
     EXPECT_EQ(Usage().usedBytes, FileBytes("third"));
     EXPECT_EQ(Usage().files, 1U);
 }
@@ -542,9 +533,9 @@ TEST_F(TestLocalEviction, oversized_new_keys_fail_and_duplicate_keys_succeed_at_
     MockManagedCapacity(FileBytes("key"));
     Start();
     Write("key", 'a', 1);
-    const std::string large(4098, 'b');
-    EXPECT_EQ(system.Put("oversized", large.data(), large.size()), BIO_UFS_IOERR);
-    EXPECT_EQ(system.Put("key", "b", 1), BIO_OK);
+    const std::string large(FileBytes("key"), 'b');
+    EXPECT_EQ(PutAligned(system, "oversized", large.data(), large.size()), BIO_UFS_IOERR);
+    EXPECT_EQ(PutAligned(system, "key", "b", 1), BIO_OK);
     std::vector<char> data(4097);
     EXPECT_EQ(system.Get("key", data.data(), data.size(), 0), BIO_OK);
     EXPECT_EQ(data, std::vector<char>(4097, 'a'));
@@ -570,8 +561,8 @@ TEST_F(TestLocalEviction, filesystem_usage_does_not_evict_below_instance_waterma
     config.localConfig.deviceCount = 2;
     Start();
     const std::string value(4096, 'x');
-    ASSERT_EQ(system.Put("old", value.data(), value.size()), BIO_OK);
-    ASSERT_EQ(system.Put("new", value.data(), value.size()), BIO_OK);
+    ASSERT_EQ(PutAligned(system, "old", value.data(), value.size()), BIO_OK);
+    ASSERT_EQ(PutAligned(system, "new", value.data(), value.size()), BIO_OK);
     spaceOwner = &system;
     MOCKER(fstatvfs).stubs().will(invoke(SimulatedFileSystemSpace));
     const auto used = Usage().usedBytes;
@@ -588,16 +579,20 @@ TEST_F(TestLocalEviction, physical_space_shortage_reclaims_only_the_current_writ
 {
     Start();
     const std::string value(4096, 'x');
-    ASSERT_EQ(system.Put("old", value.data(), value.size()), BIO_OK);
-    ASSERT_EQ(system.Put("new", value.data(), value.size()), BIO_OK);
+    ASSERT_EQ(PutAligned(system, "old", value.data(), value.size()), BIO_OK);
+    ASSERT_EQ(PutAligned(system, "new", value.data(), value.size()), BIO_OK);
+    {
+        std::lock_guard<std::mutex> capacity(system.mEvictionMutex);
+        system.mCapacityBytes = system.mUsedBytes;
+    }
     spaceOwner = &system;
     MOCKER(fstatvfs).stubs().will(invoke(SimulatedFileSystemSpace));
-    writeAttempts = 0;
-    MOCKER(pwrite).stubs().will(invoke(OutOfSpaceOnceWrite));
+    MOCKER(pwritev).expects(once()).will(invoke(ObserveWrite));
     fileSystemSpaceQueries = 0;
-    ASSERT_EQ(system.Put("incoming", value.data(), value.size()), BIO_OK);
+    alignas(LOCAL_FILE_IO_ALIGNMENT) char incoming[NO_4096];
+    std::memcpy(incoming, value.data(), value.size());
+    ASSERT_EQ(system.Put("incoming", incoming, value.size()), BIO_OK);
     EXPECT_EQ(fileSystemSpaceQueries, 2U);
-    EXPECT_EQ(writeAttempts, 2U);
     EXPECT_EQ(system.Exist("old"), BIO_NOT_EXISTS);
     EXPECT_EQ(system.Exist("new"), BIO_OK);
     EXPECT_EQ(system.Exist("incoming"), BIO_OK);
@@ -613,27 +608,29 @@ TEST_F(TestLocalEviction, physical_space_shortage_reclaims_only_the_current_writ
 TEST_F(TestLocalEviction, instances_evict_against_their_own_watermarks_on_a_full_filesystem)
 {
     config.localConfig.deviceCount = 2;
-    MockManagedCapacity(50000);
+    constexpr uint64_t capacity = 100 * LOCAL_FILE_IO_ALIGNMENT;
+    constexpr uint64_t watermark = 90 * LOCAL_FILE_IO_ALIGNMENT;
+    MockManagedCapacity(capacity);
     Start();
     const std::string value(4096, 'x');
     for (uint32_t i = 0; i < 11; ++i) {
         const auto key = "busy-" + std::to_string(i);
-        ASSERT_EQ(system.Put(key.c_str(), value.data(), value.size()), BIO_OK);
+        ASSERT_EQ(PutAligned(system, key.c_str(), value.data(), value.size()), BIO_OK);
     }
-    ASSERT_GT(Usage().usedBytes, 45000U);
+    ASSERT_GT(Usage().usedBytes, watermark);
     config.localConfig.slotIndex = 1;
     UnderFsConfig::Initialize(config);
     LocalSystem peer;
     ASSERT_EQ(peer.Init(), BIO_OK);
-    ASSERT_EQ(peer.Put("peer-a", value.data(), value.size()), BIO_OK);
-    ASSERT_EQ(peer.Put("peer-b", value.data(), value.size()), BIO_OK);
+    ASSERT_EQ(PutAligned(peer, "peer-a", value.data(), value.size()), BIO_OK);
+    ASSERT_EQ(PutAligned(peer, "peer-b", value.data(), value.size()), BIO_OK);
     const auto peerUsed = peer.mUsedBytes;
 
     mockFileSystemAvailableBytes = 1000;
     ASSERT_EQ(peer.CheckAndEvict(), BIO_OK);
     EXPECT_EQ(peer.mUsedBytes, peerUsed);
     ASSERT_EQ(system.CheckAndEvict(), BIO_OK);
-    EXPECT_LE(Usage().usedBytes, 45000U);
+    EXPECT_LE(Usage().usedBytes, watermark);
     EXPECT_EQ(Usage().files, 9U);
     EXPECT_EQ(events.size(), 2U);
     ASSERT_EQ(peer.CheckAndEvict(), BIO_OK);
@@ -648,7 +645,7 @@ TEST_F(TestLocalEviction, writes_without_eviction_use_cached_capacity_without_sp
     MockFileSystemCapacity(100000);
     Start();
     fileSystemSpaceQueries = 0;
-    ASSERT_EQ(system.Put("key", "value", 5), BIO_OK);
+    ASSERT_EQ(PutAligned(system, "key", "value", 5), BIO_OK);
     EXPECT_EQ(fileSystemSpaceQueries, 0U);
     EXPECT_EQ(Usage().reservedBytes, 0U);
 }
@@ -657,36 +654,49 @@ TEST_F(TestLocalEviction, normal_writes_do_not_depend_on_a_live_filesystem_space
 {
     Start();
     MOCKER(fstatvfs).expects(never());
-    ASSERT_EQ(system.Put("key", "value", 5), BIO_OK);
+    ASSERT_EQ(PutAligned(system, "key", "value", 5), BIO_OK);
     EXPECT_EQ(Usage().usedBytes, FileBytes("key", 5));
     EXPECT_EQ(Usage().reservedBytes, 0U);
 }
 
 TEST_F(TestLocalEviction, quota_pressure_queries_space_before_admitting_a_new_write)
 {
-    MockManagedCapacity(1000);
-    Start();
     const std::string value(900, 'x');
-    ASSERT_EQ(system.Put("old", value.data(), value.size()), BIO_OK);
+    MockManagedCapacity(FileBytes("old", value.size()));
+    Start();
+    ASSERT_EQ(PutAligned(system, "old", value.data(), value.size()), BIO_OK);
     fileSystemSpaceQueries = 0;
-    ASSERT_EQ(system.Put("new", "x", 1), BIO_OK);
+    ASSERT_EQ(PutAligned(system, "new", "x", 1), BIO_OK);
     EXPECT_EQ(fileSystemSpaceQueries, 2U);
     EXPECT_EQ(system.Exist("old"), BIO_NOT_EXISTS);
     EXPECT_EQ(Usage().usedBytes, FileBytes("new", 1));
     EXPECT_EQ(Usage().reservedBytes, 0U);
 }
 
-TEST_F(TestLocalEviction, enospc_retries_once_without_double_reserving_or_using_clobbered_errno)
+TEST_F(TestLocalEviction, enospc_rolls_back_the_write_for_a_new_put)
 {
     MockManagedCapacity(FileBytes("key", 5) + 1);
     Start();
+    std::string path;
+    ASSERT_EQ(BuildTestFilePath(system, "key", path), BIO_OK);
     writeAttempts = 0;
+    unlinkAttempts = 0;
     fileSystemSpaceQueries = 0;
-    MOCKER(pwrite).stubs().will(invoke(OutOfSpaceOnceWrite));
-    MOCKER(close).stubs().will(invoke(CloseAndClobberErrno));
-    ASSERT_EQ(system.Put("key", "value", 5), BIO_OK);
+    MOCKER(pwritev).stubs().will(invoke(OutOfSpaceOnceWrite));
+    MOCKER(unlink).stubs().will(invoke(ObserveUnlink));
+    ASSERT_EQ(PutAligned(system, "key", "value", 5), BIO_UFS_IOERR);
+    EXPECT_EQ(writeAttempts, 1U);
+    EXPECT_EQ(unlinkAttempts, 1U);
+    EXPECT_EQ(fileSystemSpaceQueries, 0U);
+    EXPECT_EQ(Usage().usedBytes, 0U);
+    EXPECT_EQ(Usage().reservedBytes, 0U);
+    EXPECT_EQ(Usage().files, 0U);
+    EXPECT_EQ(system.Exist("key"), BIO_NOT_EXISTS);
+    EXPECT_EQ(access(path.c_str(), F_OK), -1);
+    EXPECT_EQ(errno, ENOENT);
+    ASSERT_EQ(PutAligned(system, "key", "value", 5), BIO_OK);
     EXPECT_EQ(writeAttempts, 2U);
-    EXPECT_EQ(fileSystemSpaceQueries, 1U);
+    EXPECT_EQ(fileSystemSpaceQueries, 0U);
     EXPECT_EQ(Usage().usedBytes, FileBytes("key", 5));
     EXPECT_EQ(Usage().reservedBytes, 0U);
     EXPECT_EQ(Usage().files, 1U);
@@ -695,95 +705,64 @@ TEST_F(TestLocalEviction, enospc_retries_once_without_double_reserving_or_using_
     EXPECT_EQ(std::string(value, sizeof(value)), "value");
 }
 
-TEST_F(TestLocalEviction, repeated_enospc_is_bounded_and_removes_both_temporary_files)
+TEST_F(TestLocalEviction, enospc_opening_target_after_creating_shards_rolls_back)
 {
     MockFileSystemCapacity(100000);
     Start();
+    spaceOwner = &system;
     writeAttempts = 0;
-    unlinkAttempts = 0;
     fileSystemSpaceQueries = 0;
-    MOCKER(pwrite).stubs().will(invoke(OutOfSpaceWrite));
-    MOCKER(unlink).stubs().will(invoke(ObserveTemporaryCleanup));
-    EXPECT_EQ(system.Put("key", "value", 5), BIO_UFS_IOERR);
+    MOCKER_CPP(&open, int (*)(const char *, int, mode_t)).stubs().will(invoke(OpenTargetWithNoSpace));
+    MOCKER(unlink).expects(never());
+    EXPECT_EQ(PutAligned(system, "key", "value", 5), BIO_UFS_IOERR);
     EXPECT_EQ(writeAttempts, 2U);
-    EXPECT_EQ(unlinkAttempts, 2U);
-    EXPECT_EQ(fileSystemSpaceQueries, 1U);
-    EXPECT_EQ(Usage().usedBytes, 0U);
-    EXPECT_EQ(Usage().reservedBytes, 0U);
-    EXPECT_EQ(Usage().files, 0U);
+    EXPECT_EQ(fileSystemSpaceQueries, 0U);
     EXPECT_EQ(system.Exist("key"), BIO_NOT_EXISTS);
-}
-
-TEST_F(TestLocalEviction, failed_enospc_cleanup_does_not_start_space_reclamation_or_retry)
-{
-    Start();
-    writeAttempts = 0;
-    MOCKER(pwrite).stubs().will(invoke(OutOfSpaceWrite));
-    MOCKER(unlink).stubs().will(invoke(FailTemporaryCleanup));
-    MOCKER(fstatvfs).expects(never());
-    EXPECT_EQ(system.Put("key", "value", 5), BIO_UFS_IOERR);
-    EXPECT_EQ(writeAttempts, 1U);
-    EXPECT_EQ(Usage().usedBytes, 0U);
-    EXPECT_EQ(Usage().reservedBytes, 0U);
-    EXPECT_EQ(Usage().files, 0U);
-}
-
-TEST_F(TestLocalEviction, enospc_during_temporary_creation_reclaims_before_retrying)
-{
-    MockFileSystemCapacity(100000);
-    Start();
-    std::string hash, leaf;
-    ASSERT_EQ(system.BuildHash("key", hash), BIO_OK);
-    bool outOfSpace = false;
-    ASSERT_EQ(system.EnsureLeafDirectory(hash, leaf, outOfSpace), BIO_OK);
-    writeAttempts = 0;
-    fileSystemSpaceQueries = 0;
-    MOCKER(mkostemp).stubs().will(invoke(CreateTemporaryAfterNoSpace));
-    ASSERT_EQ(system.Put("key", "value", 5), BIO_OK);
-    EXPECT_EQ(writeAttempts, 2U);
-    EXPECT_EQ(fileSystemSpaceQueries, 1U);
-    EXPECT_EQ(Usage().usedBytes, FileBytes("key", 5));
     EXPECT_EQ(Usage().reservedBytes, 0U);
 }
 
-TEST_F(TestLocalEviction, enospc_during_directory_creation_reclaims_before_retrying)
+TEST_F(TestLocalEviction, enospc_creating_shards_rolls_back)
 {
     MockFileSystemCapacity(100000);
     Start();
-    writeAttempts = 0;
     fileSystemSpaceQueries = 0;
-    MOCKER(mkdir).stubs().will(invoke(MakeDirectoryAfterNoSpace));
-    ASSERT_EQ(system.Put("key", "value", 5), BIO_OK);
-    EXPECT_EQ(writeAttempts, 4U);
-    EXPECT_EQ(fileSystemSpaceQueries, 1U);
-    EXPECT_EQ(Usage().usedBytes, FileBytes("key", 5));
+    MOCKER(mkdir).expects(once()).will(invoke(FailDirectoryCreationWithNoSpace));
+    EXPECT_EQ(PutAligned(system, "key", "value", 5), BIO_UFS_IOERR);
+    EXPECT_EQ(fileSystemSpaceQueries, 0U);
+    EXPECT_EQ(system.Exist("key"), BIO_NOT_EXISTS);
     EXPECT_EQ(Usage().reservedBytes, 0U);
 }
 
 TEST_F(TestLocalEviction, failed_space_query_rolls_back_the_inserted_key)
 {
     Start();
-    MOCKER(pwrite).stubs().will(invoke(OutOfSpaceWrite));
-    MOCKER(fstatvfs).stubs().will(returnValue(-1));
-    EXPECT_EQ(system.Put("key", "value", 5), BIO_UFS_IOERR);
-    EXPECT_EQ(Usage().files, 0U);
-    EXPECT_EQ(Usage().usedBytes, 0U);
+    ASSERT_EQ(PutAligned(system, "old", "value", 5), BIO_OK);
+    {
+        std::lock_guard<std::mutex> capacity(system.mEvictionMutex);
+        system.mCapacityBytes = system.mUsedBytes;
+    }
+    MOCKER(pwritev).expects(never());
+    MOCKER(fstatvfs).expects(once()).will(returnValue(-1));
+    EXPECT_EQ(PutAligned(system, "key", "value", 5), BIO_UFS_IOERR);
+    EXPECT_EQ(Usage().files, 1U);
+    EXPECT_EQ(Usage().usedBytes, FileBytes("old", 5));
     EXPECT_EQ(Usage().reservedBytes, 0U);
-    EXPECT_TRUE(CandidateKeys().empty());
+    EXPECT_EQ(system.Exist("key"), BIO_NOT_EXISTS);
+    EXPECT_EQ(system.Exist("old"), BIO_OK);
     EXPECT_TRUE(events.empty());
 }
 
 TEST_F(TestLocalEviction, insufficient_physical_space_preserves_referenced_files_and_rejects_write)
 {
-    MockFileSystemCapacity(100000);
+    MockManagedCapacity(FileBytes("key", 5) + FileBytes("incoming", 5) - 1);
     Start();
-    ASSERT_EQ(system.Put("key", "value", 5), BIO_OK);
+    ASSERT_EQ(PutAligned(system, "key", "value", 5), BIO_OK);
     FileRecord record;
     FileReference reader;
     ASSERT_EQ(system.mEvictionPolicy->Lookup("key", record, reader), BIO_OK);
     mockFileSystemAvailableBytes = 0;
-    MOCKER(pwrite).stubs().will(invoke(OutOfSpaceWrite));
-    EXPECT_EQ(system.Put("incoming", "value", 5), BIO_UFS_IOERR);
+    MOCKER(pwritev).expects(never());
+    EXPECT_EQ(PutAligned(system, "incoming", "value", 5), BIO_UFS_IOERR);
     EXPECT_EQ(Usage().usedBytes, FileBytes("key", 5));
     EXPECT_EQ(Usage().reservedBytes, 0U);
     EXPECT_EQ(Usage().files, 1U);
@@ -792,15 +771,15 @@ TEST_F(TestLocalEviction, insufficient_physical_space_preserves_referenced_files
     EXPECT_TRUE(events.empty());
 }
 
-TEST_F(TestLocalEviction, write_rechecks_physical_space_after_unlink_before_retrying)
+TEST_F(TestLocalEviction, admission_rechecks_physical_space_after_unlink)
 {
-    MockFileSystemCapacity(100000);
+    MockManagedCapacity(FileBytes("old", 5) + FileBytes("incoming", 1) - 1);
     Start();
-    ASSERT_EQ(system.Put("old", "value", 5), BIO_OK);
+    ASSERT_EQ(PutAligned(system, "old", "value", 5), BIO_OK);
     mockFileSystemAvailableBytes = 0;
-    MOCKER(pwrite).stubs().will(invoke(OutOfSpaceWrite));
+    MOCKER(pwritev).expects(never());
     fileSystemSpaceQueries = 0;
-    EXPECT_EQ(system.Put("incoming", "x", 1), BIO_UFS_IOERR);
+    EXPECT_EQ(PutAligned(system, "incoming", "value", 1), BIO_UFS_IOERR);
     EXPECT_EQ(fileSystemSpaceQueries, 2U);
     EXPECT_EQ(Usage().usedBytes, 0U);
     EXPECT_EQ(Usage().reservedBytes, 0U);
@@ -972,11 +951,12 @@ TEST_F(TestLocalEviction, put_reserves_new_files_and_duplicate_put_uses_no_addit
 {
     MockManagedCapacity(FileBytes("key", 7));
     Start();
-    EXPECT_EQ(system.Put("key", "abcdabcd", 8), BIO_UFS_IOERR);
+    const char oversized[LOCAL_FILE_IO_ALIGNMENT]{};
+    EXPECT_EQ(PutAligned(system, "key", oversized, sizeof(oversized)), BIO_UFS_IOERR);
     EXPECT_EQ(Usage().reservedBytes, 0U);
-    ASSERT_EQ(system.Put("key", "abcabcd", 7), BIO_OK);
+    ASSERT_EQ(PutAligned(system, "key", "abcabcd", 7), BIO_OK);
     EXPECT_EQ(Usage().usedBytes, FileBytes("key", 7));
-    EXPECT_EQ(system.Put("key", "different", 9), BIO_OK);
+    EXPECT_EQ(PutAligned(system, "key", "different", 9), BIO_OK);
     char value[7]{};
     ASSERT_EQ(system.Get("key", value, sizeof(value), 0), BIO_OK);
     EXPECT_EQ(std::string(value, sizeof(value)), "abcabcd");

@@ -138,16 +138,29 @@ public:
         }
     }
 
-    BResult Put(const char *key, char *value, size_t len, size_t capacity = 0)
+    BResult Put(const char *key, const char *value, size_t len)
     {
         BIO_TRACE_START(UFS_TRACE_PUT);
-        auto ret = putOp(key, value, len, capacity);
+        auto ret = putOp(key, value, len);
         BIO_TRACE_END(UFS_TRACE_PUT, ret);
         if (UNLIKELY(ret != BIO_OK)) {
             LOG_ERROR("UfsHelper put failed, ret: " << ret << ", key: " << key << ", len: " << len << ".");
             return ret;
         }
         LOG_DEBUG("UfsHelper put success, key: " << key << ", len: " << len << ".");
+        return ret;
+    }
+
+    BResult PutV(const char *key, const iovec *iovs, size_t iovCount)
+    {
+        BIO_TRACE_START(UFS_TRACE_PUT);
+        auto ret = putVOp(key, iovs, iovCount);
+        BIO_TRACE_END(UFS_TRACE_PUT, ret);
+        if (UNLIKELY(ret != BIO_OK)) {
+            LOG_ERROR("UfsHelper put vector failed, ret:" << ret << ", iovCount:" << iovCount << ".");
+            return ret;
+        }
+        LOG_DEBUG("UfsHelper put vector success, iovCount:" << iovCount << ".");
         return ret;
     }
 
@@ -288,6 +301,9 @@ public:
 private:
     BResult InitLocalExtensions() noexcept
     {
+        if ((putVOp = reinterpret_cast<PutVFuncPtr>(LoadFunction("UfsPutV"))) == nullptr) {
+            return BIO_INNER_ERR;
+        }
         if ((getStorageMetricsOp = reinterpret_cast<GetStorageMetricsFuncPtr>(LoadFunction("UfsGetStorageMetrics"))) ==
             nullptr) {
             return BIO_NOT_READY;
@@ -382,6 +398,7 @@ private:
     using InitFuncPtr = int (*)();
     using StopFuncPtr = void (*)();
     using PutFuncPtr = decltype(&UfsPut);
+    using PutVFuncPtr = decltype(&UfsPutV);
     using GetFuncPtr = int (*)(const char *, char *, const size_t, const uint64_t);
     using GetWithRealLenFuncPtr = int (*)(const char *, char *, const size_t, const uint64_t, size_t *);
     using DeleteFuncPtr = int (*)(const char *);
@@ -396,6 +413,7 @@ private:
     InitFuncPtr initOp = nullptr;
     StopFuncPtr stopOp = nullptr;
     PutFuncPtr putOp = nullptr;
+    PutVFuncPtr putVOp = nullptr;
     GetFuncPtr getOp = nullptr;
     GetWithRealLenFuncPtr getWithRealLenOp = nullptr;
     DeleteFuncPtr deleteOp = nullptr;

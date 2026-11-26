@@ -11,24 +11,25 @@
  */
 
 /*
- * Local file layout (V = value_len, K = key_len; lengths and offsets are bytes):
+ * LocalFS write layout (lengths and offsets in bytes).
+ * V is the value length, K is the key length, and P is the zero padding length.
+ * The file size is V + K + 11 rounded up to a multiple of 512. P is the difference, from 0 to 511 bytes.
  *
- *   0                  V                  V + K                  V + K + 11
- *   +------------------+------------------+----------------------+
- *   | value (V bytes)  | key (K bytes)    | footer (11 bytes)    |
- *   +------------------+------------------+----------------------+
+ *   0                    V                    V + P                V + P + K            V + P + K + 11
+ *   +--------------------+--------------------+--------------------+--------------------+
+ *   | value (V bytes)    | padding (P bytes)  | key (K bytes)      | footer (11 bytes)  |
+ *   +--------------------+--------------------+--------------------+--------------------+
  *
- * Footer layout (offsets relative to V + K):
+ * Footer layout (offsets relative to V + P + K).
  *
  *   0                      5                      7                      11
  *   +----------------------+----------------------+----------------------+
  *   | magic (5 bytes)      | key_len (2 bytes)    | value_len (4 bytes)  |
  *   +----------------------+----------------------+----------------------+
  *
- * magic is ASCII "UBSIO"; key is the complete key without a terminating NUL.
- * key_len is uint16 and value_len is uint32, encoded little-endian.
- * All fields are packed without padding; file size is V + K + 11.
- * Serialize emits [key][footer]; the file I/O path writes value before this metadata.
+ * Magic is ASCII "UBSIO". The key excludes the terminating NUL.
+ * key_len is uint16 and value_len is uint32. Both are encoded in little-endian order.
+ * Serialize emits [key][footer]. LocalFS places this metadata immediately after the zero padding.
  */
 
 #include "local_file_pack.h"
