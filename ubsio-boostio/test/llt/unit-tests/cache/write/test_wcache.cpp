@@ -1050,7 +1050,7 @@ TEST_F(TestWCache, test_get_slice_wcache_hold_wait_err_return_fail)
     BioHvsActiveTracePoint(0, "WCACHE_HOLD_WAIT_FAIL", 0, 1, userParam);
     BioHvsActiveTracePoint(0, "WCACHE_STATE_NORMAL", 0, 1, userParam);
     // Keep the length representable by Flow so the request reaches the HoldWait fault injection.
-    auto ret = GetSlice(g_flowId, 0, UINT32_MAX - 1);
+    auto ret = GetSlice(g_flowId, 0, CACHE_SLOT_MAX_LENGTH);
     BioHvsDeactiveTracePoint(0, "WCACHE_STATE_NORMAL");
     BioHvsDeactiveTracePoint(0, "WCACHE_HOLD_WAIT_FAIL");
     EXPECT_EQ(ret, BIO_ERR);

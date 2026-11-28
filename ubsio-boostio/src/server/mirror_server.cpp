@@ -719,7 +719,7 @@ BResult MirrorServer::Put(PutRequest &req, const WCacheSlicePtr &sliceP, Service
     if (mBioConfig->GetDaemonConfig().enableQos) {
         QuotaHolder holder = { static_cast<uint32_t>(req.quotaNid), req.quotaCid };
         BIO_TRACE_START(MIRROR_TRACE_QOS_RELEASE);
-        CacheOverloadCtrl::Instance().ReleaseQuota(req.key, holder, req.length, 0);
+        CacheOverloadCtrl::Instance().ReleaseQuota(req.key, holder, CacheSlotSize(sliceP->GetLength()), 0);
         BIO_TRACE_END(MIRROR_TRACE_QOS_RELEASE, BIO_OK);
     }
     ioStrategy = static_cast<uint32_t>(attr.ioStrategy); // 矫正sdk端IO写策略

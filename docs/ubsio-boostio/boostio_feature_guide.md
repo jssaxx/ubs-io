@@ -871,7 +871,7 @@ UBS IO软件安装前需要将前置依赖的软件安装成功，建议参考�
     <td class="cellrowborder" valign="top" headers="mcps1.2.7.1.4 "><a name="ul94151391008"></a><a name="ul94151391008"></a><ul id="ul94151391008"><li>none</li><li>bigdata</li></ul>
     </td>
     <td class="cellrowborder" valign="top" headers="mcps1.2.7.1.5 "><p id="p1872739101811"><a name="p1872739101811"></a><a name="p1872739101811"></a>可选，默认为none</p>
-    <a name="ul12187134918155"></a><a name="ul12187134918155"></a><ul id="ul12187134918155"><li>none：不存在使用约束。</li><li>bigdata：大数据场景，其主要区别是IO强制对齐。</li></ul>
+    <a name="ul12187134918155"></a><a name="ul12187134918155"></a><ul id="ul12187134918155"><li>none：不存在使用约束。</li><li>bigdata：大数据场景。</li></ul>
     </td>
     </tr>
     <tr id="row775754812319"><td class="cellrowborder" valign="top" headers="mcps1.2.7.1.1 "><p id="p568111495231"><a name="p568111495231"></a><a name="p568111495231"></a>ubsio.work.io.alignsize</p>
@@ -882,7 +882,7 @@ UBS IO软件安装前需要将前置依赖的软件安装成功，建议参考�
     </td>
     <td class="cellrowborder" valign="top" headers="mcps1.2.7.1.4 "><p id="p175704815238"><a name="p175704815238"></a><a name="p175704815238"></a>1 ~ 4194304</p>
     </td>
-    <td class="cellrowborder" valign="top" headers="mcps1.2.7.1.5 "><p id="p1975734832315"><a name="p1975734832315"></a><a name="p1975734832315"></a>可选，单位B。</p>
+    <td class="cellrowborder" valign="top" headers="mcps1.2.7.1.5 "><p id="p1975734832315"><a name="p1975734832315"></a><a name="p1975734832315"></a>可选，单位B。仅作配置兼容保留，当前不再生效。</p>
     </td>
     </tr>
     <tr id="row96092419197"><td class="cellrowborder" valign="top" headers="mcps1.2.7.1.1 "><p id="p14351149196"><a name="p14351149196"></a><a name="p14351149196"></a>ubsio.wcache.evict_water_level</p>

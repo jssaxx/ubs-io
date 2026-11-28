@@ -116,7 +116,7 @@ uint64_t CacheOverloadCtrl::GetAdjustWriteQuota(uint64_t allocSize)
     } else {
         retAdjustQuota = mAdjustWQuota.load();
     }
-    return retAdjustQuota;
+    return ROUND_DOWN(retAdjustQuota, CACHE_SLOT_ALIGNMENT);
 }
 
 void CacheOverloadCtrl::AddBandwidth(BwStatType type, uint64_t count)
@@ -245,7 +245,7 @@ void CacheOverloadCtrl::InitQuotaManager()
     CacheResDescription desc = { 0 };
     Cache::Instance().GetCacheResources(desc, WRITE_CACHE);
     auto waterLevel = BioConfig::Instance()->GetDaemonConfig().qosWaterLevel;
-    mLimitWriteQuota = desc.memCapacity / NO_100 * waterLevel;
+    mLimitWriteQuota = ROUND_DOWN(desc.memCapacity / NO_100 * waterLevel, CACHE_SLOT_ALIGNMENT);
     mWriteQuota = mLimitWriteQuota;
     mAdjustWQuota.store(NO_128 * NO_1024 * NO_1024);
     LOG_INFO("Initialize write cache quota pool success, write quota:" << mWriteQuota << ".");

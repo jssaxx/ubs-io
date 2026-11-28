@@ -10,6 +10,7 @@
  * See the Mulan PSL v2 for more details.
  */
 
+#include <algorithm>
 #include <cerrno>
 #include <cstdint>
 #include <cstdio>
@@ -107,6 +108,218 @@ ock::bio::WCacheSliceRefPtr MakeIoLease(uint64_t length)
         return lease;
     }
     return nullptr;
+}
+
+void VerifyAlignedSlotAndRangeIo(uint32_t bdmId, uint64_t chunkId)
+{
+    using namespace ock::bio;
+
+    uint64_t chunkId2 = 0;
+    ASSERT_EQ(BdmAlloc(bdmId, 7, 10, URING_TEST_CHUNK_LEN, &chunkId2), BDM_CODE_OK);
+
+    void *slotWriteRaw = nullptr;
+    void *slotReadRaw = nullptr;
+    void *splitMemARaw = nullptr;
+    void *splitMemBRaw = nullptr;
+    ASSERT_EQ(posix_memalign(&slotWriteRaw, CACHE_SLOT_ALIGNMENT, URING_TEST_IO_LEN), 0);
+    ASSERT_EQ(posix_memalign(&slotReadRaw, CACHE_SLOT_ALIGNMENT, URING_TEST_IO_LEN), 0);
+    ASSERT_EQ(posix_memalign(&splitMemARaw, CACHE_SLOT_ALIGNMENT, CACHE_SLOT_ALIGNMENT), 0);
+    ASSERT_EQ(posix_memalign(&splitMemBRaw, CACHE_SLOT_ALIGNMENT, CACHE_SLOT_ALIGNMENT * 2), 0);
+    auto *slotWriteBuf = static_cast<char *>(slotWriteRaw);
+    auto *slotReadBuf = static_cast<char *>(slotReadRaw);
+    auto *splitMemA = static_cast<char *>(splitMemARaw);
+    auto *splitMemB = static_cast<char *>(splitMemBRaw);
+
+    // 1. CopySlot write and read of a 513 B object (1024 B slot) with poison guards.
+    constexpr uint32_t PAYLOAD_LEN = 513;
+    constexpr uint64_t SLOT_LEN = 1024;
+    constexpr uint64_t SLOT_DISK_OFFSET = URING_TEST_IO_LEN * 2;
+    std::memset(slotReadBuf, 0xEE, URING_TEST_IO_LEN);
+    ASSERT_EQ(BdmWrite(chunkId, SLOT_DISK_OFFSET, slotReadBuf, SLOT_LEN * 2), BDM_CODE_OK);
+
+    std::memset(slotWriteBuf, 0xDD, URING_TEST_IO_LEN);
+    for (uint32_t i = 0; i < PAYLOAD_LEN; ++i) {
+        slotWriteBuf[i] = static_cast<char>(0x31 + (i % 29));
+    }
+    std::vector<FlowAddr> memSlotAddrs{ FlowAddr(reinterpret_cast<uint64_t>(slotWriteBuf), 0, PAYLOAD_LEN) };
+    auto memSlot = MakeRef<Slice>(PAYLOAD_LEN, memSlotAddrs, FLOW_MEMORY);
+    ASSERT_NE(memSlot, nullptr);
+    memSlot->ClearSlotPadding();
+    for (uint64_t pos = PAYLOAD_LEN; pos < SLOT_LEN; ++pos) {
+        EXPECT_EQ(slotWriteBuf[pos], 0);
+    }
+    EXPECT_EQ(static_cast<unsigned char>(slotWriteBuf[SLOT_LEN]), 0xDDU);
+
+    std::vector<FlowAddr> diskSlotAddrs{ FlowAddr(chunkId, SLOT_DISK_OFFSET, PAYLOAD_LEN) };
+    auto diskSlot = MakeRef<Slice>(PAYLOAD_LEN, diskSlotAddrs, FLOW_DISK);
+    ASSERT_NE(diskSlot, nullptr);
+    CacheSliceOperator op;
+    EXPECT_EQ(op.Copy(slotWriteBuf, diskSlot), BIO_INVALID_PARAM);
+    EXPECT_EQ(op.Copy(memSlot, diskSlot), BIO_INVALID_PARAM);
+    auto misalignedDiskSlot = diskSlot->Split(1, CACHE_SLOT_ALIGNMENT);
+    ASSERT_NE(misalignedDiskSlot, nullptr);
+    EXPECT_EQ(op.Copy(slotWriteBuf, misalignedDiskSlot), BIO_INVALID_PARAM);
+    ASSERT_EQ(BdmRead(chunkId, SLOT_DISK_OFFSET, slotReadBuf, SLOT_LEN), BDM_CODE_OK);
+    EXPECT_TRUE(std::all_of(slotReadBuf, slotReadBuf + SLOT_LEN, [](char c) {
+        return static_cast<unsigned char>(c) == 0xEE;
+    }));
+    ASSERT_EQ(op.CopySlot(memSlot, diskSlot), BIO_OK);
+
+    std::memset(slotReadBuf, 0xCC, URING_TEST_IO_LEN);
+    ASSERT_EQ(BdmRead(chunkId, SLOT_DISK_OFFSET, slotReadBuf, SLOT_LEN * 2), BDM_CODE_OK);
+    EXPECT_EQ(std::memcmp(slotReadBuf, slotWriteBuf, PAYLOAD_LEN), 0);
+    for (uint64_t pos = PAYLOAD_LEN; pos < SLOT_LEN; ++pos) {
+        EXPECT_EQ(slotReadBuf[pos], 0);
+    }
+    for (uint64_t pos = SLOT_LEN; pos < SLOT_LEN * 2; ++pos) {
+        EXPECT_EQ(static_cast<unsigned char>(slotReadBuf[pos]), 0xEEU);
+    }
+
+    std::memset(slotReadBuf, 0xCC, URING_TEST_IO_LEN);
+    std::vector<FlowAddr> memReadAddrs{ FlowAddr(reinterpret_cast<uint64_t>(slotReadBuf), 0, PAYLOAD_LEN) };
+    auto memReadSlot = MakeRef<Slice>(PAYLOAD_LEN, memReadAddrs, FLOW_MEMORY);
+    ASSERT_NE(memReadSlot, nullptr);
+    ASSERT_EQ(op.CopySlot(diskSlot, memReadSlot), BIO_OK);
+    EXPECT_EQ(std::memcmp(slotReadBuf, slotWriteBuf, PAYLOAD_LEN), 0);
+    for (uint64_t pos = PAYLOAD_LEN; pos < SLOT_LEN; ++pos) {
+        EXPECT_EQ(slotReadBuf[pos], 0);
+    }
+    EXPECT_EQ(static_cast<unsigned char>(slotReadBuf[SLOT_LEN]), 0xCCU);
+
+    // 2. Arbitrary unaligned range read crossing a 512 B boundary into unaligned user memory.
+    constexpr uint64_t RANGE_OFFSET = 37;
+    constexpr uint32_t RANGE_LEN = 476;
+    auto subDisk = diskSlot->Split(RANGE_OFFSET, RANGE_LEN);
+    auto subMem = memSlot->Split(RANGE_OFFSET, RANGE_LEN);
+    ASSERT_NE(subDisk, nullptr);
+    ASSERT_NE(subMem, nullptr);
+
+    std::vector<char> unalignedOut(RANGE_LEN + 2, 0x77);
+    ASSERT_EQ(op.Copy(subDisk, unalignedOut.data() + 1, RANGE_LEN), BIO_OK);
+    EXPECT_EQ(static_cast<unsigned char>(unalignedOut[0]), 0x77U);
+    EXPECT_EQ(std::memcmp(unalignedOut.data() + 1, slotWriteBuf + RANGE_OFFSET, RANGE_LEN), 0);
+    EXPECT_EQ(static_cast<unsigned char>(unalignedOut[RANGE_LEN + 1]), 0x77U);
+
+    std::fill(unalignedOut.begin(), unalignedOut.end(), 0x77);
+    std::vector<FlowAddr> rangeOutAddrs{ FlowAddr(reinterpret_cast<uint64_t>(unalignedOut.data() + 1), 0, RANGE_LEN) };
+    auto rangeOutSlice = MakeRef<Slice>(RANGE_LEN, rangeOutAddrs, FLOW_MEMORY);
+    ASSERT_NE(rangeOutSlice, nullptr);
+    ASSERT_EQ(op.Copy(subDisk, rangeOutSlice), BIO_OK);
+    EXPECT_EQ(static_cast<unsigned char>(unalignedOut[0]), 0x77U);
+    EXPECT_EQ(std::memcmp(unalignedOut.data() + 1, slotWriteBuf + RANGE_OFFSET, RANGE_LEN), 0);
+    EXPECT_EQ(static_cast<unsigned char>(unalignedOut[RANGE_LEN + 1]), 0x77U);
+
+    // 3. Mismatched chunk-split CopySlot: 2 memory fragments -> 1 disk fragment (1025 B / 1536 B slot).
+    constexpr uint32_t SPLIT_LEN = 1025;
+    constexpr uint64_t SPLIT_SLOT_LEN = 1536;
+    constexpr uint64_t SPLIT_DISK_OFFSET = URING_TEST_IO_LEN * 4;
+    std::memset(splitMemB, 0xBB, CACHE_SLOT_ALIGNMENT * 2);
+    for (uint32_t i = 0; i < CACHE_SLOT_ALIGNMENT; ++i) {
+        splitMemA[i] = static_cast<char>(0x10 + (i % 31));
+    }
+    for (uint32_t i = 0; i < SPLIT_LEN - CACHE_SLOT_ALIGNMENT; ++i) {
+        splitMemB[i] = static_cast<char>(0x40 + (i % 37));
+    }
+    std::vector<FlowAddr> splitMemAddrs{
+        FlowAddr(reinterpret_cast<uint64_t>(splitMemA), 0, CACHE_SLOT_ALIGNMENT),
+        FlowAddr(reinterpret_cast<uint64_t>(splitMemB), 0, SPLIT_LEN - CACHE_SLOT_ALIGNMENT)
+    };
+    auto splitMemSlice = MakeRef<Slice>(SPLIT_LEN, splitMemAddrs, FLOW_MEMORY);
+    ASSERT_NE(splitMemSlice, nullptr);
+    splitMemSlice->ClearSlotPadding();
+    for (uint64_t pos = SPLIT_LEN - CACHE_SLOT_ALIGNMENT; pos < CACHE_SLOT_ALIGNMENT * 2; ++pos) {
+        EXPECT_EQ(splitMemB[pos], 0);
+    }
+    std::vector<FlowAddr> singleDiskAddrs{ FlowAddr(chunkId, SPLIT_DISK_OFFSET, SPLIT_LEN) };
+    auto singleDiskSlice = MakeRef<Slice>(SPLIT_LEN, singleDiskAddrs, FLOW_DISK);
+    ASSERT_NE(singleDiskSlice, nullptr);
+    ASSERT_EQ(op.CopySlot(splitMemSlice, singleDiskSlice), BIO_OK);
+
+    std::memset(slotReadBuf, 0xCC, URING_TEST_IO_LEN);
+    ASSERT_EQ(BdmRead(chunkId, SPLIT_DISK_OFFSET, slotReadBuf, SPLIT_SLOT_LEN), BDM_CODE_OK);
+    EXPECT_EQ(std::memcmp(slotReadBuf, splitMemA, CACHE_SLOT_ALIGNMENT), 0);
+    EXPECT_EQ(std::memcmp(slotReadBuf + CACHE_SLOT_ALIGNMENT, splitMemB, SPLIT_LEN - CACHE_SLOT_ALIGNMENT), 0);
+    for (uint64_t pos = SPLIT_LEN; pos < SPLIT_SLOT_LEN; ++pos) {
+        EXPECT_EQ(slotReadBuf[pos], 0);
+    }
+
+    // 4. Cross-chunk disk slot (512 B at tail of chunk1 + 1 B payload / 511 B padding at head of chunk2).
+    std::vector<FlowAddr> splitDiskAddrs{
+        FlowAddr(chunkId, URING_TEST_CHUNK_LEN - CACHE_SLOT_ALIGNMENT, CACHE_SLOT_ALIGNMENT),
+        FlowAddr(chunkId2, 0, 1)
+    };
+    auto splitDiskSlice = MakeRef<Slice>(PAYLOAD_LEN, splitDiskAddrs, FLOW_DISK);
+    ASSERT_NE(splitDiskSlice, nullptr);
+    ASSERT_EQ(op.CopySlot(memSlot, splitDiskSlice), BIO_OK);
+
+    std::memset(slotReadBuf, 0xCC, URING_TEST_IO_LEN);
+    ASSERT_EQ(BdmRead(chunkId, URING_TEST_CHUNK_LEN - CACHE_SLOT_ALIGNMENT, slotReadBuf, CACHE_SLOT_ALIGNMENT),
+        BDM_CODE_OK);
+    ASSERT_EQ(BdmRead(chunkId2, 0, slotReadBuf + CACHE_SLOT_ALIGNMENT, CACHE_SLOT_ALIGNMENT), BDM_CODE_OK);
+    EXPECT_EQ(std::memcmp(slotReadBuf, slotWriteBuf, PAYLOAD_LEN), 0);
+    for (uint64_t pos = PAYLOAD_LEN; pos < SLOT_LEN; ++pos) {
+        EXPECT_EQ(slotReadBuf[pos], 0);
+    }
+
+    std::memset(slotReadBuf, 0xCC, URING_TEST_IO_LEN);
+    ASSERT_EQ(op.CopySlot(splitDiskSlice, memReadSlot), BIO_OK);
+    EXPECT_EQ(std::memcmp(slotReadBuf, slotWriteBuf, PAYLOAD_LEN), 0);
+    for (uint64_t pos = PAYLOAD_LEN; pos < SLOT_LEN; ++pos) {
+        EXPECT_EQ(slotReadBuf[pos], 0);
+    }
+
+    // 5. Batch EnqueueDiskToMemory scratch fallback with both non-null result and nullptr result.
+    std::vector<char> batchOut1(PAYLOAD_LEN + 2, 0x66);
+    std::vector<char> batchOut2(RANGE_LEN + 2, 0x55);
+    std::vector<FlowAddr> batchOut1Addrs{ FlowAddr(reinterpret_cast<uint64_t>(batchOut1.data() + 1), 0, PAYLOAD_LEN) };
+    std::vector<FlowAddr> batchOut2Addrs{ FlowAddr(reinterpret_cast<uint64_t>(batchOut2.data() + 1), 0, RANGE_LEN) };
+    auto batchSlice1 = MakeRef<Slice>(PAYLOAD_LEN, batchOut1Addrs, FLOW_MEMORY);
+    auto batchSlice2 = MakeRef<Slice>(RANGE_LEN, batchOut2Addrs, FLOW_MEMORY);
+    auto lease1 = MakeIoLease(PAYLOAD_LEN);
+    auto lease2 = MakeIoLease(RANGE_LEN);
+    ASSERT_NE(batchSlice1, nullptr);
+    ASSERT_NE(batchSlice2, nullptr);
+    ASSERT_NE(lease1, nullptr);
+    ASSERT_NE(lease2, nullptr);
+
+    BdmCopyBatchContext batch;
+    BResult batchRet = BIO_ERR;
+    ASSERT_EQ(batch.EnqueueDiskToMemory(splitDiskSlice, batchSlice1, &batchRet, lease1), BIO_OK);
+    ASSERT_EQ(batch.EnqueueDiskToMemory(subDisk, batchSlice2, nullptr, lease2), BIO_OK);
+    ASSERT_EQ(batch.Submit(), BIO_OK);
+    EXPECT_EQ(batchRet, BIO_OK);
+    EXPECT_EQ(static_cast<unsigned char>(batchOut1[0]), 0x66U);
+    EXPECT_EQ(std::memcmp(batchOut1.data() + 1, slotWriteBuf, PAYLOAD_LEN), 0);
+    EXPECT_EQ(static_cast<unsigned char>(batchOut1[PAYLOAD_LEN + 1]), 0x66U);
+    EXPECT_EQ(static_cast<unsigned char>(batchOut2[0]), 0x55U);
+    EXPECT_EQ(std::memcmp(batchOut2.data() + 1, slotWriteBuf + RANGE_OFFSET, RANGE_LEN), 0);
+    EXPECT_EQ(static_cast<unsigned char>(batchOut2[RANGE_LEN + 1]), 0x55U);
+
+    // 6. CRC parity across memory, single-chunk disk, cross-chunk disk, unaligned range, and 0-length slice.
+    uint32_t memCrc = 0;
+    uint32_t diskCrc = 0;
+    uint32_t splitDiskCrc = 0;
+    uint32_t subMemCrc = 0;
+    uint32_t subDiskCrc = 0;
+    uint32_t memZeroCrc = 1;
+    uint32_t diskZeroCrc = 2;
+    ASSERT_EQ(memSlot->CalculateDataCrc(memCrc, 0, PAYLOAD_LEN), BIO_OK);
+    ASSERT_EQ(diskSlot->CalculateDataCrc(diskCrc, 0, PAYLOAD_LEN), BIO_OK);
+    ASSERT_EQ(splitDiskSlice->CalculateDataCrc(splitDiskCrc, 0, PAYLOAD_LEN), BIO_OK);
+    ASSERT_EQ(subMem->CalculateDataCrc(subMemCrc, 0, RANGE_LEN), BIO_OK);
+    ASSERT_EQ(subDisk->CalculateDataCrc(subDiskCrc, 0, RANGE_LEN), BIO_OK);
+    ASSERT_EQ(memSlot->CalculateDataCrc(memZeroCrc, 0, 0), BIO_OK);
+    ASSERT_EQ(diskSlot->CalculateDataCrc(diskZeroCrc, 0, 0), BIO_OK);
+    EXPECT_EQ(diskCrc, memCrc);
+    EXPECT_EQ(splitDiskCrc, memCrc);
+    EXPECT_EQ(subDiskCrc, subMemCrc);
+    EXPECT_EQ(diskZeroCrc, memZeroCrc);
+
+    EXPECT_EQ(BdmFree(bdmId, URING_TEST_CHUNK_LEN, chunkId2), BDM_CODE_OK);
+    free(slotWriteRaw);
+    free(slotReadRaw);
+    free(splitMemARaw);
+    free(splitMemBRaw);
 }
 }
 
@@ -258,6 +471,7 @@ void RunUringScenario()
 
     auto invalidDiskSlice = MakeIoSlice(BDM_INVALID_ID, URING_TEST_IO_LEN, ock::bio::FLOW_DISK);
     ASSERT_NE(invalidDiskSlice, nullptr);
+    EXPECT_EQ(sliceOperator.CopySlot(writeSlice, invalidDiskSlice), ock::bio::BIO_DISK_IOERR);
     ock::bio::BdmCopyBatchContext failed;
     ock::bio::BResult failedResult = ock::bio::BIO_OK;
     auto failedLease = MakeIoLease(URING_TEST_IO_LEN);
@@ -266,6 +480,8 @@ void RunUringScenario()
         ock::bio::BIO_OK);
     EXPECT_NE(failed.Submit(), ock::bio::BIO_OK);
     EXPECT_NE(failedResult, ock::bio::BIO_OK);
+
+    VerifyAlignedSlotAndRangeIo(createdId, chunkId);
 
     EXPECT_EQ(BdmFree(createdId, URING_TEST_CHUNK_LEN, chunkId), BDM_CODE_OK);
     EXPECT_EQ(BdmDestroy(createdId), BDM_CODE_OK);
@@ -288,7 +504,31 @@ TEST(TestDiskUring, ReadWriteAndBatchIo)
         if (setenv(URING_CHILD_ENV, "1", 1) != 0) {
             _exit(126);
         }
-        execl("/proc/self/exe", "bio_test", "--gtest_filter=TestDiskUring.*", nullptr);
+        execl("/proc/self/exe", "bio_test", "--gtest_filter=TestDiskUring.ReadWriteAndBatchIo", nullptr);
+        _exit(127);
+    }
+
+    int status = 0;
+    ASSERT_EQ(waitpid(child, &status, 0), child);
+    ASSERT_TRUE(WIFEXITED(status));
+    EXPECT_EQ(WEXITSTATUS(status), 0);
+}
+
+TEST(TestDiskUring, ReadWriteAndBatchIoSync)
+{
+    if (getenv(URING_CHILD_ENV) != nullptr) {
+        RunUringScenario();
+        __gcov_dump();
+        _exit(testing::Test::HasFailure() ? 1 : 0);
+    }
+
+    pid_t child = fork();
+    ASSERT_GE(child, 0);
+    if (child == 0) {
+        if (setenv(URING_CHILD_ENV, "1", 1) != 0 || setenv(FORCE_SYNC_ENV, "1", 1) != 0) {
+            _exit(126);
+        }
+        execl("/proc/self/exe", "bio_test", "--gtest_filter=TestDiskUring.ReadWriteAndBatchIoSync", nullptr);
         _exit(127);
     }
 

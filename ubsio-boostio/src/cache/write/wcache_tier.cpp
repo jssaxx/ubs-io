@@ -105,6 +105,7 @@ BResult WCacheTier::Write(const Key &key, const WCacheSlicePtr &slice, const Sli
     BIO_TRACE_END(WCACHE_SLICE_READER, ret);
     ChkTrueNot(ret == BIO_OK, ret);
 
+    dataSlice->ClearSlotPadding();
     if (BioConfig::Instance()->GetDaemonConfig().enableCrc) {
         ret = dataSlice->VerifyDataCrc(slice->GetDataCrc(), 0, dataSlice->GetLength(), dataSlice.Get());
         if (ret != BIO_OK) {
@@ -344,7 +345,7 @@ BResult WCacheTier::Evict(const WCacheSlicePtr &slice)
         truncateSlice->GetFlowType() << ", flowOffset:" << truncateSlice->GetOffsetInFlow() << ", flowIndex:" <<
         slice->GetIndexInFlow() << ", len:" << truncateSlice->GetLength());
 
-    ret = mDataFlow->TruncateOffset(truncateSlice->GetOffsetInFlow() + truncateSlice->GetLength());
+    ret = mDataFlow->TruncateOffset(truncateSlice->GetOffsetInFlow() + CacheSlotSize(truncateSlice->GetLength()));
     ChkTrue(ret == BIO_OK, ret,
         "Failed to truncateOffset in dataFlow, FlowId:" << truncateSlice->GetFlowId() << ", fLowType:" <<
         truncateSlice->GetFlowType() << ", flowOffset:" << truncateSlice->GetOffsetInFlow() << ", flowIndex:" <<
@@ -364,10 +365,10 @@ void WCacheTier::MarkEvictedIndex(uint64_t indexInFlow)
 inline BResult WCacheTier::GetSlice(const FlowPtr &flow, const SliceKey &sliceKey, WCacheSlicePtr &slice,
     bool existingOnly)
 {
-    ChkTrueNot(sliceKey.length <= UINT32_MAX, BIO_INVALID_PARAM);
+    ChkTrueNot(sliceKey.length <= CACHE_SLOT_MAX_LENGTH, BIO_INVALID_PARAM);
     std::vector<FlowAddr> flowAddrs;
-    auto ret = existingOnly ? flow->GetExistingAddrByOffset(sliceKey.flowOffset, sliceKey.length, flowAddrs) :
-        flow->GetAddrByOffset(sliceKey.flowOffset, sliceKey.length, flowAddrs);
+    auto ret = flow->GetSlotAddrs(sliceKey.flowOffset, static_cast<uint32_t>(sliceKey.length), flowAddrs,
+        existingOnly);
     ChkTrueNot(ret == BIO_OK, ret);
 
     slice = MakeRef<WCacheSlice>(sliceKey.flowId, sliceKey.flowOffset, sliceKey.indexInFlow,
@@ -381,10 +382,16 @@ inline BResult WCacheTier::GetSlice(const FlowPtr &flow, const SliceKey &sliceKe
 inline BResult WCacheTier::GetSlice(const FlowPtr &flow, uint64_t offset, uint64_t index, uint64_t length,
     WCacheSlicePtr &slice, bool existingOnly)
 {
-    ChkTrueNot(length <= UINT32_MAX, BIO_INVALID_PARAM);
     std::vector<FlowAddr> flowAddrs;
-    auto ret = existingOnly ? flow->GetExistingAddrByOffset(offset, length, flowAddrs) :
-        flow->GetAddrByOffset(offset, length, flowAddrs);
+    BResult ret;
+    if (flow == mMetaFlow) {
+        ChkTrueNot(length <= UINT32_MAX, BIO_INVALID_PARAM);
+        ret = existingOnly ? flow->GetExistingAddrByOffset(offset, length, flowAddrs) :
+            flow->GetAddrByOffset(offset, length, flowAddrs);
+    } else {
+        ChkTrueNot(length <= CACHE_SLOT_MAX_LENGTH, BIO_INVALID_PARAM);
+        ret = flow->GetSlotAddrs(offset, static_cast<uint32_t>(length), flowAddrs, existingOnly);
+    }
     ChkTrueNot(ret == BIO_OK, ret);
 
     slice = MakeRef<WCacheSlice>(flow->GetFlowId(), offset, index, length, flowAddrs, flow->GetFlowType());
