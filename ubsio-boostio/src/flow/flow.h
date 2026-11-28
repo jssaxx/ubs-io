@@ -55,6 +55,8 @@ public:
 
     BResult BuildFlowAddrs(uint64_t offset, uint32_t len, std::vector<FlowAddr> &flowAddr);
 
+    BResult GetSlotAddrs(uint64_t offset, uint32_t length, std::vector<FlowAddr> &addrs, bool existingOnly = false);
+
     BResult TruncateOffset(uint64_t offset);
 
     BResult Seal();

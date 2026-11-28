@@ -17,6 +17,7 @@
 #include <atomic>
 
 #include "bio_ref.h"
+#include "flow_type.h"
 
 namespace ock {
 namespace bio {
@@ -64,7 +65,7 @@ public:
         lock.Lock();
         offset = mIndex++;
         uint64_t outOffset = mOffset;
-        mOffset += len;
+        mOffset += CacheSlotSize(static_cast<uint32_t>(len));
         lock.UnLock();
         return outOffset;
     }
@@ -73,7 +74,7 @@ public:
     {
         lock.Lock();
         mIndex--;
-        mOffset -= len;
+        mOffset -= CacheSlotSize(static_cast<uint32_t>(len));
         lock.UnLock();
         return;
     }

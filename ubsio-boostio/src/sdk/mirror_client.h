@@ -269,8 +269,6 @@ public:
 
     BResult GetPtEntry(uint16_t ptId, ock::bio::CmPtInfo &ptEntry);
 
-    BResult PutAlignSize(const char *value, MirrorPut &param, bool &isAllocMem);
-
     inline FlowInstancePtr Query(uint16_t ptId)
     {
         BIO_TP_START(SDK_MIRROR_CLIENT_QUERY_FAIL, 0);

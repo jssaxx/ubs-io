@@ -156,7 +156,7 @@ CResult Bio::Put(const char *key, const char *value, uint64_t length, const ObjL
         return RET_CACHE_NOT_READY;
     }
 
-    if (UNLIKELY(!KeyValid(key) || value == nullptr || length == 0)) {
+    if (UNLIKELY(!KeyValid(key) || value == nullptr || length == 0 || length > CACHE_SLOT_MAX_LENGTH)) {
         CLIENT_LOG_WARN("Invalid put parameter, key or value pointers is nullptr, length:" << length << "(Mb).");
         return RET_CACHE_EPERM;
     }
@@ -186,7 +186,7 @@ CResult Bio::AsyncPut(const char *key, const char *value, uint64_t length, const
         return RET_CACHE_NOT_READY;
     }
 
-    if (UNLIKELY(!KeyValid(key) || value == nullptr || length == 0)) {
+    if (UNLIKELY(!KeyValid(key) || value == nullptr || length == 0 || length > CACHE_SLOT_MAX_LENGTH)) {
         CLIENT_LOG_WARN("Invalid put parameter, key or value pointers is nullptr, length:" << length << "(Mb).");
         return RET_CACHE_EPERM;
     }
@@ -214,19 +214,24 @@ CResult Bio::Put(const char *key, CacheSpaceDesc &spaceInfo)
         return RET_CACHE_NOT_READY;
     }
 
-    if (UNLIKELY(!KeyValid(key) || spaceInfo.addressNum == 0 || spaceInfo.descriptorSize == 0) ||
-        UINT32_MAX - spaceInfo.address[0].size < spaceInfo.address[1].size) {
+    if (UNLIKELY(!KeyValid(key) || spaceInfo.addressNum == 0 ||
+        spaceInfo.addressNum > CACHE_SPACE_ADDRESS_SIZE || spaceInfo.descriptorSize == 0)) {
         return RET_CACHE_EPERM;
     }
 
-    // 计算本次写的总数据大小
-    uint32_t length = spaceInfo.address[0].size + spaceInfo.address[1].size;
-    if (UNLIKELY(length > IO_SIZE_4M)) {
+    uint64_t length = 0;
+    for (uint32_t i = 0; i < spaceInfo.addressNum; ++i) {
+        if (spaceInfo.address[i].size > IO_SIZE_4M - length) {
+            return RET_CACHE_EPERM;
+        }
+        length += spaceInfo.address[i].size;
+    }
+    if (UNLIKELY(length == 0)) {
         return RET_CACHE_EPERM;
     }
     CLIENT_LOG_TRACE("Put value with space key:" << key << ", location0:" << spaceInfo.loc.location[0] <<
         ", location1:" << spaceInfo.loc.location[1] << ", addr num:" << spaceInfo.addressNum << ", addr0 size:" <<
-        spaceInfo.address[0].size << ", addr1 size:" << spaceInfo.address[1].size << ", length:" << length << ".");
+        spaceInfo.address[0].size << ", length:" << length << ".");
 
     StatisticPutIoSize(length);
     MirrorClient::MirrorPut param = { { mTenantId, mAffinity, mStrategy }, const_cast<char *>(key),
@@ -393,7 +398,8 @@ CResult Bio::Load(LoadPara &para, const ObjLocation location, const BioLoadCallb
         return RET_CACHE_NOT_READY;
     }
 
-    if (UNLIKELY(!KeyValid(para.key) || context == nullptr || para.offset != 0 || para.length == 0)) {
+    if (UNLIKELY(!KeyValid(para.key) || context == nullptr || para.offset != 0 ||
+        para.length == 0 || para.length > CACHE_SLOT_MAX_LENGTH)) {
         CLIENT_LOG_ERROR("Invalid load parameter, key:" << para.key << ".");
         return RET_CACHE_EPERM;
     }
@@ -569,6 +575,10 @@ CResult Bio::AllocSpace(uint64_t objectId, uint64_t length, CacheSpaceDesc &spac
 {
     if (UNLIKELY(!gClient->Ready())) {
         return RET_CACHE_NOT_READY;
+    }
+
+    if (UNLIKELY(length == 0 || length > CACHE_SLOT_MAX_LENGTH)) {
+        return RET_CACHE_EPERM;
     }
 
     ObjLocation location;

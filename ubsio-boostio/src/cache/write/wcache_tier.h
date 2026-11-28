@@ -30,6 +30,8 @@ struct WFlowSliceMeta {
     uint64_t hasEvict;
 };
 
+static_assert(sizeof(WFlowSliceMeta) == CACHE_SLOT_ALIGNMENT, "WCache metadata must fit one sector");
+
 struct WFlowCompactSliceMeta {
     char key[NO_256];
 };
@@ -139,7 +141,7 @@ private:
     BResult ToFlowType(WCacheTierType tier, FlowType &flowType);
     static BResult GetSlice(const FlowPtr &flow, const SliceKey &sliceKey, WCacheSlicePtr &slice,
         bool existingOnly = false);
-    static BResult GetSlice(const FlowPtr &flow, uint64_t offset, uint64_t index, uint64_t length,
+    BResult GetSlice(const FlowPtr &flow, uint64_t offset, uint64_t index, uint64_t length,
         WCacheSlicePtr &slice, bool existingOnly = false);
 
 private:

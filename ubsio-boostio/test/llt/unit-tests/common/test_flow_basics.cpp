@@ -69,6 +69,33 @@ TEST(TestFlowBasics, EmptyFlowValidatesRangesAndSeal)
     EXPECT_EQ(flow.TruncateOffset(0), BIO_OK);
 }
 
+TEST(TestFlowBasics, GetSlotAddrsRejectsInvalidAlignmentAndLength)
+{
+    Flow flow(FLOW_DATA, FLOW_MEMORY, 7, 0, 4096, 0);
+    flow.mChunkList = { 101, 102 };
+    flow.mPreLoadOffset = 8192;
+    std::vector<FlowAddr> addrs;
+
+    EXPECT_EQ(flow.GetSlotAddrs(4096 - 100, 10, addrs, true), BIO_INVALID_PARAM);
+    EXPECT_TRUE(addrs.empty());
+    EXPECT_EQ(flow.GetSlotAddrs(0, UINT32_MAX, addrs, true), BIO_INVALID_PARAM);
+    EXPECT_TRUE(addrs.empty());
+    EXPECT_EQ(flow.mWrittenOffset.load(), 0U);
+
+    Flow unalignedChunkFlow(FLOW_DATA, FLOW_MEMORY, 8, 0, 1000, 0);
+    unalignedChunkFlow.mChunkList = { 201 };
+    unalignedChunkFlow.mPreLoadOffset = 1000;
+    EXPECT_EQ(unalignedChunkFlow.GetSlotAddrs(0, 10, addrs, true), BIO_INVALID_PARAM);
+    EXPECT_TRUE(addrs.empty());
+
+    ASSERT_EQ(flow.GetSlotAddrs(4096 - CACHE_SLOT_ALIGNMENT, 10, addrs, false), BIO_OK);
+    ASSERT_EQ(addrs.size(), 1U);
+    EXPECT_EQ(addrs[0].chunkId, 101U);
+    EXPECT_EQ(addrs[0].chunkOffset, 4096U - CACHE_SLOT_ALIGNMENT);
+    EXPECT_EQ(addrs[0].chunkLen, 10U);
+    EXPECT_EQ(flow.mWrittenOffset.load(), 4096U);
+}
+
 TEST(TestFlowBasics, TaskPoolExecutesAndStopsIdempotently)
 {
     FlowTaskPool pool("unit");
