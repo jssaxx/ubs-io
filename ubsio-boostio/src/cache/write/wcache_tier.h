@@ -31,7 +31,7 @@ struct WFlowSliceMeta {
 };
 
 struct WFlowCompactSliceMeta {
-    char key[NO_256];
+    char key[MAX_KEY_SIZE];
 };
 
 enum WCacheTierType {

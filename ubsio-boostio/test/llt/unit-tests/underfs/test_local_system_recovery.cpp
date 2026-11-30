@@ -630,9 +630,9 @@ TEST(LocalFilePack, validates_key_bounds_magic_and_footer_lengths)
     size_t metadataSize = 0;
     const std::string key(LOCAL_FILE_MAX_KEY_SIZE, 'k');
     ASSERT_EQ(LocalFilePack::Serialize(key.c_str(), LOCAL_FILE_MAX_VALUE_SIZE, metadata, metadataSize), BIO_OK);
-    EXPECT_EQ(metadataSize, 266U);
-    EXPECT_EQ(static_cast<unsigned char>(metadata[key.size() + 5]), 255U);
-    EXPECT_EQ(metadata[key.size() + 6], 0);
+    EXPECT_EQ(metadataSize, 267U);
+    EXPECT_EQ(static_cast<unsigned char>(metadata[key.size() + 5]), 0U);
+    EXPECT_EQ(metadata[key.size() + 6], 1);
     for (size_t i = key.size() + 7; i < metadataSize; ++i) {
         EXPECT_EQ(static_cast<unsigned char>(metadata[i]), 255U);
     }

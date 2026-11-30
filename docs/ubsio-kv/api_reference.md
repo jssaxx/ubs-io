@@ -8,7 +8,8 @@
 ## 通用约定
 
 - 返回值为 `int32_t` 的接口，`0` 表示成功，非 `0` 表示失败。
-- `key` 为 C 字符串，长度范围为 `1-255` 字节，且不能为 `NULL`。
+- `key` 为 C 字符串，长度范围为 `1-256` 字节，且不能为 `NULL`。
+- `UbsioKvKeyInfo` 和 `UbsioKvBatchStat` 的 key 字段各占 257 字节，含末尾 NUL。使用这些结构体的调用方须按配套头文件重新编译，UBSIO-KV、BoostIO 库和通信节点须使用配套版本。
 - `flags` 为保留字段，当前建议传 `0`。
 - 批量接口中的 `keys`、`bufs`、`lengths`、`results` 等数组长度需与 `keysCount` 一致，批量数量范围为 `1-16384`。
 - 调用读写类接口前，应先调用 `UbsioKvCacheInit` 完成初始化；进程退出前调用 `UbsioKvCacheExit` 释放资源。
@@ -170,7 +171,7 @@ int32_t UbsioKvCachePut(const char *key, void *buf, size_t length, uint32_t flag
 
 | 参数 | 类型/取值范围 | 参数说明 |
 | --- | --- | --- |
-| `key` | `const char *`；长度 `1-255` | 数据 key，不能为空。 |
+| `key` | `const char *`；长度 `1-256` | 数据 key，不能为空。 |
 | `buf` | `void *`；非 `NULL` | 待写入的数据地址。 |
 | `length` | `size_t`；`> 0` | 待写入数据长度，单位为字节。 |
 | `flags` | `uint32_t`；当前建议 `0` | 保留字段。 |
@@ -192,7 +193,7 @@ int32_t UbsioKvCacheBatchPut(const char **keys,
 
 | 参数 | 类型/取值范围 | 参数说明 |
 | --- | --- | --- |
-| `keys` | `const char **`；数组长度为 `keysCount` | key 数组，每个 key 长度 `1-255`。 |
+| `keys` | `const char **`；数组长度为 `keysCount` | key 数组，每个 key 长度 `1-256`。 |
 | `keysCount` | `uint32_t`；`1-16384` | 批量写入的 key 数量。 |
 | `bufs` | `void **`；数组长度为 `keysCount` | 待写入数据地址数组，每个元素不能为空。 |
 | `lengths` | `size_t *`；数组长度为 `keysCount` | 每个 value 的长度，单位为字节，每项应 `> 0`。 |
@@ -211,7 +212,7 @@ int32_t UbsioKvCacheGet(const char *key, void *buf, size_t length, uint32_t flag
 
 | 参数 | 类型/取值范围 | 参数说明 |
 | --- | --- | --- |
-| `key` | `const char *`；长度 `1-255` | 待读取数据的 key，不能为空。 |
+| `key` | `const char *`；长度 `1-256` | 待读取数据的 key，不能为空。 |
 | `buf` | `void *`；非 `NULL` | 出参，存放读取结果的缓冲区。 |
 | `length` | `size_t`；`> 0` | `buf` 可承载长度，单位为字节。 |
 | `flags` | `uint32_t`；当前建议 `0` | 保留字段。 |
@@ -233,7 +234,7 @@ int32_t UbsioKvCacheBatchGet(const char **keys,
 
 | 参数 | 类型/取值范围 | 参数说明 |
 | --- | --- | --- |
-| `keys` | `const char **`；数组长度为 `keysCount` | key 数组，每个 key 长度 `1-255`。 |
+| `keys` | `const char **`；数组长度为 `keysCount` | key 数组，每个 key 长度 `1-256`。 |
 | `keysCount` | `uint32_t`；`1-16384` | 批量读取的 key 数量。 |
 | `bufs` | `void **`；数组长度为 `keysCount` | 出参，存放每个 key 对应的数据地址。 |
 | `lengths` | `size_t *`；数组长度为 `keysCount` | 每个读取缓冲区或返回数据的长度，单位为字节。 |
@@ -254,7 +255,7 @@ int32_t UbsioKvCacheBatchGetDirect(const char *const *keys, uint32_t keysCount, 
 
 | 参数 | 类型/取值范围 | 参数说明 |
 | --- | --- | --- |
-| `keys` | `const char *const *` | 待读取的 key 数组，每个 key 长度为 1–255 字节。 |
+| `keys` | `const char *const *` | 待读取的 key 数组，每个 key 长度为 1–256 字节。 |
 | `keysCount` | `uint32_t`，范围为 1–16384 | 批量读取的 key 数量。 |
 | `ownerSlots` | `const uint8_t *`，每项范围为 1–16 | 每个 key 的写入方 slot。 |
 | `buffers` | `void *const *const *` | 每个 key 的目标 HBM 缓冲区地址数组，须在接口返回前保持有效。 |
@@ -274,7 +275,7 @@ bool UbsioKvCacheExist(const char *key, uint32_t flags);
 
 | 参数 | 类型/取值范围 | 参数说明 |
 | --- | --- | --- |
-| `key` | `const char *`；长度 `1-255` | 待查询的 key，不能为空。 |
+| `key` | `const char *`；长度 `1-256` | 待查询的 key，不能为空。 |
 | `flags` | `uint32_t`；当前建议 `0` | 保留字段。 |
 
 返回值：`true` 表示 key 存在，`false` 表示 key 不存在或查询失败。
@@ -292,7 +293,7 @@ int32_t UbsioKvCacheBatchExist(const char **keys,
 
 | 参数 | 类型/取值范围 | 参数说明 |
 | --- | --- | --- |
-| `keys` | `const char **`；数组长度为 `keysCount` | key 数组，每个 key 长度 `1-255`。 |
+| `keys` | `const char **`；数组长度为 `keysCount` | key 数组，每个 key 长度 `1-256`。 |
 | `keysCount` | `uint32_t`；`1-16384` | 批量查询的 key 数量。 |
 | `results` | `bool *`；数组长度为 `keysCount` | 出参，逐项返回是否存在，`true` 表示存在。 |
 | `flags` | `uint32_t`；当前建议 `0` | 保留字段。 |
@@ -309,7 +310,7 @@ int32_t UbsioKvCacheDelete(const char *key, uint32_t flags);
 
 | 参数 | 类型/取值范围 | 参数说明 |
 | --- | --- | --- |
-| `key` | `const char *`；长度 `1-255` | 待删除的 key，不能为空。 |
+| `key` | `const char *`；长度 `1-256` | 待删除的 key，不能为空。 |
 | `flags` | `uint32_t`；当前建议 `0` | 保留字段。 |
 
 返回值：`0` 表示删除成功，非 `0` 表示失败。
@@ -327,7 +328,7 @@ int32_t UbsioKvCacheBatchDelete(const char **keys,
 
 | 参数 | 类型/取值范围 | 参数说明 |
 | --- | --- | --- |
-| `keys` | `const char **`；数组长度为 `keysCount` | key 数组，每个 key 长度 `1-255`。 |
+| `keys` | `const char **`；数组长度为 `keysCount` | key 数组，每个 key 长度 `1-256`。 |
 | `keysCount` | `uint32_t`；`1-16384` | 批量删除的 key 数量。 |
 | `results` | `int32_t *`；数组长度为 `keysCount` | 出参，逐项返回删除结果，`0` 表示对应 key 删除成功。 |
 | `flags` | `uint32_t`；当前建议 `0` | 保留字段。 |
@@ -344,7 +345,7 @@ int32_t UbsioKvCacheGetLength(const char *key, size_t *length, uint32_t flags);
 
 | 参数 | 类型/取值范围 | 参数说明 |
 | --- | --- | --- |
-| `key` | `const char *`；长度 `1-255` | 待查询的 key，不能为空。 |
+| `key` | `const char *`；长度 `1-256` | 待查询的 key，不能为空。 |
 | `length` | `size_t *`；非 `NULL` | 出参，返回 value 长度，单位为字节。 |
 | `flags` | `uint32_t`；当前建议 `0` | 保留字段。 |
 
@@ -364,7 +365,7 @@ int32_t UbsioKvCacheBatchGetLength(const char **keys,
 
 | 参数 | 类型/取值范围 | 参数说明 |
 | --- | --- | --- |
-| `keys` | `const char **`；数组长度为 `keysCount` | key 数组，每个 key 长度 `1-255`。 |
+| `keys` | `const char **`；数组长度为 `keysCount` | key 数组，每个 key 长度 `1-256`。 |
 | `keysCount` | `uint32_t`；`1-16384` | 批量查询的 key 数量。 |
 | `lengths` | `size_t *`；数组长度为 `keysCount` | 出参，逐项返回 value 长度，单位为字节。 |
 | `results` | `int32_t *`；数组长度为 `keysCount` | 出参，逐项返回查询结果，`0` 表示对应 key 查询成功。 |
@@ -427,7 +428,7 @@ put(key, value) -> int
 
 | 参数 | 类型/取值范围 | 参数说明 |
 | --- | --- | --- |
-| `key` | `str`；长度 `1-255` | 数据 key，不能为空。 |
+| `key` | `str`；长度 `1-256` | 数据 key，不能为空。 |
 | `value` | `bytes` 或类 bytes 对象；长度 `> 0` | 待写入的数据内容。 |
 
 返回值：`0` 表示写入成功，`-1` 表示失败。
@@ -442,7 +443,7 @@ get(key, value) -> int
 
 | 参数 | 类型/取值范围 | 参数说明 |
 | --- | --- | --- |
-| `key` | `str`；长度 `1-255` | 待读取数据的 key，不能为空。 |
+| `key` | `str`；长度 `1-256` | 待读取数据的 key，不能为空。 |
 | `value` | 类 bytes 缓冲区；长度 `> 0` | 出参缓冲区，用于承载读取结果。 |
 
 返回值：`0` 表示读取成功，`-1` 表示失败。
@@ -457,7 +458,7 @@ delete(key) -> int
 
 | 参数 | 类型/取值范围 | 参数说明 |
 | --- | --- | --- |
-| `key` | `str`；长度 `1-255` | 待删除的 key，不能为空。 |
+| `key` | `str`；长度 `1-256` | 待删除的 key，不能为空。 |
 
 返回值：`0` 表示删除成功，`-1` 表示失败。
 
@@ -471,7 +472,7 @@ exist(key) -> bool
 
 | 参数 | 类型/取值范围 | 参数说明 |
 | --- | --- | --- |
-| `key` | `str`；长度 `1-255` | 待查询的 key，不能为空。 |
+| `key` | `str`；长度 `1-256` | 待查询的 key，不能为空。 |
 
 返回值：`True` 表示 key 存在，`False` 表示 key 不存在或查询失败。
 
@@ -485,7 +486,7 @@ get_length(key) -> int
 
 | 参数 | 类型/取值范围 | 参数说明 |
 | --- | --- | --- |
-| `key` | `str`；长度 `1-255` | 待查询的 key，不能为空。 |
+| `key` | `str`；长度 `1-256` | 待查询的 key，不能为空。 |
 
 返回值：大于 `0` 表示 value 长度，单位为字节；`0` 表示查询失败或 value 长度为 `0`。
 
@@ -499,7 +500,7 @@ batch_put(keys, values) -> list
 
 | 参数 | 类型/取值范围 | 参数说明 |
 | --- | --- | --- |
-| `keys` | `list[str]`；长度 `1-16384` | key 列表，每个 key 长度 `1-255`。 |
+| `keys` | `list[str]`；长度 `1-16384` | key 列表，每个 key 长度 `1-256`。 |
 | `values` | `list[bytes]` 或类 bytes 对象列表 | value 列表，长度需与 `keys` 一致。 |
 
 返回值：结果列表，列表长度与 `keys` 一致；每项 `0` 表示对应 key 写入成功，`-1` 表示失败。
@@ -514,7 +515,7 @@ batch_get(keys, values) -> list
 
 | 参数 | 类型/取值范围 | 参数说明 |
 | --- | --- | --- |
-| `keys` | `list[str]`；长度 `1-16384` | key 列表，每个 key 长度 `1-255`。 |
+| `keys` | `list[str]`；长度 `1-16384` | key 列表，每个 key 长度 `1-256`。 |
 | `values` | 类 bytes 缓冲区列表 | 出参缓冲区列表，长度需与 `keys` 一致。 |
 
 返回值：结果列表，列表长度与 `keys` 一致；每项 `0` 表示对应 key 读取成功，`-1` 表示失败。
@@ -529,7 +530,7 @@ batch_exist(keys) -> list[bool]
 
 | 参数 | 类型/取值范围 | 参数说明 |
 | --- | --- | --- |
-| `keys` | `list[str]`；长度 `1-16384` | key 列表，每个 key 长度 `1-255`。 |
+| `keys` | `list[str]`；长度 `1-16384` | key 列表，每个 key 长度 `1-256`。 |
 
 返回值：布尔结果列表，列表长度与 `keys` 一致；`True` 表示对应 key 存在，`False` 表示不存在或查询失败。
 
@@ -543,7 +544,7 @@ batch_delete(keys) -> list
 
 | 参数 | 类型/取值范围 | 参数说明 |
 | --- | --- | --- |
-| `keys` | `list[str]`；长度 `1-16384` | key 列表，每个 key 长度 `1-255`。 |
+| `keys` | `list[str]`；长度 `1-16384` | key 列表，每个 key 长度 `1-256`。 |
 
 返回值：结果列表，列表长度与 `keys` 一致；每项 `0` 表示对应 key 删除成功，`-1` 表示失败。
 
@@ -557,7 +558,7 @@ batch_stat(keys) -> list[dict]
 
 | 参数 | 类型/取值范围 | 参数说明 |
 | --- | --- | --- |
-| `keys` | `list[str]`；长度 `1-16384` | key 列表，每个 key 长度 `1-255`。 |
+| `keys` | `list[str]`；长度 `1-16384` | key 列表，每个 key 长度 `1-256`。 |
 
 返回值：字典列表，每项包含 `key`、`size` 和 `result`。`result` 为 `0` 时 `size` 有效；
 批量请求失败时返回空列表。
@@ -572,7 +573,7 @@ batch_get_length(keys) -> list
 
 | 参数 | 类型/取值范围 | 参数说明 |
 | --- | --- | --- |
-| `keys` | `list[str]`；长度 `1-16384` | key 列表，每个 key 长度 `1-255`。 |
+| `keys` | `list[str]`；长度 `1-16384` | key 列表，每个 key 长度 `1-256`。 |
 
 返回值：长度列表，列表长度与 `keys` 一致；每项为对应 key 的 value 长度，长度为 `0` 表示查询失败或 value 长度为 `0`。
 
@@ -640,7 +641,7 @@ nds_read(key: str, owner_slot: int, buffers: list[int], sizes: list[int]) -> int
 
 | 参数 | 类型/取值范围 | 参数说明 |
 | --- | --- | --- |
-| `key` | `str`，长度为 1–255 字节 | 待读取的 key。 |
+| `key` | `str`，长度为 1–256 字节 | 待读取的 key。 |
 | `owner_slot` | `int`，范围为 1–16 | 该 key 的写入方 slot。 |
 | `buffers` | `list[int]` | 目标 HBM 缓冲区地址列表。 |
 | `sizes` | `list[int]` | 各缓冲区对应的读取字节数，与 `buffers` 逐项对应。 |
@@ -657,7 +658,7 @@ nds_batch_read(keys: list[str], owner_slots: list[int], buffers: list[list[int]]
 
 | 参数 | 类型/取值范围 | 参数说明 |
 | --- | --- | --- |
-| `keys` | `list[str]`，长度为 1–16384 | 待读取的 key 列表，每个 key 长度为 1–255 字节。 |
+| `keys` | `list[str]`，长度为 1–16384 | 待读取的 key 列表，每个 key 长度为 1–256 字节。 |
 | `owner_slots` | `list[int]`，每项范围为 1–16 | 每个 key 的写入方 slot，与 `keys` 逐项对应。 |
 | `buffers` | `list[list[int]]` | 每个 key 对应的目标 HBM 缓冲区地址列表。外层列表与 `keys` 逐项对应。 |
 | `sizes` | `list[list[int]]` | 每个 key 的各缓冲区对应的读取字节数，内外层均与 `buffers` 逐项对应。 |

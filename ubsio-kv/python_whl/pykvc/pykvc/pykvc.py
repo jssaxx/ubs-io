@@ -83,7 +83,7 @@ def scan_key_info() -> dict:
 def put(key, value) -> int:
     """
     Put data of object with key into UBS-IO KV Cache
-    :param key: key of data, less than 256
+    :param key: key of data, less than 257
     :param value: data to be put
     :return: 0 for success
             -1 for failed
@@ -94,7 +94,7 @@ def put(key, value) -> int:
 def get(key, value) -> int:
     """
     Get data of object by key from UBS-IO KV Cache
-    :param key: key of data, less than 256
+    :param key: key of data, less than 257
     :param value: data to be gotten
     :return: 0 for success
             -1 for failed
@@ -105,7 +105,7 @@ def get(key, value) -> int:
 def delete(key) -> int:
     """
     Delete the object with key from UBS-IO KV Cache
-    :param key: key of data, less than 256
+    :param key: key of data, less than 257
     :return: 0 for success
             -1 for failed
     """
@@ -115,7 +115,7 @@ def delete(key) -> int:
 def exist(key) -> int:
     """
     Determine whether the key is within the UBS-IO KV Cache
-    :param key: key of data, less than 256
+    :param key: key of data, less than 257
     :return: 0 for success
             -1 for failed
     """
@@ -125,7 +125,7 @@ def exist(key) -> int:
 def get_length(key) -> int:
     """
     Get length of key data from UBS-IO KV Cache
-    :param key: key of data, less than 256
+    :param key: key of data, less than 257
     :return: length of key data
              0 for key get length failed
     """
