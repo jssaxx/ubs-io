@@ -58,6 +58,30 @@ UBS IO-BoostIO 安装在计算节点上，集群中各计算节点的硬件要�
 | Ceph | 12.2.8 |
 | Python | 3.7 |
 
+**编译依赖**
+
+在宿主机上从源码编译 UBS IO-BoostIO 时，需要安装以下编译工具和开发包；使用 RPM 包或容器镜像部署时不需要。
+
+openEuler：
+
+```bash
+sudo dnf install -y git gcc gcc-c++ make cmake autoconf automake libtool maven \
+    java-1.8.0-openjdk-devel python3 python3-devel python3-pip pybind11-devel \
+    hostname dos2unix fuse-devel librados-devel libaio-devel numactl-devel \
+    libcurl-devel rdma-core-devel openssl openssl-devel liburing liburing-devel libboundscheck
+```
+
+Ubuntu：
+
+```bash
+sudo apt-get install -y git gcc g++ make cmake autoconf automake libtool maven \
+    openjdk-8-jdk python3 python3-dev python3-pip pybind11-dev hostname dos2unix \
+    libfuse-dev librados-dev libaio-dev libnuma-dev libcurl4-openssl-dev \
+    libibverbs-dev librdmacm-dev openssl libssl-dev liburing-dev
+```
+
+> **说明**：CMake 要求 3.16 及以上版本；如发行版不提供 `openjdk-8-jdk`，可安装 JDK 8 及以上版本。Ubuntu 未提供 `libboundscheck` 软件包，构建时由 CMake 从源码获取；首次编译还会按需获取 ubs-comm 和 ZooKeeper 客户端等三方源码，需要能够访问对应代码仓。
+
 **运行依赖包**
 
 UBS IO-BoostIO 的运行依赖包如[表 3](#运行依赖包)所示。使用 `yum` 在线安装 UBS IO-BoostIO 时，`yum` 会自动解析并安装这些依赖，无需逐个安装；使用 `rpm` 离线安装时，需要提前准备产品包及其依赖 RPM。
