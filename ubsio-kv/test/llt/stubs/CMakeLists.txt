@@ -28,9 +28,11 @@ set_target_properties(kv_acl_stub PROPERTIES
     LIBRARY_OUTPUT_DIRECTORY "${KV_FAKE_ASCEND_DIR}/lib64"
 )
 
+include("${PROJECT_SOURCE_DIR}/../ubsio-nds/cmake/config_xds.cmake")
+
 add_library(kv_nds_stub SHARED nds/fake_nds.cpp)
 set(NDS_SOURCE_DIR "${PROJECT_SOURCE_DIR}/../ubsio-nds/src")
-target_include_directories(kv_nds_stub PRIVATE ${KV_STUB_INCLUDE_DIRS} ${NDS_SOURCE_DIR})
+target_include_directories(kv_nds_stub PUBLIC "${XDS_RUNTIME_DIR}" PRIVATE ${KV_STUB_INCLUDE_DIRS})
 set_target_properties(kv_nds_stub PROPERTIES
     OUTPUT_NAME nds
     LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}"

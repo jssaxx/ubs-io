@@ -17,6 +17,7 @@
 #include <algorithm>
 #include <limits>
 #include <new>
+#include <numeric>
 #include <vector>
 #include "ubsio_kvc_log.h"
 #include "dl_biosdk_api.h"
@@ -82,13 +83,8 @@ KvcError NdsManager::Initialize(int device) noexcept
     deviceId = device;
 
     const int ret = NdsApi::DriverOpen();
-    int version = 0;
-    if (ret != 0 || NdsApi::GetVersion(&version) != 0 || version != NDS_DRIVER_UAPI_VERSION) {
-        LOG_ERROR("Nds initialize failed or version mismatch, device:" << deviceId <<
-            ", ret:" << ret << ", version:" << version);
-        if (ret == 0) {
-            NdsApi::DriverClose();
-        }
+    if (ret != 0) {
+        LOG_ERROR("Nds driver open failed, device:" << deviceId << ", ret:" << ret);
         NdsApi::CleanupLibrary();
         ndsLoaded = false;
         return UBSIO_KVC_ERR;
@@ -305,7 +301,7 @@ void NdsManager::RebuildIoContext(IoContextSlot *slot) noexcept
     }
 }
 
-void NdsManager::SubmitReads(std::vector<NDSfileIOParams_t> &requests, int *results)
+void NdsManager::SubmitReads(std::vector<NDSfileIOParams_t> &requests, const LocalFileRead *items, int *results)
 {
     const size_t count = requests.size();
     if (count == 0) {
@@ -376,13 +372,23 @@ void NdsManager::SubmitReads(std::vector<NDSfileIOParams_t> &requests, int *resu
                 continue;
             }
             completed[cookie] = true;
-            auto &result = results[cbKeys[cookie]];
-            if (events[i].ret == 0) {
-                result = UBSIO_KVC_OK;
-            } else if (IsDirectUnavailable(events[i].ret)) {
+            const size_t keyIndex = cbKeys[cookie];
+            auto &result = results[keyIndex];
+            const auto &event = events[i];
+            if (event.status == NDS_FILE_COMPLETE && event.ret >= 0) {
+                const auto &item = items[keyIndex];
+                const size_t expected = std::accumulate(item.lengths, item.lengths + item.iovCount, size_t{0});
+                if (static_cast<size_t>(event.ret) == expected) {
+                    result = UBSIO_KVC_OK;
+                } else {
+                    LOG_ERROR("Nds batch completion length mismatch, cb index:" << cookie <<
+                              ", expected:" << expected << ", ret:" << event.ret);
+                    healthy = false;
+                }
+            } else if (IsDirectUnavailable(event.ret)) {
                 result = UBSIO_KVC_NO_NDS;
             } else {
-                LOG_ERROR("Nds batch completion failed, cb index:" << cookie << ", ret:" << events[i].ret);
+                LOG_ERROR("Nds batch completion failed, cb index:" << cookie << ", ret:" << event.ret);
                 healthy = false;
             }
         }
@@ -458,5 +464,5 @@ void NdsManager::ReadLocalFiles(const LocalFileRead *items, const int *fds, cons
         request.bufPtr_bases = iovs.data() + firstIov;
         firstIov += request.iov_count;
     }
-    SubmitReads(requests, results);
+    SubmitReads(requests, items, results);
 }

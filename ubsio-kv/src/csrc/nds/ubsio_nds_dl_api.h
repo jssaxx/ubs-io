@@ -22,7 +22,6 @@ namespace ock {
 namespace ubsio {
 
 constexpr int NDS_MAX_IO_DEPTH = NDS_FILE_MAX_BATCH_IO;
-constexpr int NDS_DRIVER_UAPI_VERSION = 1; // XDS UAPI 0.1
 
 class NdsApi {
 public:

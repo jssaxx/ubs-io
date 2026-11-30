@@ -12,12 +12,13 @@
 bash ubsio-nds/build.sh -t release
 ```
 
-CMake 通过 FetchContent 浅拉取 openEuler 内核仓的 `openEuler-26.09` 分支，仅检出 XDS 用户态源码及所需的 UAPI 头文件，默认缓存于 `ubsio-nds/Build/_deps/xds-openeuler-src/`。构建核对用户态 ABI 声明，并将 `tools/lib/nds/file_p2p` 中的 XDS 源码编译为内部静态库。[openEuler XDS 源码](https://atomgit.com/openeuler/kernel/tree/openEuler-26.09/tools/lib/nds)
+CMake 通过 FetchContent 浅拉取 openEuler 内核仓的 `openEuler-26.09` 分支，仅检出 XDS 用户态源码及所需的 UAPI 头文件，默认缓存于 `ubsio-nds/Build/_deps/xds-openeuler-src/`。构建直接使用 `tools/lib/nds/file_p2p/nds_api.h` 并将同目录的 XDS 源码编译为内部静态库。UBSIO-KV LLT 使用同一来源的头文件编译测试替身。[openEuler XDS 源码](https://atomgit.com/openeuler/kernel/tree/openEuler-26.09/tools/lib/nds)
 
 离线构建可将 `openEuler-26.09` 分支源码预置到本地，并将 `FETCHCONTENT_SOURCE_DIR_XDS` 指向内核源码根目录。构建使用 `tools/lib/nds/file_p2p` 和 `tools/include/uapi`。
 
 ```bash
 FETCHCONTENT_SOURCE_DIR_XDS=/path/to/openeuler-kernel bash ubsio-nds/build.sh -t release
+FETCHCONTENT_SOURCE_DIR_XDS=/path/to/openeuler-kernel bash ubsio-kv/test/llt/run_dt.sh
 ```
 
 `ubsio-nds/dist/lib/` 包含 `libascend_nds.so.1.0.0` 及其 `libascend_nds.so.1`、`libascend_nds.so` 符号链接。公开头文件位于 `ubsio-nds/dist/include/`。通过 `bash scripts/build.sh --components nds` 构建时，NDS 库及其版本链接汇总到 `output/lib/`。

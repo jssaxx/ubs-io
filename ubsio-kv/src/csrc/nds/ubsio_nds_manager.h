@@ -72,7 +72,7 @@ private:
     void ReleaseIoContext(IoContextSlot *slot) noexcept;
     void RebuildIoContext(IoContextSlot *slot) noexcept;
 
-    void SubmitReads(std::vector<NDSfileIOParams_t> &requests, int *results);
+    void SubmitReads(std::vector<NDSfileIOParams_t> &requests, const LocalFileRead *items, int *results);
 
 private:
     NdsManager() = default;

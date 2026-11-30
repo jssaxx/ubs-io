@@ -19,12 +19,13 @@
 
 ## 1. 设计要点
 
-- **独立交付**：`libascend_nds.so` 静态链接 XDS 用户态实现，可独立部署和调用。
+- **独立交付**：`libascend_nds.so` 静态链接支持报告实际传输字节数的 XDS 用户态实现，可独立部署和调用。
 - 批上下文使用 `NDSfileBatchHandle_t`。批请求和同步读写均使用 `NDSfileHandle_t` 文件句柄。
-- 接口以 `-errno` 返回错误。`ndsFileBatchIOSubmit` 返回实际接收的请求数。`ndsFileRead/Write` 和 `NDSfileIOEvents_t.ret` 返回 `0` 表示整项 I/O 完成。
+- 接口以 `-errno` 返回错误。`ndsFileBatchIOSubmit` 返回实际接收的请求数。`ndsFileRead`、`ndsFileWrite` 和 `NDSfileIOEvents_t.ret` 直接使用 XDS 完成事件的 `res` 作为 `ssize_t` 传输结果。非负值为实际传输字节数，`0` 表示传输了零字节，负值为 `-errno`。要求完整传输的调用方须将结果与请求长度比较，批请求按所有向量的长度之和核对。
 - **拓扑注册用户侧**：`ndsFileDriverOpen` 零参（仅 `nds_init`），拓扑 fd 由用户使用 `ndsFileRegisterFs` 显式注册并保持到驱动关闭。当前 XDS 的 `ndsFileDeregisterFs` 只清理封装库中的登记，内核拓扑在关闭驱动时释放。
 - **同步便利**：NDS 仅异步；`ndsFileRead/Write` 在内部用临时上下文做 submit+阻塞收割，提供同步语义。
-- `ndsFileBufRegister` 在返回前向 XDS 注册传入的地址和长度。同步 I/O 自动识别已注册内存，批提交通过 `NDS_FILE_IO_REGISTERED_MEM` 选择已注册内存。每个向量须完整落在一个已注册区间内，横跨多个区间的请求使用一次性 I/O。`ndsFileBufDeregister` 只注销指定 buffer，注销成功后即可释放该 buffer。
+- `ndsFileBufRegister` 通过单区间描述符向 XDS 注册传入的地址和长度。`ndsFileBufDeregister` 按登记的地址和长度注销该区间，注销成功后即可释放缓冲区。
+- 同步 I/O 自动识别已注册内存。批提交通过 `NDS_FILE_IO_REGISTERED_MEM` 使用已注册内存。同一请求的不同向量可使用不同的注册区间，每个向量须完整落在一个注册区间内。
 
 ## 2. 接口列表
 
@@ -42,8 +43,8 @@
 | 销毁批上下文 | `int ndsFileBatchIODestroy(NDSfileBatchHandle_t batch)` |
 | 提交批 I/O | `int ndsFileBatchIOSubmit(NDSfileBatchHandle_t batch, unsigned nr, const NDSfileIOParams_t *params, unsigned flags)` |
 | 取完成 | `int ndsFileBatchIOGetStatus(NDSfileBatchHandle_t batch, unsigned min_nr, unsigned *nr, NDSfileIOEvents_t *events, struct timespec *timeout)` |
-| 同步读 | `int ndsFileRead(NDSfileHandle_t fh, void *buf, size_t size, off_t file_offset, off_t bufPtr_offset)` |
-| 同步写 | `int ndsFileWrite(NDSfileHandle_t fh, const void *buf, size_t size, off_t file_offset, off_t bufPtr_offset)` |
+| 同步读 | `ssize_t ndsFileRead(NDSfileHandle_t fh, void *buf, size_t size, off_t file_offset, off_t bufPtr_offset)` |
+| 同步写 | `ssize_t ndsFileWrite(NDSfileHandle_t fh, const void *buf, size_t size, off_t file_offset, off_t bufPtr_offset)` |
 | 版本查询 | `int ndsFileGetVersion(int *version)` |
 
 结构与常量见 `ascend_nds.h`：`NDSfileFsDesc_t`、`NDSfileDescr_t`、`NDSfileIOParams_t`、`NDSfileIOEvents_t`、`NDSfileOpcode_t`、`NDSfileStatus_t`、`NDS_FILE_RDMA_REGISTER` 等。
@@ -57,11 +58,13 @@
 | `cuFileDriverClose()` | `ndsFileDriverClose()` | NDS 关闭时释放内核拓扑和已注册内存，并使文件句柄失效。关闭前须结束在途调用并销毁批上下文，否则返回 `-EBUSY` |
 | `cuFileHandleRegister/Deregister` | `ndsFileHandleRegister/Deregister` | 为批提交和同步读写创建或释放包装 fd 的文件句柄 |
 | `cuFileBufRegister/Deregister` | `ndsFileBufRegister/Deregister` | flags 被掩码到 0（NDS 仅接受 0） |
-| `cuFileBatchIOSetUp/Destroy` | `ndsFileBatchIOSetUp/Destroy` | `nr` 作 `max_io_cnt` 提示 |
-| `cuFileBatchIOSubmit` | `ndsFileBatchIOSubmit` | 每项包含一组缓冲区，返回实际入队的请求数或 `-errno` |
-| `cuFileBatchIOGetStatus` | `ndsFileBatchIOGetStatus` | `*nr` 出参；`ret` 为 `int`：成功 `0`、失败 `-errno`（NDS 无字节数，不报完成字节） |
-| `cuFileRead/Write` | `ndsFileRead/Write` | 返回 `int`（`0`/`-errno`），**不返回字节数**（cuFile 返 `ssize_t` 字节，NDS 仅 0/-errno）；迁移须改错误处理 |
-| `cuFileGetVersion` | `ndsFileGetVersion` | 返回 NDS 用户态接口版本 |
+| `cuFileBatchIOSetUp/Destroy` | `ndsFileBatchIOSetUp/Destroy` | `nr` 作为 XDS 队列容量提示传入 |
+| `cuFileBatchIOSubmit` | `ndsFileBatchIOSubmit` | 每项包含一组缓冲区。返回实际入队的前缀请求数或 `-errno` |
+| `cuFileBatchIOGetStatus` | `ndsFileBatchIOGetStatus` | `*nr` 返回事件数。`NDS_FILE_COMPLETE` 事件的 `ssize_t ret` 为字节数，`NDS_FILE_FAILED` 事件的 `ret` 为 `-errno` |
+| `cuFileRead/Write` | `ndsFileRead/Write` | 均使用 `ssize_t` 返回传输字节数。NDS 直接返回 `-errno` 表示失败 |
+| `cuFileGetVersion` | `ndsFileGetVersion` | 查询驱动 UAPI 版本 |
+
+参见 [NVIDIA cuFile API 规范](https://docs.nvidia.com/gpudirect-storage/api-reference-guide/cufile-api-specification.html)。
 
 ## 4. 使用示例
 
@@ -74,10 +77,10 @@
 #include <stdio.h>
 #include "ascend_nds.h"
 
-static void check_result(int result, int expected, const char *operation)
+static void check_result(ssize_t result, ssize_t expected, const char *operation)
 {
     if (result != expected) {
-        fprintf(stderr, "%s returned %d, expected %d\n", operation, result, expected);
+        fprintf(stderr, "%s returned %zd, expected %zd\n", operation, result, expected);
         exit(EXIT_FAILURE);
     }
 }
@@ -116,11 +119,12 @@ void read_file_to_hbm(const char *path, void *buf)
     CHECK_RESULT(ndsFileBatchIOGetStatus(batch, 1, &got, &ev, NULL), 0);
     CHECK_RESULT((int)got, 1);
     CHECK_RESULT(ev.status, NDS_FILE_COMPLETE);
+    CHECK_RESULT(ev.ret, 4096);
 
     CHECK_RESULT(ndsFileBatchIODestroy(batch), 0);
 
-    /* 4. 同步读（便利接口，返回 0 表示整段完成） */
-    CHECK_RESULT(ndsFileRead(fh, buf, 4096, 0, 0), 0);
+    /* 4. 同步读，要求完整传输 4096 字节 */
+    CHECK_RESULT(ndsFileRead(fh, buf, 4096, 0, 0), 4096);
 
     /* 5. 拆除 */
     CHECK_RESULT(ndsFileBufDeregister(buf), 0);
@@ -133,8 +137,7 @@ void read_file_to_hbm(const char *path, void *buf)
 ## 5. 限制与不支持
 
 - **仅异步核心 + 同步便利**：提供 batch 与同步 read/write；**不提供** `cuFileReadAsync`/`WriteAsync`、`cuFileStreamRegister`/`Deregister`、`cuFileBatchIOCancel`（NDS 无流/取消概念，头中不声明，编译期 `NDS_FILE_NO_ASYNC` 可检测）。
-- **不报完成字节数**：NDS 完成事件仅含 `res`（`0` 成功/`-errno`），无字节计数字段。`ndsFileRead/Write` 返回 `int`（`0`/`-errno`），`NDSfileIOEvents_t.ret` 同；均不返回实际传输字节数。cuFile `cuFileRead/Write` 返 `ssize_t` 字节，迁移须据此改错误处理（成功判 `== 0` 而非 `> 0`）。
 - **不做调优存根**：`cuFileDriverGetProperties`/`SetPollMode`/`SetMax*`/`cuFileUseCount` 不提供（避免误导性 no-op）。
 - **对齐**：offset / 长度 / buffer 地址须 512B 对齐。
-- 单次提交最多 `NDS_FILE_MAX_BATCH_IO` 项，每项最多 `NDS_FILE_MAX_IOV` 段，每段长度不超过 `UINT32_MAX` 字节。
-- `ndsFileGetVersion` 返回 NDS 用户态接口版本，当前 `0.1` 对应整数 `1`。
+- 单次提交最多 `NDS_FILE_MAX_BATCH_IO` 项，每项最多 `NDS_FILE_MAX_IOV` 段，每段长度不超过 `UINT32_MAX` 字节。每项批请求的总长度和同步请求长度须在 `SSIZE_MAX` 内，超限返回 `-EINVAL`。同步请求还须满足单段长度上限。
+- `ndsFileGetVersion` 在 `*version` 写入最近一次成功打开驱动时的 UAPI 版本，编码为 `(major << 8) | minor`。首次成功打开前写入 `0`。成功返回 `0`，输出指针为空时返回 `-EINVAL`。

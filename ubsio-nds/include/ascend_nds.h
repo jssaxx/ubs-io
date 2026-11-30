@@ -34,22 +34,17 @@
  *   ndsFileDeregisterFs(&fs) / ndsFileDriverClose()
  *
  * Conventions (deviate from cuFile only where noted):
- *   - Functions return int: 0 on success, -errno on failure.
- *     ndsFileBatchIOSubmit returns the number of requests accepted.
- *   - ndsFileRead/Write and NDSfileIOEvents_t.ret also return int (0/-errno);
- *     unlike cuFileRead/Write (which return ssize_t bytes transferred), NDS
- *     completions report only success/failure with no byte count, so the number
- *     of bytes transferred is not returned (a 0 implies the full request
- *     completed — NDS per-iov DMA is all-or-nothing).
+ *   - Status functions return int: 0 on success, -errno on failure.
+ *     ndsFileBatchIOSubmit returns the number of requests accepted or -errno.
+ *   - ndsFileRead/Write and NDSfileIOEvents_t.ret report the native completion
+ *     result as ssize_t: bytes transferred (>= 0) or -errno (< 0).
  *   - I/O is fully async via the batch API; sync read/write are convenience
  *     wrappers (submit + blocking reap). There are NO stream/async APIs.
  *   - Offsets / lengths / buffer addresses must be 512-byte aligned.
  *
  * Error codes use negative Linux errno values.
- *     0              success. For ndsFileRead/Write a 0 means the full
- *                    request completed (no byte count is returned).
- *     -EINVAL  (22)  invalid argument — null pointer, size 0 or > 4 GiB,
- *                    wrong handle type, zero batch capacity, etc.
+ *     -EINVAL  (22)  invalid argument — null pointer, zero or oversized
+ *                    transfer, wrong handle type, zero batch capacity, etc.
  *     -ENODEV  (19)  driver not open — call ndsFileDriverOpen() first.
  *     -EBUSY   (16)  driver already open (duplicate ndsFileDriverOpen).
  *                   Driver close also returns this when calls or batches are active.
@@ -62,9 +57,6 @@
  *     other -errno   passed through from XDS (e.g. -EACCES, -EFAULT,
  *                    -EBADF for permission / bad address / bad fd).
  *
- * Per-completion event: NDSfileIOEvents_t.ret uses the same 0/-errno
- * convention (0 = the request completed, -errno = it failed).
- *
  * Unsupported cuFile APIs (intentionally not declared):
  *   cuFileReadAsync / cuFileWriteAsync, cuFileStreamRegister / Deregister,
  *   cuFileBatchIOCancel, cuFileDriverGetProperties / SetPollMode / SetMax*
@@ -73,7 +65,7 @@
 
 #include <stdint.h>
 #include <stddef.h>
-#include <sys/types.h> /* off_t */
+#include <sys/types.h> /* off_t, ssize_t */
 #include <time.h>      /* struct timespec */
 
 #ifdef __cplusplus
@@ -154,8 +146,8 @@ typedef enum {
 
 typedef struct NDSfileIOEvents {
     void *cookie;
-    NDSfileStatus_t status; /* NDS_FILE_COMPLETE on success, NDS_FILE_FAILED otherwise */
-    int ret;               /* 0 on success (byte count unavailable); -errno on failure */
+    NDSfileStatus_t status; /* NDS_FILE_COMPLETE if ret >= 0, NDS_FILE_FAILED if ret < 0 */
+    ssize_t ret;           /* native completion: bytes transferred (>= 0) or -errno (< 0) */
 } NDSfileIOEvents_t;
 
 /* Buffer-register flags (GDS-compatible values; NDS ignores them, masks to 0). */
@@ -205,7 +197,7 @@ int ndsFileBufRegister(void *buf, size_t length, int flags);
 
 int ndsFileBufDeregister(void *buf);
 
-/* Create / destroy a batch I/O context. nr is a queue-capacity hint.
+/* Create / destroy a batch I/O context. nr is the native queue-size hint.
  * Destroy drains outstanding I/O and consumes the handle even if draining
  * reports an error. Complete concurrent use of this context before destroying
  * it. Returns 0/-errno. */
@@ -216,11 +208,13 @@ int ndsFileBatchIODestroy(NDSfileBatchHandle_t batch);
 /*
  * Submit one I/O control block per vector request. A nonnegative return gives
  * the number of leading entries accepted (possibly less than nr). A negative
- * return gives -errno and no entries were accepted.
+ * return gives -errno and no entries were accepted. Each request's total
+ * length must fit in ssize_t.
  * Reap accepted entries with ndsFileBatchIOGetStatus. The file handle, fd and
  * buffers must remain valid until completion. With NDS_FILE_IO_REGISTERED_MEM,
- * each iov must fit inside one registered range. An IOCB spanning multiple
- * ranges uses one-shot I/O. Pass 0 to use one-shot I/O for all requests.
+ * each iov must fit inside one registered range. Different iovs in the same
+ * request can use different registered ranges. Pass 0 to use one-shot I/O
+ * for all requests.
  */
 int ndsFileBatchIOSubmit(NDSfileBatchHandle_t batch, unsigned nr,
                          const NDSfileIOParams_t *params, unsigned flags);
@@ -235,16 +229,15 @@ int ndsFileBatchIOGetStatus(NDSfileBatchHandle_t batch, unsigned min_nr,
                             struct timespec *timeout);
 
 /* Synchronous read/write convenience (NDS is async-only internally). Uses an
- * ephemeral context per call. Returns 0 on success, -errno on failure.
- * NDS completion reports only success/failure, not a byte count, so the number
- * of bytes transferred is not returned; a 0 return implies the full request
- * completed (NDS per-iov DMA is all-or-nothing). */
-int ndsFileRead(NDSfileHandle_t fh, void *buf, size_t size,
-                 off_t file_offset, off_t bufPtr_offset);
-int ndsFileWrite(NDSfileHandle_t fh, const void *buf, size_t size,
-                 off_t file_offset, off_t bufPtr_offset);
+ * ephemeral context per call. Returns the native completion's byte count
+ * (>= 0) or -errno (< 0). Compare the result with size for a full transfer. */
+ssize_t ndsFileRead(NDSfileHandle_t fh, void *buf, size_t size, off_t file_offset, off_t bufPtr_offset);
 
-/* Query the NDS API version (NDS_API_VERSION). Usable before driver open. */
+ssize_t ndsFileWrite(NDSfileHandle_t fh, const void *buf, size_t size, off_t file_offset, off_t bufPtr_offset);
+
+/* Write the driver UAPI version (major << 8 | minor) from the most recent
+ * successful driver open, or 0 before the first successful open.
+ * Returns 0 on success or -EINVAL if version is NULL. */
 int ndsFileGetVersion(int *version);
 
 #ifdef __cplusplus

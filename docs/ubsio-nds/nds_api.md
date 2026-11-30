@@ -23,8 +23,8 @@
 | 卸载用户态库 / 驱动                              | `CUfileError_t cuFileDriverClose(void)`                                                                                                                 | `int nds_exit(void)`                                                                                                      |
 | 注册已打开 fd 为 cuFile 句柄                     | `CUfileError_t cuFileHandleRegister(CUfileHandle_t *fh, CUfileDescr_t *descr)`                                                                          | NA（先调用 `nds_register_fs` 注册拓扑；I/O 直接使用裸 fd，见 §2.3）                                                                |
 | 注销 cuFile 文件句柄                           | `void cuFileHandleDeregister(CUfileHandle_t fh)`                                                                                                        | NA（NDS 不持有文件句柄，fd 由调用方自己关闭）                                                                                               |
-| 注册 GPU/Buffer 内存用于高效 I/O | `CUfileError_t cuFileBufRegister(const void *bufPtr_base, size_t length, int flags)` | `int nds_register_mem(void *addr, uint64_t size, int flags)` |
-| 注销已注册的 buffer | `CUfileError_t cuFileBufDeregister(const void *bufPtr_base)` | `int nds_unregister_mem(void *addr, uint64_t size, int flags)` |
+| 注册 GPU/Buffer 内存用于高效 I/O | `CUfileError_t cuFileBufRegister(const void *bufPtr_base, size_t length, int flags)` | `int nds_register_mem(const struct nds_mem_desc *desc)` |
+| 注销已注册的 buffer | `CUfileError_t cuFileBufDeregister(const void *bufPtr_base)` | `int nds_unregister_mem(const struct nds_mem_desc *desc)` |
 | 创建批处理（batch/queue）I/O 上下文                | `CUfileError_t cuFileBatchIOSetUp(CUfileBatchHandle_t *batch_idp, unsigned nr)`                                                                         | `int nds_io_new_ctx(const struct nds_io_ctx_param *param, struct nds_io_ctx **ctx)`                                       |
 | 销毁批处理 I/O 上下文                            | `void cuFileBatchIODestroy(CUfileBatchHandle_t batch_idp)`                                                                                              | `int nds_io_destroy_ctx(struct nds_io_ctx *ctx)`                                                                          |
 | 提交多个异步 I/O 请求                            | `CUfileError_t cuFileBatchIOSubmit(CUfileBatchHandle_t batch_idp, unsigned nr, CUfileIOParams_t *iocbp, unsigned int flags)`                            | `int nds_io_submit(struct nds_io_ctx *ctx, int nr, const struct nds_io_cb *iocb)`                                         |
@@ -33,7 +33,7 @@
 | 同步写                                      | `ssize_t cuFileWrite(CUfileHandle_t fh, const void *bufPtr_base, size_t size, off_t file_offset, off_t bufPtr_offset)`                                  | NA（NDS 仅提供异步 I/O，无同步 write）                                                                                               |
 | （可选）批处理取消                                | `CUfileError_t cuFileBatchIOCancel(CUfileBatchHandle_t batch_idp)`                                                                                      | NA                                                                                                                        |
 | Driver 会话属性查询/设置（PollMode/MaxIOSize/缓存等） | `cuFileDriverGetProperties / SetPollMode / SetMaxDirectIOSize / SetMaxCacheSize / SetMaxPinnedMemSize`                                                  | NA                                                                                                                        |
-| 版本查询 | `CUfileError_t cuFileGetVersion(int *version)` | `nds_init_param.version` 输出 `NDS_API_VERSION` |
+| 版本查询 | `CUfileError_t cuFileGetVersion(int *version)` | `nds_init_param.version` 输出驱动 UAPI 版本 |
 | 驱动引用计数查询                                 | `long cuFileUseCount(void)`                                                                                                                             | NA                                                                                                                        |
 
 > 说明：NDS 先调用 `nds_init` 初始化，再调用 `nds_register_fs` 注册目标拓扑；NDS **没有**与 `cuFileHandleRegister/Deregister` 对应的文件句柄概念，I/O 使用调用方持有的裸 fd（`nds_io_obj.fd`）。
@@ -64,27 +64,29 @@ struct nds_fs_desc {
 
 struct nds_init_param {
     uint32_t flags;          /* 必须为 0 */
-    uint64_t reserved[4];    /* 必须清零 */
-    uint32_t version;        /* 输出 NDS_API_VERSION */
+    uint32_t reserved1;      /* 必须为 0 */
+    uint32_t version;        /* 输出驱动 UAPI 版本 (major << 8) | minor */
+    uint32_t reserved2;      /* 必须为 0 */
+    uint64_t reserved3[4];   /* 未使用时清零 */
 };
 ```
 
 调用约定：
 
 ```c
-// NDS：初始化后另行注册拓扑；成功后 param->version 被写回 NDS_API_VERSION
+// 初始化成功后读取 param->version，再注册目标拓扑。
 int nds_init(struct nds_init_param *param);
 int nds_register_fs(const struct nds_fs_desc *desc);
 ```
 
 | 维度   | GDS                            | NDS                                                                   |
 | ---- | ------------------------------ | --------------------------------------------------------------------- |
-| 参数   | 无                              | `nds_init_param`：`flags`（恒为 0）、`reserved`（清零）、`version`（输出） |
+| 参数   | 无                              | `nds_init_param`，将 `flags` 和保留字段清零，`version` 由驱动填充 |
 | 语义   | 打开 nvidia-fs 驱动、初始化 cuFile 会话  | 初始化 NDS 会话；另行调用 `nds_register_fs` 注册目标拓扑 |
 | 拓扑   | 显式 `cuFileHandleRegister` 逐个注册 | `nds_register_fs` 可在初始化后注册拓扑 |
 | 返回   | `CU_FILE_SUCCESS` 或错误码         | `0` 成功 / `-errno` 失败                                                  |
 | 线程安全 | 无                              | **非线程安全、非重入**：单线程调用一次，并发 init 未定义                                     |
-| 限制   | ——                             | `flags` 和 `reserved` 必须为 0；注册拓扑时 `fs_fd_cnt>=1` 且 `fs_fd` 非空 |
+| 限制   | ——                             | 注册拓扑时 `fs_fd_cnt>=1` 且 `fs_fd` 非空 |
 
 ## 2.2 卸载：`cuFileDriverClose` ↔ `nds_exit`
 
@@ -148,37 +150,38 @@ void cuFileHandleDeregister(CUfileHandle_t fh);   // GDS，返回 void
 
 ```c
 CUfileError_t cuFileBufRegister(const void *bufPtr_base, size_t length, int flags);
-int nds_register_mem(void *addr, uint64_t size, int flags);
-```
 
-- 两侧均无结构体，直接传「基地址 + 长度 + 标志位」。可用标志位定义：
+struct nds_mem_range {
+    uint64_t addr;
+    uint64_t size;
+};
 
-```c
-/* GDS 侧 */
-#define CU_FILE_RDMA_REGISTER 1           /* cuFileBufRegister flags */
-#define CU_FILE_RDMA_RELAXED_ORDERING (1 << 1)
+struct nds_mem_desc {
+    const struct nds_mem_range *ranges;
+    uint32_t nr;
+    uint32_t flags;
+    uint64_t reserved[4];
+};
 
-/* NDS 侧：仅接受 flags == 0 */
+int nds_register_mem(const struct nds_mem_desc *desc);
 ```
 
 | 维度     | GDS                                                             | NDS                                                               |
 | ------ | --------------------------------------------------------------- | ----------------------------------------------------------------- |
-| 语义 | 把 GPU（或 host）内存注册为 GDS 可 DMA 的 buffer | 按地址和长度逐段注册，同一进程可调用多次 |
-| handle | 无显式句柄，后续用同一 bufPtr | 库记录每次内核注册返回的独立 handle。提交时由首个 iov 选择 handle |
-| flags  | `CU_FILE_RDMA_REGISTER` 等                                       | 必须为 `0`                                                           |
+| 语义 | 把 GPU（或 host）内存注册为 GDS 可 DMA 的 buffer | 将一个或多个地址区间加入进程的注册表，支持分批追加 |
+| 参数 | 基地址、长度和 `CU_FILE_RDMA_REGISTER` 等标志 | `ranges` 指向区间数组，`nr` 为 1 至 `NDS_MEM_MAX_RANGES`，`flags` 和 `reserved` 清零 |
 | 返回     | `CU_FILE_SUCCESS`/错误码（重复注册→`CU_FILE_MEMORY_ALREADY_REGISTERED`） | `0`/`-errno`                                                      |
-| 特殊     | ——                                                              | `addr` 允许为 `0`（CMB 窗口自 VA 0 起）；`size==0` 或 `flags!=0` → `-EINVAL` |
 
-设置 `NDS_IO_F_REGISTERED_MEM` 时，一个 IOCB 的所有 iov 都须完整落在首个 iov 选中的注册区间内。
+设置 `NDS_IO_F_REGISTERED_MEM` 时，同一 IOCB 的不同 iov 可使用不同的注册区间。单个 iov 须完整落在一个注册区间内，否则返回 `-ERANGE`。注册表为空时返回 `-ENOENT`。
 
 ## 2.6 内存注销：`cuFileBufDeregister` ↔ `nds_unregister_mem`
 
 ```c
 CUfileError_t cuFileBufDeregister(const void *bufPtr_base);
-int nds_unregister_mem(void *addr, uint64_t size, int flags);
+int nds_unregister_mem(const struct nds_mem_desc *desc);
 ```
 
-- NDS 按注册时的地址和大小逐段注销，`flags` 传 `0`。地址不存在返回 `-ENOENT`，大小不匹配返回 `-EINVAL`。注销成功后可释放对应内存。
+- `desc` 可包含任意顺序的已注册区间子集。每段的地址和大小须与注册时一致，`flags` 和 `reserved` 清零。地址不存在返回 `-ENOENT`，大小不匹配返回 `-EINVAL`。注销成功后可释放对应内存。
 
 ## 2.7 创建 I/O 上下文：`cuFileBatchIOSetUp` ↔ `nds_io_new_ctx`
 
@@ -329,7 +332,7 @@ typedef struct CUfileIOEvents {
 /* —— NDS 侧：完成事件（48B） —— */
 struct nds_io_event {
     uint64_t user_data;      /* 提交时的 cookie */
-    int64_t  res;            /* ==0 成功；否则 -errno */
+    int64_t  res;            /* 成功时为实际传输字节数（>= 0），失败时为 -errno */
     uint64_t reserved[4];    /* 必须为 0 */
 };
 ```
@@ -337,7 +340,7 @@ struct nds_io_event {
 | 维度      | GDS                                               | NDS                                                             |
 | ------- | ------------------------------------------------- | --------------------------------------------------------------- |
 | 请求数量    | `min_nr` + `unsigned *nr`（出参，返回实际数量）              | `min_nr` + `nr`（入参，`events` 数组容量上界），返回值为实际数量                    |
-| 完成事件    | `CUfileIOEvents_t`：`cookie` + `status`（枚举）+ `ret` | `nds_io_event`：`user_data` + `res`（==0 或 -errno）+ `reserved[4]` |
+| 完成事件    | `CUfileIOEvents_t`：`cookie` + `status`（枚举）+ `ret` | `nds_io_event`：`user_data` + `res`（成功时为实际传输字节数 `>= 0`，失败时为 `-errno`）+ `reserved[4]` |
 | timeout | 支持                                                | `NULL`=永久阻塞；`{0,0}`=非阻塞；否则换算 `timeout_ns`                       |
 | 空队列     | ——                                                | **无 outstanding I/O 时立即返回 0**（即使 `min_nr>0` 也不等待）               |
 | 上下文     | ——                                                | 禁止与 `nds_io_destroy_ctx` 在同一 ctx 并发                             |
@@ -363,7 +366,7 @@ ssize_t cuFileWrite(CUfileHandle_t fh, const void *bufPtr_base, size_t size,
 | `cuFileStreamRegister` / `cuFileStreamDeregister`                                                              | 流注册/注销，NDS 无对应                                                  |
 | `cuFileBatchIOCancel`                                                                                          | 批处理取消，NDS 无对应                                                   |
 | `cuFileDriverGetProperties` / `SetPollMode` / `SetMaxDirectIOSize` / `SetMaxCacheSize` / `SetMaxPinnedMemSize` | 驱动会话调优，NDS 无对应（无缓冲、无 poll 开关配置）                                 |
-| `cuFileGetVersion` | `nds_init_param.version` 输出 `NDS_API_VERSION` |
+| `cuFileGetVersion` | `nds_init_param.version` 输出驱动 UAPI 版本 |
 | `cuFileUseCount`                                                                                               | 驱动引用计数，NDS 无对应                                                  |
 
 ---
@@ -401,14 +404,14 @@ int main(void) {
     int topo_fds[] = { file_fd };
     struct nds_init_param ip = { 0 };
     CHECK_RESULT(nds_init(&ip), 0);
-    CHECK_RESULT((int)ip.version, NDS_API_VERSION);
+    printf("NDS driver UAPI %u.%u\n", ip.version >> 8, ip.version & 0xffu);
     struct nds_fs_desc fs = { .fs_fd = topo_fds, .fs_fd_cnt = 1 };
     CHECK_RESULT(nds_register_fs(&fs), 0);
 
-    /* 2. （可选）注册一段 HBM/CMB 窗口，便于复用，避免每次 pin */
-    /*    线程局部 HBM 指针假设为 hbm_buf；地址可为 0（CMB 场景） */
-    /*    void *hbm_buf = ...; size_t hbm_size = 1 << 22; */
-    /*    CHECK_RESULT(nds_register_mem(hbm_buf, hbm_size, 0), 0); */
+    /* 2. （可选）注册调用方提供的 hbm_buf 和 hbm_size，供后续 I/O 复用 */
+    /* const struct nds_mem_range range = { (uint64_t)hbm_buf, hbm_size }; */
+    /* const struct nds_mem_desc mem = { .ranges = &range, .nr = 1 }; */
+    /* CHECK_RESULT(nds_register_mem(&mem), 0); */
 
     /* 3. 创建 I/O 上下文（队列容量提示，不强制预算） */
     struct nds_io_ctx *ctx = NULL;
@@ -436,13 +439,13 @@ int main(void) {
     int n = nds_io_getevents(ctx, 1, 1, &ev, NULL);
     CHECK_RESULT(n, 1);
     CHECK_RESULT(ev.user_data == 12345, 1);
-    CHECK_RESULT(ev.res == 0, 1);                           /* 成功；失败为 -errno */
+    CHECK_RESULT(ev.res >= 0, 1);                           /* 成功时 res 为实际传输字节数，失败时为 -errno */
 
     /* 6. 拆除：先销毁 ctx */
     CHECK_RESULT(nds_io_destroy_ctx(ctx), 0);
 
     /* （如果注册过内存）注销由基地址 + 长度定位 */
-    /* CHECK_RESULT(nds_unregister_mem(hbm_buf, hbm_size, 0), 0); */
+    /* CHECK_RESULT(nds_unregister_mem(&mem), 0); */
 
     CHECK_RESULT(nds_exit(), 0);
     free(buf);
@@ -453,14 +456,22 @@ int main(void) {
 
 ## 3.2 使用已注册内存（`NDS_IO_F_REGISTERED_MEM`）+ 多段 scatter-gather
 
+`hbm_a` 和 `hbm_b` 指向分别分配、按 512 字节对齐的 HBM 窗口，每段至少 8192 字节。`ctx` 为已创建的 I/O 上下文，`blk_fd` 为已注册拓扑中的块设备 fd。
+
 ```c
-/* 前提：reg_base 和 reg_size 已通过 nds_register_mem 注册。 */
+const struct nds_mem_range ranges[] = {
+    { .addr = (uint64_t)hbm_a, .size = 8192 },
+    { .addr = (uint64_t)hbm_b, .size = 8192 },
+};
+const struct nds_mem_desc mem = { .ranges = ranges, .nr = 2 };
+CHECK_RESULT(nds_register_mem(&mem), 0);
+
 struct nds_io_vec iovs[2] = {
-    { .buf_addr = (uint64_t)reg_base + 0,      .buf_len = 8192 },
-    { .buf_addr = (uint64_t)reg_base + 8192,   .buf_len = 8192 },
+    { .buf_addr = ranges[0].addr, .buf_len = 8192 },
+    { .buf_addr = ranges[1].addr, .buf_len = 8192 },
 };
 struct nds_io_cb cb = {
-    .opcode    = NDS_IO_OP_PWRITE,   /* 写仅支持 block dev */
+    .opcode    = NDS_IO_OP_PWRITE,
     .rw_flags  = NDS_IO_F_REGISTERED_MEM,
     .obj       = { .fd = blk_fd },
     .offset    = 0,
@@ -469,7 +480,6 @@ struct nds_io_cb cb = {
     .iov_cnt   = 2,
     .host_pid  = 0,                  /* REGISTERED_MEM 时 host_pid 必须为 0 */
 };
-/* 两段 iov 都须完整落在 reg_base 对应的同一注册区间内。 */
 CHECK_RESULT(nds_io_submit(ctx, 1, &cb), 1);
 ```
 
