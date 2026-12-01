@@ -49,6 +49,10 @@ install -d %{buildroot}%{_sysconfdir}/ubsio
 
 cp -a "${src_core}"/lib/*.so* %{buildroot}%{_libdir}/
 cp -a "${src_core}"/lib/libbio_sdk.a %{buildroot}%{_libdir}/
+# Third-party runtimes are delivered in the tar package; the RPM requires the
+# system packages instead, so drop the bundled copies to avoid file conflicts.
+rm -f %{buildroot}%{_libdir}/libboundscheck.so
+rm -f %{buildroot}%{_libdir}/liburing.so %{buildroot}%{_libdir}/liburing.so.*
 cp -a "${src_core}"/include/* %{buildroot}%{_includedir}/boostio/
 cp -a "${src_core}"/bin/* %{buildroot}%{_bindir}/
 cp -a "${src_core}"/conf/ubsio.conf %{buildroot}%{_sysconfdir}/ubsio/

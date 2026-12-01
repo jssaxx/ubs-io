@@ -98,7 +98,7 @@ cd ubsio-boostio
 bash build.sh -t release --pkg
 ```
 
-构建脚本会自动检测工程目录中的三方源码；源码齐全时，会直接使用本地源码构建。
+构建脚本会自动检测工程目录中的三方源码；源码齐全时，会直接使用本地源码构建。系统已安装 `libboundscheck`、`liburing` 时优先复用系统库，不再编译，但会把系统运行库复制到交付包中。
 
 最终仍只需要交付：
 
@@ -118,11 +118,11 @@ ubsio-boostio/dist/lib
 | `libbio_security.so` | 安全相关公共能力。                                   |
 | `libbio_underfs.so`  | UnderFS 后端访问能力。                             |
 | `libhtracer.so`      | trace 相关运行库。                                |
-| `libboundscheck.so`  | 安全函数三方依赖。                                   |
-| `liburing.so`        | io_uring三方依赖。                                |
+| `libboundscheck.so`  | 安全函数三方依赖；系统已安装时直接复制系统库。                    |
+| `liburing.so*`       | io_uring 三方依赖；系统已安装时复制系统库及其 ABI 链接。         |
 | `libubsio_kvc.so*`   | KVCache C 接口库，默认构建 KV 组件时生成。                |
 
-实际文件列表以当前构建产物为准。
+实际文件列表以当前构建产物为准。`libboundscheck` 和 `liburing` 无论来自系统安装还是源码构建，都会复制到 `dist/lib`；`bash build.sh -t release` 生成的 tar 软件包也会包含这两个运行库。
 
 ## 部署库包
 
