@@ -23,6 +23,9 @@ $ bash build.sh -t release
 ```
 
 编译结束后，在dist目录下生成ubs-io软件包 BoostIO_1.0.0_\$(uname -s)-\$(arch)_\${BUILD_TYPE}.tar.gz
+
+软件包 `lib` 目录包含 `libboundscheck.so`、`liburing.so*` 等三方运行库：系统已安装时不再编译，直接复制系统库；系统缺失时从三方源码构建。
+
 **如需生成rpm包**
 执行build目录下，rpm_install.sh脚本
 
