@@ -77,28 +77,6 @@ stages:
             with:
               extra_args: --all-files
 
-          - name: Save result
-            if: ${{ always() }}
-            env:
-              CURRENT_JOB_STATUS: ${{ job.status }}
-            run: |
-              mkdir -p .ci-results
-              if [[ "${CURRENT_JOB_STATUS}" == "success" ]]; then
-                echo "SUCCESS" > .ci-results/pre-commit
-              else
-                echo "FAILED" > .ci-results/pre-commit
-              fi
-
-              echo "pre-commit: ${CURRENT_JOB_STATUS}" >> "${ATOMGIT_STEP_SUMMARY}"
-
-          - name: Upload result
-            if: ${{ always() }}
-            uses: upload-artifact
-            with:
-              name: ci-result-pre-commit
-              path: .ci-results/pre-commit
-              overwrite: true
-
       build_x86_64:
         name: Build_x86-64
         runs-on: [self-hosted, ubse, x86, cpu=8]
@@ -161,29 +139,7 @@ stages:
             uses: upload-artifact
             with:
               name: ubsio-boostio-release-x86_64
-              path: ubsio-boostio/BoostIO_*.tar.gz
-              overwrite: true
-
-          - name: Save result
-            if: ${{ always() }}
-            env:
-              CURRENT_JOB_STATUS: ${{ job.status }}
-            run: |
-              mkdir -p .ci-results
-              if [[ "${CURRENT_JOB_STATUS}" == "success" ]]; then
-                echo "SUCCESS" > .ci-results/x86_64
-              else
-                echo "FAILED" > .ci-results/x86_64
-              fi
-
-              echo "x86_64: ${CURRENT_JOB_STATUS}" >> "${ATOMGIT_STEP_SUMMARY}"
-
-          - name: Upload result
-            if: ${{ always() }}
-            uses: upload-artifact
-            with:
-              name: ci-result-x86-64
-              path: .ci-results/x86_64
+              path: ubsio-boostio/dist/BoostIO_*.tar.gz
               overwrite: true
 
       build_aarch64:
@@ -248,29 +204,7 @@ stages:
             uses: upload-artifact
             with:
               name: ubsio-boostio-release-aarch64
-              path: ubsio-boostio/BoostIO_*.tar.gz
-              overwrite: true
-
-          - name: Save result
-            if: ${{ always() }}
-            env:
-              CURRENT_JOB_STATUS: ${{ job.status }}
-            run: |
-              mkdir -p .ci-results
-              if [[ "${CURRENT_JOB_STATUS}" == "success" ]]; then
-                echo "SUCCESS" > .ci-results/aarch64
-              else
-                echo "FAILED" > .ci-results/aarch64
-              fi
-
-              echo "aarch64: ${CURRENT_JOB_STATUS}" >> "${ATOMGIT_STEP_SUMMARY}"
-
-          - name: Upload result
-            if: ${{ always() }}
-            uses: upload-artifact
-            with:
-              name: ci-result-aarch64
-              path: .ci-results/aarch64
+              path: ubsio-boostio/dist/BoostIO_*.tar.gz
               overwrite: true
 
       ut:
@@ -352,26 +286,4 @@ stages:
             with:
               name: ubsio-boostio-dt
               path: ubsio-boostio/coverage_report/
-              overwrite: true
-
-          - name: Save result
-            if: ${{ always() }}
-            env:
-              CURRENT_JOB_STATUS: ${{ job.status }}
-            run: |
-              mkdir -p .ci-results
-              if [[ "${CURRENT_JOB_STATUS}" == "success" ]]; then
-                echo "SUCCESS" > .ci-results/DT
-              else
-                echo "FAILED" > .ci-results/DT
-              fi
-
-              echo "DT: ${CURRENT_JOB_STATUS}" >> "${ATOMGIT_STEP_SUMMARY}"
-
-          - name: Upload result
-            if: ${{ always() }}
-            uses: upload-artifact
-            with:
-              name: ci-result-dt
-              path: .ci-results/DT
               overwrite: true
