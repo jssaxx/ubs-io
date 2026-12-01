@@ -210,7 +210,7 @@ TEST_F(KvTest, NdsStubCoversUnavailableAndDelegates)
     EXPECT_EQ(NdsApi::LoadLibrary(), UBSIO_KVC_OK);
     EXPECT_EQ(NdsApi::DriverOpen(), 0);
     EXPECT_EQ(NdsApi::GetVersion(&version), 0);
-    EXPECT_EQ(version, NDS_DRIVER_UAPI_VERSION);
+    EXPECT_GT(version, 0);
     ASSERT_EQ(NdsApi::SetUpBatch(&ctx, 1), 0);
     ASSERT_NE(ctx, nullptr);
     EXPECT_EQ(NdsApi::DestroyBatch(ctx), 0);

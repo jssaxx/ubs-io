@@ -60,12 +60,12 @@ target_include_directories(kv_test PRIVATE
 
 target_link_libraries(kv_test PRIVATE
     ubsio_kvc
+    kv_nds_facade
     ${KV_STUB_TARGETS}
     ${GTEST_LIBRARY}
     pthread
     dl
 )
-add_dependencies(kv_test kv_nds_facade)
 
 set_target_properties(kv_test PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}"

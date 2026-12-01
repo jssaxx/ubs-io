@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cerrno>
+#include <climits>
 #include <cstdlib>
 #include <string>
 #include <vector>
@@ -83,6 +84,12 @@ TEST_F(NdsLocalReadTest, RequiresNdsEnabledOnLocalStorage)
     EXPECT_EQ(FakeNdsGetCallCount("nds_init"), 0);
 }
 
+TEST_F(NdsLocalReadTest, InitializesWithDriverUapiVersionOneDotTwo)
+{
+    FakeNdsSetResult("nds_init_version", (1 << 8) | 2);
+    EXPECT_EQ(NdsManager::Instance().Initialize(0), UBSIO_KVC_OK);
+}
+
 TEST_F(NdsLocalReadTest, BatchReadsRegisteredAndScatteredBuffers)
 {
     auto &manager = NdsManager::Instance();
@@ -104,9 +111,43 @@ TEST_F(NdsLocalReadTest, BatchReadsRegisteredAndScatteredBuffers)
     EXPECT_TRUE(std::equal(outputs[1].bytes.begin(), outputs[1].bytes.end(), source.begin()));
     EXPECT_TRUE(std::equal(outputs[2].bytes.begin(), outputs[2].bytes.end(), source.begin() + SECTOR_SIZE));
     EXPECT_EQ(FakeNdsGetCallCount("nds_io_submit"), 1);
-    EXPECT_EQ(FakeNdsGetCallCount("nds_submit_registered"), 1);
-    EXPECT_EQ(FakeNdsGetCallCount("nds_submit_unregistered"), 1);
+    EXPECT_EQ(FakeNdsGetCallCount("nds_submit_registered"), 2);
+    EXPECT_EQ(FakeNdsGetCallCount("nds_submit_unregistered"), 0);
     EXPECT_EQ(manager.UnRegisterMemory(outputs[0].bytes.data(), SECTOR_SIZE), UBSIO_KVC_OK);
+}
+
+TEST_F(NdsLocalReadTest, RejectsShortReadsAndNegativeCompletions)
+{
+    auto &manager = NdsManager::Instance();
+    ASSERT_EQ(manager.Initialize(0), UBSIO_KVC_OK);
+    Sector outputs[2];
+    ASSERT_EQ(manager.RegisterMemory(outputs, sizeof(outputs)), UBSIO_KVC_OK);
+    void *const buffers[] = {outputs[0].bytes.data(), outputs[1].bytes.data()};
+    const size_t lengths[] = {SECTOR_SIZE, SECTOR_SIZE};
+    const LocalFileRead items[]{{buffers, lengths, 1, 0}, {buffers, lengths, 2, 0}};
+    int results[2]{};
+
+    ASSERT_EQ(ftruncate(file, SECTOR_SIZE), 0);
+    Read(items, 2, results);
+    EXPECT_EQ(results[0], UBSIO_KVC_OK);
+    EXPECT_EQ(results[1], UBSIO_KVC_ERR);
+    EXPECT_EQ(FakeNdsGetCallCount("nds_io_destroy_ctx"), 1);
+    EXPECT_EQ(FakeNdsGetCallCount("nds_io_new_ctx"), 2);
+
+    ASSERT_EQ(ftruncate(file, 0), 0);
+    Read(items, 1, results);
+    EXPECT_EQ(results[0], UBSIO_KVC_ERR);
+    EXPECT_EQ(FakeNdsGetCallCount("nds_io_destroy_ctx"), 2);
+    EXPECT_EQ(FakeNdsGetCallCount("nds_io_new_ctx"), 3);
+
+    FakeNdsSetResult("nds_io_completion", -EIO);
+    Read(items, 1, results);
+    EXPECT_EQ(results[0], UBSIO_KVC_ERR);
+
+    FakeNdsSetResult("nds_io_completion", -EOPNOTSUPP);
+    Read(items, 1, results);
+    EXPECT_EQ(results[0], UBSIO_KVC_NO_NDS);
+    EXPECT_EQ(manager.UnRegisterMemory(outputs, sizeof(outputs)), UBSIO_KVC_OK);
 }
 
 TEST_F(NdsLocalReadTest, SplitsLargeBatchesAndReusesTheContextWithoutMemoryRegistration)
@@ -167,5 +208,120 @@ TEST_F(NdsLocalReadTest, ReadsTheOwnersFileThroughHostWhenDirectIoIsUnavailable)
     EXPECT_TRUE(std::equal(present.bytes.begin(), present.bytes.end(), source.begin()));
     EXPECT_EQ(FakeAclGetCallCount("aclrtMemcpy"), 1);
     EXPECT_EQ(FakeNdsGetCallCount("nds_io_submit"), 0);
+}
+
+class NdsFacadeTest : public NdsLocalReadTest {
+protected:
+    void SetUp() override
+    {
+        NdsLocalReadTest::SetUp();
+        ASSERT_FALSE(HasFatalFailure());
+        ASSERT_EQ(ndsFileDriverOpen(), 0);
+        NDSfileDescr_t desc{NDS_FILE_HANDLE_TYPE_OPAQUE_FD, {file}};
+        ASSERT_EQ(ndsFileHandleRegister(&handle, &desc), 0);
+    }
+
+    void TearDown() override
+    {
+        if (batch != nullptr) {
+            EXPECT_EQ(ndsFileBatchIODestroy(batch), 0);
+        }
+        if (handle != nullptr) {
+            ndsFileHandleDeregister(handle);
+        }
+        EXPECT_EQ(ndsFileDriverClose(), 0);
+        NdsLocalReadTest::TearDown();
+    }
+
+    NDSfileHandle_t handle{nullptr};
+    NDSfileBatchHandle_t batch{nullptr};
+};
+
+TEST_F(KvTest, NdsFacadeReportsDriverUapiVersion)
+{
+    constexpr int driverVersion = (1 << 8) | 2;
+    FakeNdsSetResult("nds_init_version", driverVersion);
+    ASSERT_EQ(ndsFileDriverOpen(), 0);
+    int version = 0;
+    EXPECT_EQ(ndsFileGetVersion(&version), 0);
+    EXPECT_EQ(version, driverVersion);
+    EXPECT_EQ(ndsFileDriverClose(), 0);
+}
+
+TEST_F(NdsFacadeTest, RejectsAnIovSpanningAdjacentRegisteredRanges)
+{
+    ASSERT_EQ(ndsFileBatchIOSetUp(&batch, 1), 0);
+    Sector outputs[2];
+    ASSERT_EQ(ndsFileBufRegister(&outputs[0], sizeof(Sector), 0), 0);
+    ASSERT_EQ(ndsFileBufRegister(&outputs[1], sizeof(Sector), 0), 0);
+    NDSfileIOVec_t vector{outputs, sizeof(outputs)};
+    const NDSfileIOParams_t request{&vector, 0, 0, 1, handle, NDS_FILE_READ, nullptr};
+
+    EXPECT_EQ(ndsFileBatchIOSubmit(batch, 1, &request, NDS_FILE_IO_REGISTERED_MEM), -ERANGE);
+    EXPECT_EQ(FakeNdsGetCallCount("nds_io_submit"), 0);
+    EXPECT_EQ(ndsFileBufDeregister(&outputs[0]), 0);
+    EXPECT_EQ(ndsFileBufDeregister(&outputs[1]), 0);
+}
+
+TEST_F(NdsFacadeTest, SyncReadWriteReportsFullShortAndFailedTransfers)
+{
+    Sector output[2];
+    const auto sectorBytes = static_cast<ssize_t>(SECTOR_SIZE);
+    EXPECT_EQ(ndsFileRead(handle, output, sizeof(output), 0, 0), 2 * sectorBytes);
+    ASSERT_EQ(ftruncate(file, SECTOR_SIZE), 0);
+    EXPECT_EQ(ndsFileRead(handle, output, sizeof(output), 0, 0), sectorBytes);
+    EXPECT_EQ(ndsFileRead(handle, output, sizeof(output), SECTOR_SIZE, 0), 0);
+    EXPECT_EQ(ndsFileWrite(handle, output, sizeof(output), 0, 0), 2 * sectorBytes);
+
+    FakeNdsSetResult("nds_io_completion", 0);
+    EXPECT_EQ(ndsFileWrite(handle, output, sizeof(output), 0, 0), 0);
+    FakeNdsSetResult("nds_io_completion", sectorBytes);
+    EXPECT_EQ(ndsFileWrite(handle, output, sizeof(output), 0, 0), sectorBytes);
+
+    FakeNdsSetResult("nds_io_completion", -ENOSPC);
+    EXPECT_EQ(ndsFileWrite(handle, output, sizeof(output), 0, 0), -ENOSPC);
+    EXPECT_EQ(ndsFileRead(handle, output, static_cast<size_t>(SSIZE_MAX) + 1, 0, 0), -EINVAL);
+}
+
+TEST_F(NdsFacadeTest, BatchReturnsCookiesAndNativeCompletionResults)
+{
+    ASSERT_EQ(ndsFileBatchIOSetUp(&batch, 1), 0);
+    Sector output[2];
+    NDSfileIOVec_t vectors[] = {{&output[0], SECTOR_SIZE}, {&output[1], SECTOR_SIZE}};
+    const NDSfileIOParams_t requests[] = {
+        {vectors, 0, 0, 2, handle, NDS_FILE_READ, &output[0]},
+        {vectors, 0, 0, 1, handle, NDS_FILE_READ, nullptr},
+    };
+
+    FakeNdsSetResult("nds_io_completion", 0);
+    FakeNdsSetResult("nds_io_submit", 1);
+    ASSERT_EQ(ndsFileBatchIOSubmit(batch, 2, requests, 0), 1);
+    FakeNdsSetResult("nds_io_completion", -EBADF);
+    ASSERT_EQ(ndsFileBatchIOSubmit(batch, 1, requests + 1, 0), 1);
+
+    NDSfileIOEvents_t events[2]{};
+    unsigned count = 2;
+    ASSERT_EQ(ndsFileBatchIOGetStatus(batch, 1, &count, events, nullptr), 0);
+    ASSERT_EQ(count, 2u);
+    EXPECT_EQ(events[0].cookie, &output[0]);
+    EXPECT_EQ(events[0].status, NDS_FILE_COMPLETE);
+    EXPECT_EQ(events[0].ret, 0);
+    EXPECT_EQ(events[1].cookie, nullptr);
+    EXPECT_EQ(events[1].status, NDS_FILE_FAILED);
+    EXPECT_EQ(events[1].ret, -EBADF);
+
+    FakeNdsSetResult("nds_io_submit", -EIO);
+    EXPECT_EQ(ndsFileBatchIOSubmit(batch, 2, requests, 0), -EIO);
+    FakeNdsSetResult("nds_io_submit", 2);
+    FakeNdsSetResult("nds_io_completion", SECTOR_SIZE);
+    ASSERT_EQ(ndsFileBatchIOSubmit(batch, 2, requests, 0), 2);
+    ASSERT_EQ(ndsFileBatchIOGetStatus(batch, 1, &count, events, nullptr), 0);
+    ASSERT_EQ(count, 2u);
+    EXPECT_EQ(events[0].cookie, &output[0]);
+    EXPECT_EQ(events[0].status, NDS_FILE_COMPLETE);
+    EXPECT_EQ(events[0].ret, static_cast<ssize_t>(SECTOR_SIZE));
+    EXPECT_EQ(events[1].cookie, nullptr);
+    EXPECT_EQ(events[1].status, NDS_FILE_COMPLETE);
+    EXPECT_EQ(events[1].ret, static_cast<ssize_t>(SECTOR_SIZE));
 }
 } // namespace

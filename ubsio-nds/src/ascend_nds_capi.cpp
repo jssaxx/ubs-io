@@ -12,6 +12,7 @@
 #include <cstring>
 #include <algorithm>
 #include <atomic>
+#include <climits>
 #include <cstdint>
 #include <memory>
 #include <mutex>
@@ -35,17 +36,14 @@ struct NdsHandle {
     int fd;
 };
 
-struct MemoryRange {
-    uintptr_t addr;
-    uint64_t size;
-};
-
 constexpr int NDS_SYNC_TIMEOUT_SEC = 30;
+constexpr size_t NDS_MAX_TRANSFER = static_cast<size_t>(SSIZE_MAX);
 static_assert(NDS_FILE_MAX_BATCH_IO == NDS_IO_MAX_IO_CNT);
 static_assert(NDS_FILE_MAX_IOV == NDS_IO_MAX_IOV);
+static_assert(NDS_FILE_MAX_MEM_RANGES == NDS_MEM_MAX_RANGES);
 
 std::shared_mutex gMemMtx;
-std::vector<MemoryRange> gMemRegs;
+std::vector<nds_mem_range> gMemRegs;
 
 std::shared_mutex gHandleMtx;
 std::unordered_set<NdsHandle *> gHandles;
@@ -65,7 +63,7 @@ int LogNdsError(int ret, const char *operation)
     return ret;
 }
 
-bool Contains(const MemoryRange &range, const nds_io_vec &iov)
+bool Contains(const nds_mem_range &range, const nds_io_vec &iov)
 {
     return iov.buf_addr >= range.addr && iov.buf_len <= range.size &&
         iov.buf_addr - range.addr <= range.size - iov.buf_len;
@@ -73,23 +71,18 @@ bool Contains(const MemoryRange &range, const nds_io_vec &iov)
 
 int RegisteredIoFlags(const nds_io_vec *iov, uint32_t count)
 {
-    const auto first = std::find_if(gMemRegs.begin(), gMemRegs.end(),
-        [&](const MemoryRange &range) { return Contains(range, iov[0]); });
-    if (first == gMemRegs.end()) {
-        return -ERANGE;
-    }
-    bool crossesRanges = false;
-    for (uint32_t i = 1; i < count; ++i) {
-        if (Contains(*first, iov[i])) {
+    auto match = gMemRegs.cend();
+    for (uint32_t i = 0; i < count; ++i) {
+        if (match != gMemRegs.cend() && Contains(*match, iov[i])) {
             continue;
         }
-        if (std::none_of(gMemRegs.begin(), gMemRegs.end(),
-                [&](const MemoryRange &range) { return Contains(range, iov[i]); })) {
+        match = std::find_if(gMemRegs.cbegin(), gMemRegs.cend(),
+            [&](const nds_mem_range &range) { return Contains(range, iov[i]); });
+        if (match == gMemRegs.cend()) {
             return -ERANGE;
         }
-        crossesRanges = true;
     }
-    return crossesRanges ? 0 : NDS_IO_F_REGISTERED_MEM;
+    return NDS_IO_F_REGISTERED_MEM;
 }
 
 int SubmitIo(nds_io_ctx *ctx, unsigned nr, nds_io_cb *cbs)
@@ -97,7 +90,7 @@ int SubmitIo(nds_io_ctx *ctx, unsigned nr, nds_io_cb *cbs)
     std::shared_lock<std::shared_mutex> lock(gMemMtx);
     for (unsigned i = 0; i < nr; ++i) {
         const uint64_t addr = cbs[i].iov[0].buf_addr;
-        const auto range = std::find_if(gMemRegs.begin(), gMemRegs.end(), [addr](const MemoryRange &entry) {
+        const auto range = std::find_if(gMemRegs.begin(), gMemRegs.end(), [addr](const nds_mem_range &entry) {
             return addr >= entry.addr && addr - entry.addr < entry.size;
         });
         if (range != gMemRegs.end()) {
@@ -107,15 +100,15 @@ int SubmitIo(nds_io_ctx *ctx, unsigned nr, nds_io_cb *cbs)
     return LogNdsError(nds_io_submit(ctx, static_cast<int>(nr), cbs), "nds_io_submit");
 }
 
-int SyncXfer(NDSfileHandle_t fh, void *buf, size_t size, off_t file_offset,
-             off_t bufPtr_offset, bool write)
+ssize_t SyncXfer(NDSfileHandle_t fh, void *buf, size_t size, off_t file_offset,
+                 off_t bufPtr_offset, bool write)
 {
     std::shared_lock<std::shared_mutex> drvLk(gDrvMtx);
     if (!gDriverOpen) {
         LogWarn("SyncXfer: driver not open");
         return -ENODEV;
     }
-    if (size == 0 || size > UINT32_MAX) {
+    if (size == 0 || size > UINT32_MAX || size > NDS_MAX_TRANSFER) {
         LogErr("SyncXfer: invalid size=%zu", size);
         return -EINVAL;
     }
@@ -157,7 +150,7 @@ int SyncXfer(NDSfileHandle_t fh, void *buf, size_t size, off_t file_offset,
         return r;
     }
 
-    int result = 0;
+    ssize_t result;
     int n = SubmitIo(ctx, 1, &cb);
     if (n != 1) {
         result = (n < 0) ? n : -EIO;
@@ -173,10 +166,11 @@ int SyncXfer(NDSfileHandle_t fh, void *buf, size_t size, off_t file_offset,
             if (m >= 0) {
                 LogWarn("SyncXfer: getevents short/timeout m=%d (expected 1)", m);
             }
-        } else if (ev.res < 0) {
-            result = static_cast<int>(ev.res);
-            LogErr("SyncXfer: completion failed res=%lld: %s",
-                   static_cast<long long>(ev.res), strerror(-result));
+        } else {
+            result = ev.res;
+            if (ev.res < 0) {
+                LogErr("SyncXfer: completion failed ret=%zd", result);
+            }
         }
     }
     LogNdsError(nds_io_destroy_ctx(ctx), "nds_io_destroy_ctx");
@@ -198,11 +192,6 @@ int ndsFileDriverOpen(void)
     int r = LogNdsError(nds_init(&ip), "nds_init");
     if (r != 0) {
         return r;
-    }
-    if (ip.version != NDS_API_VERSION) {
-        LogErr("ndsFileDriverOpen: XDS API version=%u, expected=%u", ip.version, NDS_API_VERSION);
-        LogNdsError(nds_exit(), "nds_exit");
-        return -EPROTONOSUPPORT;
     }
     gVersion.store(ip.version, std::memory_order_relaxed);
     gDriverOpen = true;
@@ -352,8 +341,10 @@ int ndsFileBufRegister(void *buf, size_t length, int flags)
     if (gMemRegs.size() >= NDS_FILE_MAX_MEM_RANGES) {
         return -ENOSPC;
     }
-    gMemRegs.push_back({ addr, length });
-    const int ret = LogNdsError(nds_register_mem(buf, length, 0), "nds_register_mem");
+    const struct nds_mem_range range{ addr, length };
+    const struct nds_mem_desc desc{ &range, 1, 0, {} };
+    gMemRegs.push_back(range);
+    const int ret = LogNdsError(nds_register_mem(&desc), "nds_register_mem");
     if (ret != 0) {
         gMemRegs.pop_back();
     }
@@ -373,11 +364,12 @@ int ndsFileBufDeregister(void *buf)
     }
     const auto addr = reinterpret_cast<uintptr_t>(buf);
     auto it = std::find_if(gMemRegs.begin(), gMemRegs.end(),
-                           [addr](const MemoryRange &entry) { return entry.addr == addr; });
+                           [addr](const nds_mem_range &entry) { return entry.addr == addr; });
     if (it == gMemRegs.end()) {
         return -ENOENT;
     }
-    int r = LogNdsError(nds_unregister_mem(buf, it->size, 0), "nds_unregister_mem");
+    const struct nds_mem_desc desc{ &*it, 1, 0, {} };
+    const int r = LogNdsError(nds_unregister_mem(&desc), "nds_unregister_mem");
     if (r == 0) {
         gMemRegs.erase(it);
     }
@@ -395,10 +387,10 @@ int ndsFileBatchIOSetUp(NDSfileBatchHandle_t *batch, unsigned nr)
         LogErr("ndsFileBatchIOSetUp: invalid batch=%p nr=%u", (void *)batch, nr);
         return -EINVAL;
     }
-    struct nds_io_ctx_param p{};
-    p.max_io_cnt = static_cast<uint32_t>(nr);
+    struct nds_io_ctx_param ctxParam{};
+    ctxParam.max_io_cnt = nr;
     struct nds_io_ctx *ctx = nullptr;
-    int r = LogNdsError(nds_io_new_ctx(&p, &ctx), "nds_io_new_ctx");
+    int r = LogNdsError(nds_io_new_ctx(&ctxParam, &ctx), "nds_io_new_ctx");
     if (r != 0 || ctx == nullptr) {
         if (r == 0) {
             LogErr("ndsFileBatchIOSetUp: new_ctx returned null ctx");
@@ -468,13 +460,15 @@ int ndsFileBatchIOSubmit(NDSfileBatchHandle_t batch, unsigned nr,
         auto &cb = cbs[i];
         cb.iov = iovs.get() + nextIov;
         cb.iov_cnt = static_cast<uint32_t>(p.iov_count);
+        size_t total = 0;
         for (size_t j = 0; j < p.iov_count; ++j) {
             const auto base = reinterpret_cast<uintptr_t>(segments[j].buf);
             const auto len = segments[j].length;
             if (base == 0 || bufferOffset > UINTPTR_MAX - base || len == 0 || len > UINT32_MAX ||
-                len > UINTPTR_MAX - (base + bufferOffset)) {
+                len > UINTPTR_MAX - (base + bufferOffset) || len > NDS_MAX_TRANSFER - total) {
                 return -EINVAL;
             }
+            total += len;
             iovs[nextIov++] = {base + bufferOffset, static_cast<uint32_t>(len), 0};
         }
         const int rwFlags = (flags & NDS_FILE_IO_REGISTERED_MEM) ? RegisteredIoFlags(cb.iov, cb.iov_cnt) : 0;
@@ -491,7 +485,8 @@ int ndsFileBatchIOSubmit(NDSfileBatchHandle_t batch, unsigned nr,
         cb.offset = static_cast<uint64_t>(p.file_offset);
         cb.user_data = reinterpret_cast<uintptr_t>(p.cookie);
     }
-    return LogNdsError(nds_io_submit(static_cast<nds_io_ctx *>(batch), static_cast<int>(nr), cbs.get()), "nds_io_submit");
+    return LogNdsError(nds_io_submit(static_cast<nds_io_ctx *>(batch), static_cast<int>(nr), cbs.get()),
+        "nds_io_submit");
 }
 
 int ndsFileBatchIOGetStatus(NDSfileBatchHandle_t batch, unsigned min_nr,
@@ -503,15 +498,14 @@ int ndsFileBatchIOGetStatus(NDSfileBatchHandle_t batch, unsigned min_nr,
         LogWarn("ndsFileBatchIOGetStatus: driver not open");
         return -ENODEV;
     }
-    auto *ctx = static_cast<struct nds_io_ctx *>(batch);
-    if (ctx == nullptr || nr == nullptr || events == nullptr) {
+    if (batch == nullptr || nr == nullptr || events == nullptr) {
         LogErr("ndsFileBatchIOGetStatus: invalid ctx=%p nr=%p events=%p",
-               (void *)ctx, (void *)nr, (void *)events);
+               batch, (void *)nr, (void *)events);
         return -EINVAL;
     }
     unsigned cap = *nr;
-    if (cap == 0) {
-        LogErr("ndsFileBatchIOGetStatus: zero capacity (*nr=0)");
+    if (cap == 0 || cap > INT_MAX || min_nr > cap) {
+        LogErr("ndsFileBatchIOGetStatus: invalid min_nr=%u capacity=%u", min_nr, cap);
         return -EINVAL;
     }
     std::unique_ptr<nds_io_event[]> ev(new (std::nothrow) nds_io_event[cap]);
@@ -519,29 +513,29 @@ int ndsFileBatchIOGetStatus(NDSfileBatchHandle_t batch, unsigned min_nr,
         *nr = 0;
         return -ENOMEM;
     }
-    int n = LogNdsError(nds_io_getevents(ctx, static_cast<int>(min_nr), static_cast<int>(cap), ev.get(), timeout),
-                        "nds_io_getevents");
+    const int n = LogNdsError(
+        nds_io_getevents(static_cast<nds_io_ctx *>(batch), static_cast<int>(min_nr), static_cast<int>(cap),
+            ev.get(), timeout),
+        "nds_io_getevents");
     if (n < 0) {
         *nr = 0;
         return n;
     }
     for (int i = 0; i < n; ++i) {
         events[i].cookie = reinterpret_cast<void *>(ev[i].user_data);
-        events[i].status = (ev[i].res == 0) ? NDS_FILE_COMPLETE : NDS_FILE_FAILED;
-        events[i].ret = (ev[i].res == 0) ? 0 : static_cast<int>(ev[i].res);
+        events[i].status = (ev[i].res < 0) ? NDS_FILE_FAILED : NDS_FILE_COMPLETE;
+        events[i].ret = ev[i].res;
     }
     *nr = static_cast<unsigned>(n);
     return 0;
 }
 
-int ndsFileRead(NDSfileHandle_t fh, void *buf, size_t size,
-                 off_t file_offset, off_t bufPtr_offset)
+ssize_t ndsFileRead(NDSfileHandle_t fh, void *buf, size_t size, off_t file_offset, off_t bufPtr_offset)
 {
     return SyncXfer(fh, buf, size, file_offset, bufPtr_offset, false);
 }
 
-int ndsFileWrite(NDSfileHandle_t fh, const void *buf, size_t size,
-                 off_t file_offset, off_t bufPtr_offset)
+ssize_t ndsFileWrite(NDSfileHandle_t fh, const void *buf, size_t size, off_t file_offset, off_t bufPtr_offset)
 {
     return SyncXfer(fh, const_cast<void *>(buf), size, file_offset, bufPtr_offset, true);
 }
@@ -552,11 +546,7 @@ int ndsFileGetVersion(int *version)
         LogErr("ndsFileGetVersion: null version");
         return -EINVAL;
     }
-    uint32_t v = gVersion.load(std::memory_order_relaxed);
-    if (v == 0) {
-        v = NDS_API_VERSION;
-    }
-    *version = static_cast<int>(v);
+    *version = static_cast<int>(gVersion.load(std::memory_order_relaxed));
     return 0;
 }
 

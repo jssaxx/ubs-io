@@ -27,6 +27,8 @@ int32_t UbsioKvCacheInit(int32_t devId);
 
 返回值：`0` 表示初始化成功，非 `0` 表示失败。
 
+启用 NDS 时，`ndsFileDriverOpen()` 返回 `0` 后继续初始化 NDS I/O 上下文池。驱动 UAPI 版本可通过 `ndsFileGetVersion()` 查询。
+
 ## `UbsioGetInitInfo`
 
 作用：查询当前存储后端的初始化信息。

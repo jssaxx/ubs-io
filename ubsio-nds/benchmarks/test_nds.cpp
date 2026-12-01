@@ -223,8 +223,8 @@ static int RunNdsBatchAsync(void *arg)
                     goto out;
                 }
                 for (unsigned m = 0; m < got; ++m) {
-                    if (evs[m].status != NDS_FILE_COMPLETE) {
-                        fprintf(stderr, "[nds_batch_async] event status=%d ret=%d (lane=%u)\n",
+                    if (evs[m].status != NDS_FILE_COMPLETE || evs[m].ret < 0) {
+                        fprintf(stderr, "[nds_batch_async] event status=%d ret=%zd (lane=%u)\n",
                                 evs[m].status, evs[m].ret, i);
                         r = -EIO;
                         goto out;
@@ -255,12 +255,12 @@ static void *ThreadNdsReadSync(void *arg)
     ThreadData *d = static_cast<ThreadData *>(arg);
     for (int rep = 0; rep < d->repeat; ++rep) {
         for (uint32_t j = 0; j < d->blocks; ++j) {
-            int r = ndsFileRead(d->fh, d->hbm_seg, d->granularity,
-                                d->file_off0 + static_cast<off_t>(j * d->granularity),
-                                static_cast<off_t>(j * d->granularity));
-            if (r != 0) {
-                fprintf(stderr, "[nds_read_sync] ndsFileRead[%u] ret=%d\n", j, r);
-                d->result = r;
+            const ssize_t bytes = ndsFileRead(d->fh, d->hbm_seg, d->granularity,
+                                             d->file_off0 + static_cast<off_t>(j * d->granularity),
+                                             static_cast<off_t>(j * d->granularity));
+            if (bytes != static_cast<ssize_t>(d->granularity)) {
+                fprintf(stderr, "[nds_read_sync] ndsFileRead[%u] ret=%zd\n", j, bytes);
+                d->result = bytes < 0 ? static_cast<int>(bytes) : -EIO;
                 return nullptr;
             }
         }

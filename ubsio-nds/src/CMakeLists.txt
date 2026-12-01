@@ -1,3 +1,13 @@
+add_library(xds_runtime STATIC
+    "${XDS_RUNTIME_DIR}/nds_api.c"
+    "${XDS_RUNTIME_DIR}/p2p_common.c"
+)
+set_target_properties(xds_runtime PROPERTIES POSITION_INDEPENDENT_CODE ON)
+target_include_directories(xds_runtime PUBLIC "${XDS_RUNTIME_DIR}" PRIVATE "${XDS_UAPI_DIR}")
+target_compile_options(xds_runtime PRIVATE
+    -Wall -Wextra -Werror -fstack-protector-strong -fno-omit-frame-pointer -ftrapv
+)
+
 add_library(ascend_nds SHARED
     ascend_nds_capi.cpp
 )
