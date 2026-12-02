@@ -69,7 +69,7 @@
 
 ## Session 使用约束
 
-- 写入和查询 Session 仅支持 standalone 模式。写入非空 Session 时，UnderFS 须为 `local` 或 `shared`，可配置 BDM 盘。文件系统须支持 `user` 扩展属性，复制或迁移文件时须保留该属性。
+- standalone 的 `shared` 后端将 Session 随 value 持久化到共享文件尾部，可配置 BDM 盘。其他后端忽略写入参数，查询时返回空 Session。
 - Session ID 以 `\0` 结尾，内容最多 128 字节，不能包含内嵌 `\0`。
 - 无需写入或查询 Session 时，C++ 调用可省略对应参数，C 调用传 `NULL`。
 
@@ -1266,7 +1266,7 @@ CResult BioStat\(uint64\_t tenantId, const char \*key, ObjLocation location, Obj
 
 `session` 为可选输出，指向调用方提供的至少 129 字节（`UBSIO_KV_SESSION_BUFFER_SIZE`）缓冲区；`NULL` 表示不查询 Session。
 
-提供 `session` 缓冲区时，查询成功后返回以 `\0` 结尾的 Session ID，对象没有 Session 时返回空串。此时 `stat` 返回大小，`time=0`。需要修改时间时传入 `session=NULL`。
+提供 `session` 缓冲区时，查询成功后返回以 `\0` 结尾的 Session ID，对象没有 Session 时返回空串。standalone 的 `shared` 后端查询 Session 时，`stat` 返回 value 大小，`time=0`。其他后端执行普通 Stat。
 
 **参数说明<a name="section13350116182717"></a>**
 

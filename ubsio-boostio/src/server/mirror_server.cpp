@@ -26,6 +26,7 @@
 #include "bdm_disk.h"
 #include "mirror_server.h"
 #include "disk_resource_monitor.h"
+#include "ufs_helper.h"
 
 using namespace ock::bio;
 
@@ -42,23 +43,21 @@ static uint16_t GetLocalVNodeId()
 namespace {
 BResult PreparePutSession(const PutSessionMetadata &session, const WCacheSlicePtr &slice)
 {
+    if (session.length == 0 || BioConfig::Instance()->GetUnderFsConfig().underFsType != BIO_UNDERFS_SHARED) {
+        return BIO_OK;
+    }
     if (UNLIKELY(session.length > UBSIO_KV_MAX_SESSION_BYTES)) {
         LOG_ERROR("Invalid Put Session length:" << session.length << ".");
         return BIO_INVALID_PARAM;
     }
-    if (session.length != 0) {
-        const auto underFsType = BioConfig::Instance()->GetUnderFsConfig().underFsType;
-        if (!BioServer::Instance()->IsStandaloneMode() ||
-            (underFsType != BIO_UNDERFS_LOCAL && underFsType != BIO_UNDERFS_SHARED)) {
-            LOG_ERROR("Session Put requires standalone local or shared UnderFS.");
-            return BIO_INVALID_PARAM;
-        }
-        try {
-            slice->SetSessionId(std::make_shared<const std::string>(session.value, session.length));
-        } catch (const std::bad_alloc &) {
-            LOG_ERROR("Allocate Put Session metadata failed.");
-            return BIO_ALLOC_FAIL;
-        }
+    if (!BioServer::Instance()->IsStandaloneMode()) {
+        return BIO_INVALID_PARAM;
+    }
+    try {
+        slice->SetSessionId(std::make_shared<const std::string>(session.value, session.length));
+    } catch (const std::bad_alloc &) {
+        LOG_ERROR("Allocate Put Session metadata failed.");
+        return BIO_ALLOC_FAIL;
     }
     return BIO_OK;
 }
@@ -745,7 +744,7 @@ BResult MirrorServer::Put(PutRequest &req, const WCacheSlicePtr &sliceP, Service
     if (mBioConfig->GetDaemonConfig().enableQos) {
         QuotaHolder holder = { static_cast<uint32_t>(req.quotaNid), req.quotaCid };
         BIO_TRACE_START(MIRROR_TRACE_QOS_RELEASE);
-        CacheOverloadCtrl::Instance().ReleaseQuota(req.key, holder, req.length, 0);
+        CacheOverloadCtrl::Instance().ReleaseQuota(req.key, holder, CacheSlotSize(sliceP->GetLength()), 0);
         BIO_TRACE_END(MIRROR_TRACE_QOS_RELEASE, BIO_OK);
     }
     ioStrategy = static_cast<uint32_t>(attr.ioStrategy); // 矫正sdk端IO写策略
@@ -2270,6 +2269,14 @@ BResult MirrorServer::BatchStatConvergence(const char **keys, ObjLocation *locat
         LOG_ERROR("Invalid standalone batch stat request, count:" << count << ".");
         return BIO_INVALID_PARAM;
     }
+    if (sessions != nullptr && mBioConfig->GetUnderFsConfig().underFsType != BIO_UNDERFS_SHARED) {
+        for (uint32_t index = 0; index < count; ++index) {
+            if (sessions[index] != nullptr) {
+                sessions[index][0] = '\0';
+            }
+        }
+        sessions = nullptr;
+    }
     BatchStatContext context{{}, sessions};
     context.missIndices.reserve(count);
     for (uint32_t index = 0; index < count; ++index) {
@@ -3453,6 +3460,16 @@ BResult MirrorServer::CalcCacheResourceLocal(CacheResourceRequest *req, CacheRes
     rsp->rCacheDiskCapacity = desc.diskCapacity;
     rsp->rCacheMemUsedSize = desc.memUsedSize;
     rsp->rCacheDiskUsedSize = desc.diskUsedSize;
+    auto underFs = UfsHelper::Instance();
+    if (underFs->GetConfig().underFsType == BIO_UNDERFS_LOCAL) {
+        UfsStorageMetrics metrics{};
+        BResult ret = underFs->GetStorageMetrics(metrics);
+        if (UNLIKELY(ret != BIO_OK)) {
+            return ret;
+        }
+        rsp->wCacheDiskCapacity = metrics.totalCapacity;
+        rsp->wCacheDiskUsedSize = metrics.usedBytes;
+    }
     if (req->includeDiskInfo) {
         DiskResourceMonitor::Query(rsp->disks, rsp->diskNum);
     }
@@ -3607,20 +3624,10 @@ int32_t MirrorServer::MirrorServerQueryCacheResource(ServiceContext &ctx)
 {
     CacheResourceResponse rsp{};
     auto req = static_cast<CacheResourceRequest *>(ctx.MessageData());
-    rsp.nodeId = BioServer::Instance()->GetLocalNid().VNodeId();
-    CacheResDescription desc{};
-    Cache::Instance().GetCacheResources(desc, WRITE_CACHE);
-    rsp.wCacheMemCapacity = desc.memCapacity;
-    rsp.wCacheDiskCapacity = desc.diskCapacity;
-    rsp.wCacheMemUsedSize = desc.memUsedSize;
-    rsp.wCacheDiskUsedSize = desc.diskUsedSize;
-    Cache::Instance().GetCacheResources(desc, READ_CACHE);
-    rsp.rCacheMemCapacity = desc.memCapacity;
-    rsp.rCacheDiskCapacity = desc.diskCapacity;
-    rsp.rCacheMemUsedSize = desc.memUsedSize;
-    rsp.rCacheDiskUsedSize = desc.diskUsedSize;
-    if (req != nullptr && req->includeDiskInfo) {
-        DiskResourceMonitor::Query(rsp.disks, rsp.diskNum);
+    BResult ret = CalcCacheResourceLocal(req, &rsp);
+    if (UNLIKELY(ret != BIO_OK)) {
+        BioServer::Instance()->GetNetEngine()->Reply(ctx, ret, nullptr, 0);
+        return BIO_OK;
     }
     BioServer::Instance()->GetNetEngine()->Reply(ctx, BIO_OK, static_cast<void *>(&rsp), sizeof(CacheResourceResponse));
     return BIO_OK;

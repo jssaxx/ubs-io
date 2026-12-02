@@ -878,14 +878,7 @@ BResult MirrorClient::PutCheckPtState(CmPtInfo ptEntry)
 
 BResult MirrorClient::Put(MirrorPut &param)
 {
-    bool isAllocMem = false;
-    char *value = param.value;
-    BResult ret = PutAlignSize(value, param, isAllocMem);
-    if (UNLIKELY(ret != BIO_OK)) {
-        CLIENT_LOG_WARN("Align size failed, ret: " << ret << ", key:" << param.key << ".");
-        return ret;
-    }
-
+    BResult ret;
     uint16_t ptId = ParseLocation(param.location);
     CmPtInfo ptEntry;
     bool isRetry = false;
@@ -907,7 +900,7 @@ BResult MirrorClient::Put(MirrorPut &param)
         }
 
         // 3. Apply for write cache quota.
-        QosApplyParam applyParam{qosStartTimeSec, param.key, param.length};
+        QosApplyParam applyParam{qosStartTimeSec, param.key, CacheSlotSize(static_cast<uint32_t>(param.length))};
         ret = mBioQos->Apply(QOS_CONCURRENCY | QOS_QUOTA, QUOTA_WRITE, applyParam, &ptEntry);
         if (LIKELY(ret == BIO_OK)) {
             // 3. Put value to write cache.
@@ -920,23 +913,12 @@ BResult MirrorClient::Put(MirrorPut &param)
         isRetry = FailHandler(ret, startTime, mTimeOut);
     } while (isRetry);
 
-    if (isAllocMem) {
-        free(param.value);
-        param.value = value;
-    }
     return ret;
 }
 
 BResult MirrorClient::AsyncPut(MirrorPut &param, BioAsyncPutCallback callback, void* context)
 {
-    bool isAllocMem = false;
-    char *value = param.value;
-    BResult ret = PutAlignSize(value, param, isAllocMem);
-    if (UNLIKELY(ret != BIO_OK)) {
-        CLIENT_LOG_WARN("Align size failed, ret: " << ret << ", key:" << param.key << ".");
-        return ret;
-    }
-
+    BResult ret;
     uint16_t ptId = ParseLocation(param.location);
     CmPtInfo ptEntry;
     bool isRetry = false;
@@ -951,7 +933,7 @@ BResult MirrorClient::AsyncPut(MirrorPut &param, BioAsyncPutCallback callback, v
         }
 
         // 2. Apply for write cache quota.
-        QosApplyParam applyParam{qosStartTimeSec, param.key, param.length};
+        QosApplyParam applyParam{qosStartTimeSec, param.key, CacheSlotSize(static_cast<uint32_t>(param.length))};
         ret = mBioQos->Apply(QOS_CONCURRENCY | QOS_QUOTA, QUOTA_WRITE, applyParam, &ptEntry);
         if (LIKELY(ret == BIO_OK)) {
             // 3. Put value to write cache.
@@ -964,10 +946,6 @@ BResult MirrorClient::AsyncPut(MirrorPut &param, BioAsyncPutCallback callback, v
         isRetry = FailHandler(ret, startTime, mTimeOut);
     } while (isRetry);
 
-    if (isAllocMem) {
-        free(param.value);
-        param.value = value;
-    }
     return ret;
 }
 
@@ -1050,30 +1028,6 @@ BResult MirrorClient::PutImpl(MirrorPut &param, CacheSpaceDesc &spaceInfo)
     return ret;
 }
 
-BResult MirrorClient::PutAlignSize(const char *value, MirrorPut &param, bool &isAllocMem)
-{
-    if (UNLIKELY((mScene == SCENE_BIGDATA) && (param.length % mAlignSize != 0))) {
-        uint64_t length = (((param.length) + (mAlignSize)-1) & ~((mAlignSize)-1));
-        BIO_TRACE_START(SDK_TRACE_PUT_ALIGN_IO);
-        if ((param.value = static_cast<char *>(malloc(length))) == nullptr) {
-            BIO_TRACE_END(SDK_TRACE_PUT_ALIGN_IO, BIO_ALLOC_FAIL);
-            CLIENT_LOG_WARN("Alloc memory failed, size:" << length << ".");
-            return BIO_ALLOC_FAIL;
-        }
-        auto ret = memcpy_s(param.value, length, value, param.length);
-        if (ret != BIO_OK) {
-            CLIENT_LOG_WARN("Memory copy failed, ret:" << ret << ".");
-            free(param.value);
-            param.value = nullptr;
-            return BIO_INNER_ERR;
-        }
-        param.length = length;
-        isAllocMem = true;
-        BIO_TRACE_END(SDK_TRACE_PUT_ALIGN_IO, BIO_OK);
-    }
-    return BIO_OK;
-}
-
 bool MirrorClient::FailHandler(const BResult result, uint64_t startTimeUs, uint64_t timeOutSec)
 {
     const bool isStandalone = mMode == STANDALONE;
@@ -1143,7 +1097,7 @@ BResult MirrorClient::PutImpl(MirrorPut &param, uint16_t ptId, CmPtInfo &ptEntry
     auto ret = AllocPutOffset(ptId, ptEntry.version, param.length, param.flowId, param.flowOffset, param.flowIndex);
     BIO_TRACE_END(SDK_TRACE_PUT_ALLOC_OFF, ret);
     if (UNLIKELY(ret != BIO_OK)) {
-        mBioQos->GetQuotaPtr()->ReturnQuota(&ptEntry, param.length);
+        mBioQos->GetQuotaPtr()->ReturnQuota(&ptEntry, CacheSlotSize(static_cast<uint32_t>(param.length)));
         CLIENT_LOG_WARN("Alloc put offset failed, ret:" << ret << ", ptId:" << ptId << ", flowId:" << param.flowId <<
             ", key:" << param.key << ".");
         ret = (ret == BIO_NOT_EXISTS) ? BIO_INNER_RETRY : ret; // Flow实例不存在则内部重试.
@@ -1169,7 +1123,7 @@ BResult MirrorClient::AsyncPutImpl(MirrorPut &param, uint16_t ptId, CmPtInfo &pt
     auto ret = AllocPutOffset(ptId, ptEntry.version, param.length, param.flowId, param.flowOffset, param.flowIndex);
     BIO_TRACE_END(SDK_TRACE_PUT_ALLOC_OFF, ret);
     if (UNLIKELY(ret != BIO_OK)) {
-        mBioQos->GetQuotaPtr()->ReturnQuota(&ptEntry, param.length);
+        mBioQos->GetQuotaPtr()->ReturnQuota(&ptEntry, CacheSlotSize(static_cast<uint32_t>(param.length)));
         CLIENT_LOG_WARN("Alloc put offset failed, ret:" << ret << ", ptId:" << ptId << ", flowId:" << param.flowId <<
             ", key:" << param.key << ".");
         ret = (ret == BIO_NOT_EXISTS) ? BIO_INNER_RETRY : ret; // Flow实例不存在则内部重试.
@@ -2163,7 +2117,7 @@ BResult MirrorClient::AllocSpaceImpl(uint16_t ptId, CmPtInfo &ptEntry, MirrorPut
     auto ret = AllocPutOffset(ptId, ptEntry.version, param.length, param.flowId, param.flowOffset, param.flowIndex);
     BIO_TRACE_END(SDK_TRACE_PUT_ALLOC_OFF, ret);
     if (UNLIKELY(ret != BIO_OK)) {
-        mBioQos->GetQuotaPtr()->ReturnQuota(&ptEntry, param.length);
+        mBioQos->GetQuotaPtr()->ReturnQuota(&ptEntry, CacheSlotSize(static_cast<uint32_t>(param.length)));
         CLIENT_LOG_WARN("Alloc put offset failed, ret:" << ret << ", ptId:" << ptId << ", ptv:" << ptEntry.version
             << ", length:" << param.length << ".");
         return ret;
@@ -2252,7 +2206,8 @@ BResult MirrorClient::AllocSpace(MirrorClient::MirrorPut &param, CacheSpaceDesc 
         // 2. Apply for write cache quota.
         static std::atomic<uint64_t> ref(1);
         std::string innerKey = "BioAllocSpace" + std::to_string(ref++);
-        QosApplyParam applyParam{qosStartTimeSec, innerKey.c_str(), param.length};
+        QosApplyParam applyParam{qosStartTimeSec, innerKey.c_str(),
+            CacheSlotSize(static_cast<uint32_t>(param.length))};
         ret = mBioQos->Apply(QOS_CONCURRENCY | QOS_QUOTA, QUOTA_WRITE, applyParam, &ptEntry);
         if (LIKELY(ret == BIO_OK)) {
             // 3. Alloc write cache space.
@@ -2371,12 +2326,12 @@ void MirrorClient::ConstructPutReq(PutRequest *req, CmPtInfo &ptEntry, MirrorPut
 BResult MirrorClient::DataCopy(const char *from, uint32_t fromLen, SliceAddrDesc *addr, uint64_t *offset,
     uint32_t addrNum)
 {
-    // 检查slice内存大小是否大于等于fromLen.
+    // The descriptor exposes only payload bytes, including the final fragment.
     uint64_t totalLen = 0;
     for (uint32_t i = 0; i < addrNum; i++) {
         totalLen += addr[i].chunkLen;
     }
-    if (totalLen < fromLen) {
+    if (totalLen != fromLen) {
         return BIO_INNER_ERR;
     }
 

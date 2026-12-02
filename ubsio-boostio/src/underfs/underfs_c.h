@@ -14,7 +14,7 @@
 extern "C" {
 #endif
 
-#define MAX_KEY_SIZE (256)
+#define MAX_KEY_SIZE (257)
 typedef struct {
     char key[MAX_KEY_SIZE];
     uint32_t size;
@@ -35,6 +35,10 @@ typedef struct {
 
 typedef struct {
     const char *rootPath;
+    uint32_t slotIndex;
+    uint32_t deviceCount;
+    const char *evictionPolicy;
+    uint32_t checkIntervalSeconds;
 }LocalConfig;
 
 typedef struct {
@@ -44,6 +48,22 @@ typedef struct {
     LocalConfig localConfig;
 }UnderFsConfigInfo;
 
+typedef enum {
+    UFS_LOCAL_META_DELETE = 1,
+} UfsLocalMetaEventType;
+
+typedef struct {
+    char key[MAX_KEY_SIZE];
+    uint64_t valueLen;
+} UfsLocalKeyInfo;
+
+typedef struct {
+    uint64_t totalCapacity;
+    uint64_t usedBytes;
+} UfsStorageMetrics;
+
+typedef void (*UfsLocalMetaEventCallback)(void *context, UfsLocalMetaEventType type, const char *key);
+
 int32_t UfsInit();
 
 void UfsStop();
@@ -52,7 +72,7 @@ int32_t UfsPutWithSession(const UbsioKvObjectPut *request);
 
 int32_t UfsStatWithSession(const char *key, UbsioKvObjectStat *info);
 
-int32_t UfsPut(const char *key, const char *value, const size_t len);
+int32_t UfsPut(const char *key, char *value, size_t len, size_t capacity);
 
 int32_t UfsGet(const char *key, char *value, const size_t len, const uint64_t off);
 
@@ -68,8 +88,16 @@ int32_t UfsList(const char *prefix, ObjStatInfo **objStat, int *objNum);
 
 void UfsInitUnderFsConfig(UnderFsConfigInfo config);
 
+int32_t UfsSetLocalMetaEventCallback(UfsLocalMetaEventCallback callback, void *context);
+
+int32_t UfsResolveFilePath(const char *key, uint32_t slot, char *path, size_t capacity);
+
+int32_t UfsScanLocalKeys(UfsLocalKeyInfo **items, uint64_t *count);
+
+int32_t UfsGetStorageMetrics(UfsStorageMetrics *metrics);
+
 
 #ifdef __cplusplus
 }
 #endif
-#endif // BOOSTIO_UNDERFS_C_H
+#endif

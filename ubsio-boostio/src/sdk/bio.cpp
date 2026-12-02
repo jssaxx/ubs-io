@@ -150,6 +150,18 @@ CResult Bio::CalculateLocation(uint64_t objectId, ObjLocation &location)
     return ToCResult(gClient->CalculateLocation(objectId, mAffinity, location));
 }
 
+static CResult GetSessionBackend(bool &shared)
+{
+    shared = false;
+    if (gClient->GetMode() != STANDALONE) {
+        return RET_CACHE_OK;
+    }
+    BioUnderFsType type = BIO_UNDERFS_BUTT;
+    const CResult ret = BioGetUnderFsType(&type);
+    shared = type == BIO_UNDERFS_SHARED;
+    return ret;
+}
+
 CResult Bio::Put(const char *key, const char *value, uint64_t length, const ObjLocation &location,
     const char *session)
 {
@@ -157,21 +169,24 @@ CResult Bio::Put(const char *key, const char *value, uint64_t length, const ObjL
         return RET_CACHE_NOT_READY;
     }
 
-    if (UNLIKELY(!KeyValid(key) || value == nullptr || length == 0)) {
+    if (UNLIKELY(!KeyValid(key) || value == nullptr || length == 0 || length > CACHE_SLOT_MAX_LENGTH)) {
         CLIENT_LOG_WARN("Invalid put parameter, key or value pointers is nullptr, length:" << length << "(Mb).");
         return RET_CACHE_EPERM;
     }
 
     MirrorClient::MirrorPut param = { { mTenantId, mAffinity, mStrategy }, const_cast<char *>(key),
         const_cast<char *>(value), length, location, 0 };
+    bool shared = false;
     if (session != nullptr) {
+        const auto ret = GetSessionBackend(shared);
+        if (ret != RET_CACHE_OK) {
+            return ret;
+        }
+    }
+    if (shared) {
         const size_t sessionLength = strnlen(session, UBSIO_KV_SESSION_BUFFER_SIZE);
         if (sessionLength > UBSIO_KV_MAX_SESSION_BYTES) {
             CLIENT_LOG_WARN("Session exceeds maximum length:" << UBSIO_KV_MAX_SESSION_BYTES << ".");
-            return RET_CACHE_EPERM;
-        }
-        if (sessionLength != 0 && gClient->GetMode() != STANDALONE) {
-            CLIENT_LOG_WARN("Session Put requires standalone mode.");
             return RET_CACHE_EPERM;
         }
         param.session.length = static_cast<uint32_t>(sessionLength);
@@ -204,7 +219,7 @@ CResult Bio::AsyncPut(const char *key, const char *value, uint64_t length, const
         return RET_CACHE_NOT_READY;
     }
 
-    if (UNLIKELY(!KeyValid(key) || value == nullptr || length == 0)) {
+    if (UNLIKELY(!KeyValid(key) || value == nullptr || length == 0 || length > CACHE_SLOT_MAX_LENGTH)) {
         CLIENT_LOG_WARN("Invalid put parameter, key or value pointers is nullptr, length:" << length << "(Mb).");
         return RET_CACHE_EPERM;
     }
@@ -232,19 +247,24 @@ CResult Bio::Put(const char *key, CacheSpaceDesc &spaceInfo)
         return RET_CACHE_NOT_READY;
     }
 
-    if (UNLIKELY(!KeyValid(key) || spaceInfo.addressNum == 0 || spaceInfo.descriptorSize == 0) ||
-        UINT32_MAX - spaceInfo.address[0].size < spaceInfo.address[1].size) {
+    if (UNLIKELY(!KeyValid(key) || spaceInfo.addressNum == 0 ||
+        spaceInfo.addressNum > CACHE_SPACE_ADDRESS_SIZE || spaceInfo.descriptorSize == 0)) {
         return RET_CACHE_EPERM;
     }
 
-    // 计算本次写的总数据大小
-    uint32_t length = spaceInfo.address[0].size + spaceInfo.address[1].size;
-    if (UNLIKELY(length > IO_SIZE_4M)) {
+    uint64_t length = 0;
+    for (uint32_t i = 0; i < spaceInfo.addressNum; ++i) {
+        if (spaceInfo.address[i].size > IO_SIZE_4M - length) {
+            return RET_CACHE_EPERM;
+        }
+        length += spaceInfo.address[i].size;
+    }
+    if (UNLIKELY(length == 0)) {
         return RET_CACHE_EPERM;
     }
     CLIENT_LOG_TRACE("Put value with space key:" << key << ", location0:" << spaceInfo.loc.location[0] <<
         ", location1:" << spaceInfo.loc.location[1] << ", addr num:" << spaceInfo.addressNum << ", addr0 size:" <<
-        spaceInfo.address[0].size << ", addr1 size:" << spaceInfo.address[1].size << ", length:" << length << ".");
+        spaceInfo.address[0].size << ", length:" << length << ".");
 
     StatisticPutIoSize(length);
     MirrorClient::MirrorPut param = { { mTenantId, mAffinity, mStrategy }, const_cast<char *>(key),
@@ -411,7 +431,8 @@ CResult Bio::Load(LoadPara &para, const ObjLocation location, const BioLoadCallb
         return RET_CACHE_NOT_READY;
     }
 
-    if (UNLIKELY(!KeyValid(para.key) || context == nullptr || para.offset != 0 || para.length == 0)) {
+    if (UNLIKELY(!KeyValid(para.key) || context == nullptr || para.offset != 0 ||
+        para.length == 0 || para.length > CACHE_SLOT_MAX_LENGTH)) {
         CLIENT_LOG_ERROR("Invalid load parameter, key:" << para.key << ".");
         return RET_CACHE_EPERM;
     }
@@ -473,7 +494,15 @@ CResult Bio::Stat(const char *key, const ObjLocation &location, ObjStat &stat,
         return RET_CACHE_EPERM;
     }
 
+    bool shared = false;
     if (session != nullptr) {
+        session[0] = '\0';
+        const auto ret = GetSessionBackend(shared);
+        if (ret != RET_CACHE_OK) {
+            return ret;
+        }
+    }
+    if (shared) {
         BatchObjStat result{};
         ObjLocation mutableLocation = location;
         constexpr uint32_t SINGLE_STAT_COUNT = 1;
@@ -610,6 +639,10 @@ CResult Bio::AllocSpace(uint64_t objectId, uint64_t length, CacheSpaceDesc &spac
 {
     if (UNLIKELY(!gClient->Ready())) {
         return RET_CACHE_NOT_READY;
+    }
+
+    if (UNLIKELY(length == 0 || length > CACHE_SLOT_MAX_LENGTH)) {
+        return RET_CACHE_EPERM;
     }
 
     ObjLocation location;
@@ -829,6 +862,18 @@ CResult BioGetUnderFsType(BioUnderFsType *type)
     }
     *type = value;
     return RET_CACHE_OK;
+}
+
+CResult BioGetConfigInfo(BioConfigInfo *info)
+{
+    if (info == nullptr || info->structSize < BioConfigInfoMinSize(info->fields) || info->fields == 0 ||
+        (info->fields & ~BIO_CONFIG_SUPPORTED_FIELDS) != 0) {
+        return RET_CACHE_EPERM;
+    }
+    if (gClient == nullptr || !gClient->Ready()) {
+        return RET_CACHE_NOT_READY;
+    }
+    return ToCResult(agent::BioClientAgent::Instance()->GetConfigInfo(*info));
 }
 
 CResult BioRegisterMetaEventCallback(UbsioMetaEventCallbackC callback, void *context)

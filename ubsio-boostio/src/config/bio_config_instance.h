@@ -15,6 +15,7 @@
 
 #include "bio_config.h"
 #include "bio_err.h"
+#include "bio_file_eviction_policy.h"
 #include "bio_underfs_type.h"
 
 namespace ock {
@@ -48,6 +49,7 @@ const auto CM_ZK_HOST = std::make_pair("ubsio.cm.zk_host", "127.0.0.1:2181");
 const auto CM_NODE_REGISTER_TIMEOUT = std::make_pair("ubsio.cm.register_timeout_sec", 30);
 const auto CM_NODE_REGISTER_PERM_TIMEOUT = std::make_pair("ubsio.cm.register_perm_timeout_sec", 60);
 
+const auto NDS_ENABLED = std::make_pair("ubsio.nds.enabled", "false");
 const auto BIO_TRACE_ENABLE = std::make_pair("ubsio.trace.enable", "true");
 
 const auto DATA_CRC_ENABLE = std::make_pair("ubsio.data.crc.enable", "false");
@@ -107,7 +109,11 @@ const auto UNDERFS_CEPH_POOL = std::make_pair("ubsio.underfs.ceph.pool", "0:jfsp
 
 const auto UNDERFS_HDFS_NAMENODE = std::make_pair("ubsio.underfs.hdfs.name_node", "default:0");
 const auto UNDERFS_HDFS_WORKING_PATH = std::make_pair("ubsio.underfs.hdfs.working_path", "/hdfs");
-const auto UNDERFS_LOCAL_ROOT_PATH = std::make_pair("ubsio.underfs.local.root_path", "/mnt/a800/kv");
+const auto UNDERFS_ROOT_PATH = std::make_pair("ubsio.underfs.root_path", "/mnt/kv");
+const auto UNDERFS_EVICTION_POLICY =
+    std::make_pair("ubsio.underfs.eviction.policy", FileEvictionPolicyName(FileEvictionPolicyType::LRU));
+const auto UNDERFS_CHECK_INTERVAL =
+    std::make_pair("ubsio.underfs.eviction.check_interval_seconds", 10);
 const auto UNDERFS_BATCH_READ_WORKER_NUM = std::make_pair("ubsio.underfs.batch_read.worker_num", 8);
 
 const auto PROMETHEUS_ENABLE = std::make_pair("ubsio.prometheus.enable", "false");
@@ -184,6 +190,7 @@ public:
         uint32_t bdmSyncWorkerNum = 16;
         uint32_t standaloneDeviceCount = 1;
         bool standaloneForceNewDisk = false;
+        bool ndsEnabled = false;
         uint32_t workScene = 0;
         uint32_t workIoAlignSize = 1;
         uint32_t workIoTimeOut = 60;
@@ -228,6 +235,12 @@ public:
 
     struct LocalConfig {
         std::string rootPath;
+        // Runtime storage slot assigned by the standalone lease; direct UnderFS defaults to slot 0.
+        uint32_t slotIndex = 0;
+        // Configured ubsio.standalone.device_count, independent of lazily allocated slots.
+        uint32_t deviceCount = 1;
+        FileEvictionPolicyType evictionPolicy = FileEvictionPolicyType::LRU;
+        uint32_t checkIntervalSeconds = 10;
     };
 
     struct UnderFsConfig {
@@ -283,6 +296,8 @@ public:
     {
         return mUnderFsConfig;
     }
+
+    BResult GetConfigInfo(BioConfigInfo &info, uint32_t localFileSlotIndex);
 
     void SetStandaloneDeviceInfo(uint32_t deviceId);
 

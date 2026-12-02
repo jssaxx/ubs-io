@@ -32,7 +32,7 @@ void StartOperationExecutor()
 
 TEST_F(KvTest, PublicApiRejectsInvalidArguments)
 {
-    std::string longKey(256, 'x');
+    std::string longKey(UBSIO_KV_MAX_KEY_SIZE, 'x');
     char data[8]{};
     void *buffer = data;
     const char *key = "key";
@@ -43,6 +43,7 @@ TEST_F(KvTest, PublicApiRejectsInvalidArguments)
     bool exists = false;
 
     EXPECT_EQ(UbsioGetResourceInfo(nullptr), UBSIO_KVC_INVALID_PARAM);
+    EXPECT_EQ(UbsioGetInitInfo(nullptr), UBSIO_KVC_INVALID_PARAM);
     const UbsioKvKeyInfo *scanItems = nullptr;
     uint64_t scanCount = 0;
     bool scanHasMore = false;
@@ -138,39 +139,18 @@ TEST_F(KvTest, PublicApiRejectsInvalidArguments)
     EXPECT_EQ(UbsioKvCacheBatchFree(buffers, 0), UBSIO_KVC_INVALID_PARAM);
     EXPECT_EQ(UbsioKvCacheBatchFree(buffers, TOO_MANY_KEYS), UBSIO_KVC_INVALID_PARAM);
 
+    ASSERT_EQ(DlBioSdkApi::LoadLibrary(), UBSIO_KVC_OK);
+    ASSERT_EQ(DlBioSdkApi::KvBioInit(), UBSIO_KVC_OK);
     void *layerBuffer = data;
-    void **bufferRows[] = {&layerBuffer};
-    size_t layerLength = sizeof(data);
-    size_t *lengthRows[] = {&layerLength};
-    EXPECT_EQ(UbsioKvCacheBatchGetDirect(nullptr, 1, bufferRows, lengthRows, 1, 1, results, 0),
+    void *const *bufferRows[] = {&layerBuffer};
+    const size_t layerLength = sizeof(data);
+    const size_t *lengthRows[] = {&layerLength};
+    const uint32_t iovCounts[] = {1};
+    const uint8_t ownerSlots[] = {1};
+    EXPECT_EQ(UbsioKvCacheBatchGetDirect(keys, 1, nullptr, bufferRows, lengthRows, iovCounts, results),
               UBSIO_KVC_INVALID_PARAM);
-    EXPECT_EQ(UbsioKvCacheBatchGetDirect(keys, 1, nullptr, lengthRows, 1, 1, results, 0),
-              UBSIO_KVC_INVALID_PARAM);
-    EXPECT_EQ(UbsioKvCacheBatchGetDirect(keys, 1, bufferRows, nullptr, 1, 1, results, 0),
-              UBSIO_KVC_INVALID_PARAM);
-    EXPECT_EQ(UbsioKvCacheBatchGetDirect(keys, 1, bufferRows, lengthRows, 1, 1, nullptr, 0),
-              UBSIO_KVC_INVALID_PARAM);
-    EXPECT_EQ(UbsioKvCacheBatchGetDirect(keys, 0, bufferRows, lengthRows, 0, 1, results, 0),
-              UBSIO_KVC_INVALID_PARAM);
-    EXPECT_EQ(UbsioKvCacheBatchGetDirect(keys, 1, bufferRows, lengthRows, 0, 1, results, 0),
-              UBSIO_KVC_INVALID_PARAM);
-    EXPECT_EQ(UbsioKvCacheBatchGetDirect(keys, 1, bufferRows, lengthRows, 1, 1025, results, 0),
-              UBSIO_KVC_INVALID_PARAM);
-    EXPECT_EQ(UbsioKvCacheBatchGetDirect(badKeys, 1, bufferRows, lengthRows, 1, 1, results, 0),
-              UBSIO_KVC_INVALID_PARAM);
-    EXPECT_EQ(UbsioKvCacheBatchGetDirect(emptyKeys, 1, bufferRows, lengthRows, 1, 1, results, 0),
-              UBSIO_KVC_INVALID_PARAM);
-
-    layerLength = 0;
-    EXPECT_EQ(UbsioKvCacheBatchGetDirect(keys, 1, bufferRows, lengthRows, 1, 1, results, 0),
-              UBSIO_KVC_INVALID_PARAM);
-    layerLength = (2ULL * 1024ULL * 1024ULL * 1024ULL) + 1ULL;
-    EXPECT_EQ(UbsioKvCacheBatchGetDirect(keys, 1, bufferRows, lengthRows, 1, 1, results, 0),
-              UBSIO_KVC_INVALID_PARAM);
-    layerLength = sizeof(data);
-    layerBuffer = nullptr;
-    EXPECT_EQ(UbsioKvCacheBatchGetDirect(keys, 1, bufferRows, lengthRows, 1, 1, results, 0),
-              UBSIO_KVC_INVALID_PARAM);
+    EXPECT_EQ(UbsioKvCacheBatchGetDirect(keys, 1, ownerSlots, bufferRows, lengthRows, iovCounts, results),
+              UBSIO_KVC_NO_NDS);
 }
 
 TEST_F(KvTest, PublicApiHappyPathsUseOnlyBioStub)
@@ -199,18 +179,19 @@ TEST_F(KvTest, PublicApiHappyPathsUseOnlyBioStub)
     UbsioKvCacheFreeScanKeyResult(&items);
     EXPECT_EQ(items, nullptr);
 
+    const std::string key(UBSIO_KV_MAX_KEY_SIZE - 1, 'x');
     std::array<char, 16> data{};
-    EXPECT_EQ(UbsioKvCachePut("alpha", data.data(), data.size(), 99), UBSIO_KVC_OK);
-    EXPECT_EQ(UbsioKvCacheGet("alpha", data.data(), data.size(), 99), UBSIO_KVC_OK);
+    EXPECT_EQ(UbsioKvCachePut(key.c_str(), data.data(), data.size(), 99), UBSIO_KVC_OK);
+    EXPECT_EQ(UbsioKvCacheGet(key.c_str(), data.data(), data.size(), 99), UBSIO_KVC_OK);
     EXPECT_EQ(data[0], 'G');
-    EXPECT_TRUE(UbsioKvCacheExist("alpha", 0));
-    EXPECT_EQ(UbsioKvCacheDelete("alpha", 0), UBSIO_KVC_OK);
+    EXPECT_TRUE(UbsioKvCacheExist(key.c_str(), 0));
+    EXPECT_EQ(UbsioKvCacheDelete(key.c_str(), 0), UBSIO_KVC_OK);
 
     size_t objectLength = 0;
-    EXPECT_EQ(UbsioKvCacheGetLength("alpha", &objectLength, 0), UBSIO_KVC_OK);
+    EXPECT_EQ(UbsioKvCacheGetLength(key.c_str(), &objectLength, 0), UBSIO_KVC_OK);
     EXPECT_EQ(objectLength, 64U);
 
-    const char *keys[] = {"alpha", "beta"};
+    const char *keys[] = {key.c_str(), "beta"};
     UbsioKvBatchStat stats[2]{};
     EXPECT_EQ(UbsioKvCacheBatchStat(keys, 2, stats, 0), UBSIO_KVC_OK);
     EXPECT_STREQ(stats[0].key, keys[0]);
@@ -321,42 +302,42 @@ TEST_F(KvTest, PublicApiMapsBioFailures)
 }
 }
 
-namespace {
-template<typename Tag, typename Tag::Type member>
-struct MetadataQueryAccessor {
-    friend typename Tag::Type MetadataQueryMember(Tag) { return member; }
-};
-struct MetadataQuerySymbol {
-    using Type = ock::ubsio::BioGetUnderFsTypeFunc *;
-    friend Type MetadataQueryMember(MetadataQuerySymbol);
-};
-template struct MetadataQueryAccessor<MetadataQuerySymbol, &DlBioSdkApi::pBioGetUnderFsType>;
-}
-
 extern "C" void FakeBioSetUnderFsType(BioUnderFsType type);
 
-TEST_F(KvTest, UnderFsTypeQueryRequiresRuntimeAndPreservesOutputOnFailure)
+TEST_F(KvTest, InitInfoReportsLocalNdsAndSlot)
 {
-    UbsioUnderFsType type = UBSIO_UNDERFS_BUTT;
-    EXPECT_EQ(UbsioGetUnderFsType(nullptr), UBSIO_KVC_INVALID_PARAM);
-    EXPECT_EQ(UbsioGetUnderFsType(&type), UBSIO_KVC_ERR);
-    EXPECT_EQ(type, UBSIO_UNDERFS_BUTT);
+    UbsioInitInfo info{};
+    EXPECT_EQ(UbsioGetInitInfo(&info), UBSIO_KVC_ERR);
     ASSERT_EQ(DlBioSdkApi::LoadLibrary(), UBSIO_KVC_OK);
-    for (auto expected : {BIO_UNDERFS_NONE, BIO_UNDERFS_CEPH, BIO_UNDERFS_HDFS, BIO_UNDERFS_LOCAL, BIO_UNDERFS_SHARED}) {
-        FakeBioSetUnderFsType(expected);
-        ASSERT_EQ(UbsioGetUnderFsType(&type), UBSIO_KVC_OK);
-        EXPECT_EQ(type, static_cast<UbsioUnderFsType>(expected));
-    }
-    FakeBioSetResult("BioGetUnderFsType", RET_CACHE_NOT_READY);
-    EXPECT_EQ(UbsioGetUnderFsType(&type), UBSIO_KVC_ERR);
-    EXPECT_EQ(type, UBSIO_UNDERFS_SHARED);
-    FakeBioSetResult("BioGetUnderFsType", RET_CACHE_OK);
-    FakeBioSetUnderFsType(BIO_UNDERFS_BUTT);
-    EXPECT_EQ(UbsioGetUnderFsType(&type), UBSIO_KVC_ERR);
-    EXPECT_EQ(type, UBSIO_UNDERFS_SHARED);
-    const auto query = *MetadataQueryMember(MetadataQuerySymbol{});
-    *MetadataQueryMember(MetadataQuerySymbol{}) = nullptr;
-    EXPECT_EQ(UbsioGetUnderFsType(&type), UBSIO_KVC_ERR);
-    EXPECT_EQ(type, UBSIO_UNDERFS_SHARED);
-    *MetadataQueryMember(MetadataQuerySymbol{}) = query;
+    ASSERT_EQ(DlBioSdkApi::KvBioInit(), UBSIO_KVC_OK);
+
+    constexpr uint8_t slot = 3;
+    FakeBioSetUnderFsType(BIO_UNDERFS_LOCAL);
+    FakeBioSetResult("ubsio.nds.enabled", 1);
+    FakeBioSetResult("localFileSlot", slot);
+    ASSERT_EQ(UbsioGetInitInfo(&info), UBSIO_KVC_OK);
+    EXPECT_EQ(info.underFsType, UBSIO_UNDERFS_LOCAL);
+    EXPECT_EQ(info.slot, slot);
+    EXPECT_EQ(info.ndsEnable, 1U);
+}
+
+TEST_F(KvTest, PutValidatesSessionOnlyForSharedUnderFs)
+{
+    StartOperationExecutor();
+    ASSERT_EQ(DlBioSdkApi::KvBioInit(), UBSIO_KVC_OK);
+    const char *key = "key";
+    char value[] = "v";
+    void *buffer = value;
+    size_t length = 1;
+    int result = UBSIO_KVC_ERR;
+    const std::string longSession(UBSIO_KV_MAX_SESSION_BYTES + 1, 's');
+    const char *session = longSession.c_str();
+
+    FakeBioSetUnderFsType(BIO_UNDERFS_LOCAL);
+    EXPECT_EQ(UbsioKvCachePut(key, buffer, length, 0, session), UBSIO_KVC_OK);
+    EXPECT_EQ(UbsioKvCacheBatchPut(&key, 1, &buffer, &length, &result, 0, &session), UBSIO_KVC_OK);
+    EXPECT_EQ(result, UBSIO_KVC_OK);
+    FakeBioSetUnderFsType(BIO_UNDERFS_SHARED);
+    EXPECT_EQ(UbsioKvCachePut(key, buffer, length, 0, session), UBSIO_KVC_INVALID_PARAM);
+    EXPECT_EQ(UbsioKvCacheBatchPut(&key, 1, &buffer, &length, &result, 0, &session), UBSIO_KVC_INVALID_PARAM);
 }

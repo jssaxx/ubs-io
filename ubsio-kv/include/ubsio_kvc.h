@@ -44,14 +44,23 @@ typedef enum {
 } UbsioUnderFsType;
 #endif
 
+#ifndef UBSIO_INIT_INFO_DEFINED
+#define UBSIO_INIT_INFO_DEFINED
+typedef struct {
+    UbsioUnderFsType underFsType;
+    uint8_t slot;      /* LocalFS slot ID (1..16); 0 if there is no file route. */
+    uint8_t ndsEnable; /* 1 if the initialized backend offers an NDS read path; 0 otherwise. */
+} UbsioInitInfo;
+#endif
+
 #define UBSIO_RESOURCE_DISK_PATH_MAX_SIZE (256)
 #define UBSIO_RESOURCE_MAX_DISK_NUM (16)
 
 #ifndef UBSIO_KV_KEY_INFO_C_DEFINED
 #define UBSIO_KV_KEY_INFO_C_DEFINED
-#define UBSIO_KV_MAX_KEY_SIZE (256)
+#define UBSIO_KV_MAX_KEY_SIZE (257)
 typedef struct {
-    char key[UBSIO_KV_MAX_KEY_SIZE]; /* Null-terminated key; maximum key length is 255 bytes. */
+    char key[UBSIO_KV_MAX_KEY_SIZE]; /* Null-terminated key; maximum key length is 256 bytes. */
     uint32_t keyLen;                 /* Key length in bytes, excluding the trailing null byte. */
     uint32_t reserved;               /* Reserved for ABI extension; callers must ignore it. */
     uint64_t valueLen;               /* Object value length in bytes. */
@@ -111,12 +120,8 @@ typedef void (*UbsioMetaEventCallbackC)(void *context, const UbsioMetaEventC *ev
  */
 int32_t UbsioKvCacheInit(int32_t devId);
 
-/**
- * @brief Query the initialized UnderFS type.
- * @param type [out] Initialized UbsioUnderFsType value; unchanged on failure.
- * @return Zero on success; nonzero if the runtime or query interface is unavailable, or the pointer is invalid.
- */
-int32_t UbsioGetUnderFsType(UbsioUnderFsType *type);
+/** Query the initialized storage backend. On error, info is unchanged. */
+int32_t UbsioGetInitInfo(UbsioInitInfo *info);
 
 /**
  * @brief Get write cache and disk resource information managed by the local process.
@@ -134,7 +139,8 @@ int32_t UbsioGetResourceInfo(UbsioResourceInfo *info);
 /**
  * @brief Register metadata events for MemCache Master metadata synchronization.
  *
- * DELETE events are reported only when UnderFS is disabled; RECOVER events are reported in either mode.
+ * DELETE events report final cache eviction without UnderFS, or final local UnderFS file eviction.
+ * Cache migration into UnderFS does not report DELETE. Register before init to receive recovery events.
  * The events buffer and key pointers are only valid during the callback; the callee must copy keys if needed.
  * Passing nullptr unregisters the callback.
  */
@@ -169,14 +175,46 @@ void UbsioKvCacheFreeScanKeyResult(const UbsioKvKeyInfo **items);
 void UbsioKvCacheExit(void);
 
 /**
+ * @brief Register a KV-cache HBM region with the NDS module for P2P direct-to-HBM reads.
+ *
+ * Call after UbsioKvCacheInit (which initializes NDS when ubsio.nds.enabled=true).
+ * By default, this call registers the region with XDS before returning. Repeating
+ * a successful registration of the same address and length is idempotent.
+ * Each IOV in a registered read must fit inside one registered region.
+ * Set UBSIO_NDS_SKIP_MEM_REGISTER=1 before initialization to skip registration.
+ * In registered mode addr and length must be 512-byte aligned and the region must
+ * remain accessible until successful UbsioKvCacheUnregisterMem. In either mode, read buffers
+ * must remain accessible until the synchronous read returns.
+ *
+ * @param addr    [in] HBM region base (caller-owned)
+ * @param length  [in] region size in bytes
+ * @return 0 if successful, non-zero if NDS is unavailable/not-initialized or params invalid
+ */
+int32_t UbsioKvCacheRegisterMem(void *addr, size_t length);
+
+/**
+ * @brief Unregister a previously registered KV-cache HBM region from the NDS module.
+ *
+ * With UBSIO_NDS_SKIP_MEM_REGISTER=1, validates addr/length and returns success
+ * without calling NDS unregistration.
+ * In registered mode, unregisters the exact address and length with XDS. Other
+ * regions stay registered. On failure the caller can retry the same unregister.
+ *
+ * @param addr    [in] base address previously passed to UbsioKvCacheRegisterMem
+ * @param length  [in] region size, must match the registered length
+ * @return 0 if successful
+ */
+int32_t UbsioKvCacheUnregisterMem(void *addr, size_t length);
+
+/**
  * @brief Put data of object with key into UBS-IO KV Cache
  * This data operation default supports async
  *
- * @param key              [in] key of data, less than 256
+ * @param key              [in] key of data, less than 257
  * @param buf              [in] data to be put
  * @param length           [in] data size
  * @param flags            [in] optional flags, reserved
- * @param session          [in] Optional null-terminated Session of at most 128 bytes; NULL or empty uses ordinary mode
+ * @param session          [in] Optional Session for shared UnderFS, at most 128 bytes; other backends ignore it
  * @return 0 if successful
  */
 int32_t UbsioKvCachePut(const char *key, void *buf, size_t length, uint32_t flags,
@@ -208,7 +246,7 @@ int32_t UbsioKvCacheBatchPut(const char **keys,
  * @brief Get data of object by key from UBS-IO KV Cache
  * This data operation default supports async
  *
- * @param key              [in] key of data, less than 256
+ * @param key              [in] key of data, less than 257
  * @param buf              [in] data to be gotten
  * @param length           [in] data size
  * @param options          [in] options for get policy
@@ -236,38 +274,25 @@ int32_t UbsioKvCacheBatchGet(const char **keys,
                              uint32_t flags);
 
 /**
- * @brief Get multiple data objects by keys from UBS-IO KV Cache
- * This data operation default supports async
+ * @brief Read LocalFS values into HBM. UBSIO can fall back to pread and H2D on the same file.
  *
- * @param keys           [in] Array of keys for the data objects
- * @param keysCount      [in] Number of keys in the array
- * @param bufs           [out] Array of npu data buffers to be get
-    bufs：{
-            {key1_npu_buflayer_0, key1_npu_buflayer_1, ..., {key1_npu_buflayer_N}},
-            {key2_npu_buflayer_0, key2_npu_buflayer_1},..., {key2_npu_buflayer_N}},
-            ...,
-            {keyM_npu_buflayer_0, keyM_npu_buflayer_1},..., {keyM_npu_buflayer_N}}
-          }
- * @param length         [in] Size of data buf in data buffers
- * @param lengthsRows    [in] Number of rows in the lengths matrix
- * @param lengthsCols    [in] Number of columns in the lengths matrix
- * @param results        [out] result of data to be get in data buffers
- * @param flags          [in] Optional flags, reserved
- * @return 0 if successful
+ * @param keys        [in] Array of cache keys
+ * @param keysCount   [in] Number of keys in the batch (1-16384)
+ * @param ownerSlots  [in] Owner slot per key (1-16, as reported by UbsioGetInitInfo)
+ * @param buffers     [in] HBM buffer addresses per key
+ * @param lengths     [in] Read length in bytes per buffer. The sum for a key is read from file offset 0.
+ * @param iovCounts   [in] Number of buffers and lengths for each key
+ * @param results     [out] One BoostIO CResult per key when the call succeeds
+ * @return 0 if the batch was processed
  */
-int32_t UbsioKvCacheBatchGetDirect(const char **keys,
-                                   uint32_t keysCount,
-                                   void ***bufs,
-                                   size_t **lengths,
-                                   uint32_t lengthsRows,
-                                   uint32_t lengthsCols,
-                                   int *results,
-                                   uint32_t flags);
+int32_t UbsioKvCacheBatchGetDirect(const char *const *keys, uint32_t keysCount, const uint8_t *ownerSlots,
+                                 void *const *const *buffers, const size_t *const *lengths,
+                                 const uint32_t *iovCounts, int *results);
 
 /**
  * @brief Determine whether the key is within the UBS-IO KV Cache
  *
- * @param key              [in] key of data, less than 256
+ * @param key              [in] key of data, less than 257
  * @param flags            [in] optional flags, reserved
  * @return 0 if successfully
  */
@@ -276,7 +301,7 @@ bool UbsioKvCacheExist(const char *key, uint32_t flags);
 /**
  * @brief Determine whether the list of keys is within the UBS-IO KV Cache
  *
- * @param keys             [in] keys of data, the length of key is less than 256
+ * @param keys             [in] keys of data, the length of key is less than 257
  * @param keysCount        [in] Count of keys
  * @param results          [out] existence status list of keys in UBS-IO KV Cache
  * @return 0 if successfully
@@ -286,7 +311,7 @@ int32_t UbsioKvCacheBatchExist(const char **keys, uint32_t keysCount, bool *resu
 /**
  * @brief Delete the object with key from UBS-IO KV Cache
  *
- * @param key              [in] key of data, less than 256
+ * @param key              [in] key of data, less than 257
  * @param flags            [in] optional flags, reserved
  * @return  0 if successful
  */
@@ -306,7 +331,7 @@ int32_t UbsioKvCacheBatchDelete(const char **keys, uint32_t keysCount, int32_t *
 /**
  * @brief Get the length of object
  *
- * @param key              [in]  key of data, less than 256
+ * @param key              [in]  key of data, less than 257
  * @param length           [out] size of data
  * @param flags            [in]  optional flags, reserved
  * @return  0 if successful
@@ -331,11 +356,11 @@ int32_t UbsioKvCacheBatchGetLength(const char **keys, uint32_t keysCount, size_t
  * The request is forwarded to UBS-IO BioBatchStat in one batch. Each output entry contains the key, value size,
  * and per-key result. This API currently supports standalone mode only.
  *
- * @param keys             [in] Keys to query; each key must contain 1 to 255 bytes
+ * @param keys             [in] Keys to query; each key must contain 1 to 256 bytes
  * @param keysCount        [in] Number of keys, in the range [1, 16384]
  * @param stats            [out] Key, value size, and result for each input key
  * @param flags            [in] Reserved; must be 0
- * @param sessions         [out] Optional buffer array matching keysCount;
+ * @param sessions         [out] Optional buffer array matching keysCount; non-shared backends return empty strings;
  *                              each buffer needs UBSIO_KV_SESSION_BUFFER_SIZE bytes
  * @return 0 if the batch request is processed successfully, positive value if a batch-level error occurs
  */

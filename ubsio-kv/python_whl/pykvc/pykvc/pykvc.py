@@ -83,7 +83,7 @@ def scan_key_info() -> dict:
 def put(key, value) -> int:
     """
     Put data of object with key into UBS-IO KV Cache
-    :param key: key of data, less than 256
+    :param key: key of data, less than 257
     :param value: data to be put
     :return: 0 for success
             -1 for failed
@@ -94,7 +94,7 @@ def put(key, value) -> int:
 def get(key, value) -> int:
     """
     Get data of object by key from UBS-IO KV Cache
-    :param key: key of data, less than 256
+    :param key: key of data, less than 257
     :param value: data to be gotten
     :return: 0 for success
             -1 for failed
@@ -105,7 +105,7 @@ def get(key, value) -> int:
 def delete(key) -> int:
     """
     Delete the object with key from UBS-IO KV Cache
-    :param key: key of data, less than 256
+    :param key: key of data, less than 257
     :return: 0 for success
             -1 for failed
     """
@@ -115,7 +115,7 @@ def delete(key) -> int:
 def exist(key) -> int:
     """
     Determine whether the key is within the UBS-IO KV Cache
-    :param key: key of data, less than 256
+    :param key: key of data, less than 257
     :return: 0 for success
             -1 for failed
     """
@@ -125,7 +125,7 @@ def exist(key) -> int:
 def get_length(key) -> int:
     """
     Get length of key data from UBS-IO KV Cache
-    :param key: key of data, less than 256
+    :param key: key of data, less than 257
     :return: length of key data
              0 for key get length failed
     """
@@ -229,14 +229,13 @@ def nds_unregmem(addr, length) -> int:
     return NdsUnregmem(addr, length)
 
 
-def nds_read(key: str, buffers: list[int], sizes: list[int]) -> int:
-    """
-    UnRegister NDS memory.
-    :return: 0 for success
-            -1 for failed
-    """
-    return NdsRead(key, buffers, sizes)
+def nds_read(key: str, owner_slot: int, buffers: list[int], sizes: list[int]) -> int:
+    """Read a LocalFS key into HBM and return its BoostIO result."""
+    return NdsRead(key, owner_slot, buffers, sizes)
 
 
-def nds_batch_read(keys: list[str], buffers: list[list[int]], sizes: list[list[int]]) -> list[int]:
-    return NdsBatchRead(keys, buffers, sizes)
+def nds_batch_read(
+    keys: list[str], owner_slots: list[int], buffers: list[list[int]], sizes: list[list[int]]
+) -> list[int]:
+    """Read LocalFS keys into HBM and return one BoostIO result per key."""
+    return NdsBatchRead(keys, owner_slots, buffers, sizes)

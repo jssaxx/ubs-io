@@ -19,6 +19,7 @@
 #include "dl_ceph_system.h"
 #include "hdfs_system.h"
 #include "local_system.h"
+#include "shared_system.h"
 #include "bio_ref.h"
 
 namespace ock {
@@ -33,7 +34,9 @@ public:
             case BIO_UNDERFS_HDFS:
                 return std::make_shared<HdfsSystem>();
             case BIO_UNDERFS_LOCAL:
+                return std::make_shared<LocalSystem>();
             case BIO_UNDERFS_SHARED:
+                return std::make_shared<SharedSystem>();
             default:
                 return std::make_shared<LocalSystem>();
         }

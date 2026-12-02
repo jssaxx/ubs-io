@@ -31,9 +31,66 @@ void UfsStop()
     UnderFs::Instance()->Stop();
 }
 
-int32_t UfsPut(const char *key, const char *value, const size_t len)
+int32_t UfsPut(const char *key, char *value, size_t len, size_t capacity)
 {
-    return UnderFs::Instance()->Put(key, value, len);
+    auto fs = UnderFs::Instance();
+    if (capacity != 0 && UnderFsConfig::Instance()->GetUnderFsConfig().underFsType == BIO_UNDERFS_LOCAL) {
+        auto *local = dynamic_cast<LocalSystem *>(fs.get());
+        return local == nullptr ? BIO_NOT_READY : local->Put(key, value, len, capacity);
+    }
+    return fs->Put(key, value, len);
+}
+
+int32_t UfsSetLocalMetaEventCallback(UfsLocalMetaEventCallback callback, void *context)
+{
+    if (UNLIKELY(UnderFsConfig::Instance()->GetUnderFsConfig().underFsType != BIO_UNDERFS_LOCAL)) {
+        return BIO_INVALID_PARAM;
+    }
+    auto local = std::dynamic_pointer_cast<LocalSystem>(UnderFs::Instance());
+    if (UNLIKELY(local == nullptr)) {
+        return BIO_NOT_READY;
+    }
+    local->SetMetaEventCallback(callback, context);
+    return BIO_OK;
+}
+
+int32_t UfsResolveFilePath(const char *key, uint32_t slot, char *path, size_t capacity)
+{
+    if (UnderFsConfig::Instance()->GetUnderFsConfig().underFsType != BIO_UNDERFS_LOCAL) {
+        return BIO_INVALID_PARAM;
+    }
+    auto local = std::dynamic_pointer_cast<LocalSystem>(UnderFs::Instance());
+    return local ? local->ResolvePath(key, slot, path, capacity) : BIO_NOT_READY;
+}
+
+int32_t UfsScanLocalKeys(UfsLocalKeyInfo **items, uint64_t *count)
+{
+    if (UNLIKELY(items == nullptr || count == nullptr)) {
+        return BIO_INVALID_PARAM;
+    }
+    *items = nullptr;
+    *count = 0;
+    if (UNLIKELY(UnderFsConfig::Instance()->GetUnderFsConfig().underFsType != BIO_UNDERFS_LOCAL)) {
+        return BIO_INVALID_PARAM;
+    }
+    auto local = std::dynamic_pointer_cast<LocalSystem>(UnderFs::Instance());
+    if (UNLIKELY(local == nullptr)) {
+        return BIO_NOT_READY;
+    }
+    return local->ScanKeys(items, count);
+}
+
+int32_t UfsGetStorageMetrics(UfsStorageMetrics *metrics)
+{
+    if (UNLIKELY(metrics == nullptr ||
+        UnderFsConfig::Instance()->GetUnderFsConfig().underFsType != BIO_UNDERFS_LOCAL)) {
+        return BIO_INVALID_PARAM;
+    }
+    auto local = std::dynamic_pointer_cast<LocalSystem>(UnderFs::Instance());
+    if (UNLIKELY(local == nullptr)) {
+        return BIO_NOT_READY;
+    }
+    return local->GetStorageMetrics(*metrics);
 }
 
 int32_t UfsGet(const char *key, char *value, const size_t len, const uint64_t off)
@@ -103,6 +160,12 @@ void UfsInitUnderFsConfig(UnderFsConfigInfo config)
     bioConfig.hdfsConfig.nameNode = config.hdfsConfig.nameNode;
     bioConfig.hdfsConfig.workingPath = config.hdfsConfig.workingPath;
     bioConfig.localConfig.rootPath = config.localConfig.rootPath;
+    if (bioConfig.underFsType == BIO_UNDERFS_LOCAL) {
+        bioConfig.localConfig.slotIndex = config.localConfig.slotIndex;
+        bioConfig.localConfig.deviceCount = config.localConfig.deviceCount;
+        bioConfig.localConfig.evictionPolicy = ParseFileEvictionPolicy(config.localConfig.evictionPolicy);
+        bioConfig.localConfig.checkIntervalSeconds = config.localConfig.checkIntervalSeconds;
+    }
     UnderFs::InitUnderFsConfig(bioConfig);
 }
 

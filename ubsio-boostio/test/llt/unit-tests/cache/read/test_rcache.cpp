@@ -86,16 +86,20 @@ static auto rWriter = [](const SlicePtr &from, const SlicePtr &to) -> BResult {
 
 TEST_F(TestRCache, test_rcache_put_ok)
 {
-    LOG_INFO("test_rcache_put_ok");
+    constexpr uint16_t pt = 14;
+    DaemonConfigGuard guard;
+    guard.Get().hasDiskCache = true;
+    ASSERT_EQ(gRCacheManager->CreateRCache(pt, G_PT_V, 0), BIO_OK);
     uint64_t len = strlen(G_VALUE) + 1;
     WCacheSlicePtr slicePtr = nullptr;
-    auto ret = gRCacheManager->AllocResources(G_PT_ID, len, slicePtr);
+    auto ret = gRCacheManager->AllocResources(pt, len, slicePtr);
     EXPECT_EQ(ret, BIO_OK);
+    ASSERT_NE(slicePtr, nullptr);
     EXPECT_EQ(slicePtr->GetLength(), len);
     ret = gSlicerOperator.Copy(G_VALUE, slicePtr.Get());
     EXPECT_EQ(ret, BIO_OK);
 
-    ret = gRCacheManager->Put(G_PT_ID, G_KEY, slicePtr);
+    ret = gRCacheManager->Put(pt, G_KEY, slicePtr);
     EXPECT_EQ(ret, BIO_OK);
 
     uint64_t totalCap = 0;
@@ -106,22 +110,23 @@ TEST_F(TestRCache, test_rcache_put_ok)
     EXPECT_EQ(ret, BIO_OK);
 
     // evict memory data to disk
-    uint64_t needEvictData = len;
+    uint64_t needEvictData = CacheSlotSize(len);
     uint64_t haveEvictData = 0;
-    gRCacheManager->GetRCacheInstanceByPtId(G_PT_ID)->EvictMemData(needEvictData, haveEvictData);
+    ret = gRCacheManager->GetRCacheInstanceByPtId(pt)->EvictMemData(needEvictData, haveEvictData);
     EXPECT_EQ(ret, BIO_OK);
     EXPECT_EQ(needEvictData, haveEvictData);
 
     // evict disk data to underfs
-    gRCacheManager->GetRCacheInstanceByPtId(G_PT_ID)->EvictDiskData(needEvictData, haveEvictData);
+    ret = gRCacheManager->GetRCacheInstanceByPtId(pt)->EvictDiskData(needEvictData, haveEvictData);
     EXPECT_EQ(ret, BIO_OK);
     EXPECT_EQ(needEvictData, haveEvictData);
 
-    ret = gRCacheManager->Delete(G_PT_ID, G_KEY);
+    ret = gRCacheManager->Delete(pt, G_KEY);
     EXPECT_EQ(ret, BIO_NOT_EXISTS);
 
-    ret = Cache::Instance().Delete(G_PT_ID, G_KEY);
+    ret = Cache::Instance().Delete(pt, G_KEY);
     EXPECT_EQ(ret, BIO_OK);
+    EXPECT_EQ(gRCacheManager->DeleteRCache(pt), BIO_OK);
 }
 
 TEST_F(TestRCache, test_bio_server_expire_clear)
@@ -198,6 +203,48 @@ TEST_F(TestRCache, test_rcache_get_ok)
     EXPECT_EQ(ret, BIO_OK);
 }
 
+TEST_F(TestRCache, test_rcache_get_crc_error_releases_chunk_lock)
+{
+    constexpr uint16_t pt = 15;
+    DaemonConfigGuard guard;
+    guard.Get().enableCrc = true;
+    guard.Get().hasDiskCache = false;
+    ASSERT_EQ(gRCacheManager->CreateRCache(pt, G_PT_V, 0), BIO_OK);
+
+    const uint64_t len = strlen(G_VALUE) + 1;
+    WCacheSlicePtr slicePtr = nullptr;
+    ASSERT_EQ(gRCacheManager->AllocResources(pt, len, slicePtr), BIO_OK);
+    ASSERT_NE(slicePtr, nullptr);
+    ASSERT_EQ(gSlicerOperator.Copy(G_VALUE, slicePtr.Get()), BIO_OK);
+
+    uint32_t validCrc = 0;
+    ASSERT_EQ(slicePtr->CalculateDataCrc(validCrc, 0, len), BIO_OK);
+    slicePtr->SetDataCrc(validCrc ^ 1U);
+
+    const Key key = "test_rcache_crc_unlock";
+    ASSERT_EQ(gRCacheManager->Put(pt, key, slicePtr), BIO_OK);
+
+    std::vector<char> buffer(len);
+    FlowAddr flowAddr;
+    flowAddr.chunkId = reinterpret_cast<uint64_t>(buffer.data());
+    flowAddr.chunkOffset = 0;
+    flowAddr.chunkLen = len;
+    std::vector<FlowAddr> addrVec = { flowAddr };
+    RCacheSlicePtr readSlicePtr = MakeRef<RCacheSlice>(pt, len, addrVec, FLOW_MEMORY);
+    ASSERT_NE(readSlicePtr, nullptr);
+
+    uint64_t realLen = 0;
+    EXPECT_EQ(gRCacheManager->Get(pt, key, 0, readSlicePtr, rWriter, realLen), BIO_CRC_ERR);
+    EXPECT_EQ(gRCacheManager->Delete(pt, key), BIO_OK);
+
+    uint64_t haveEvictData = 0;
+    auto rcache = gRCacheManager->GetRCacheInstanceByPtId(pt);
+    ASSERT_NE(rcache, nullptr);
+    EXPECT_EQ(rcache->EvictMemData(CacheSlotSize(len), haveEvictData), BIO_OK);
+    EXPECT_EQ(haveEvictData, CacheSlotSize(len));
+    EXPECT_EQ(gRCacheManager->DeleteRCache(pt), BIO_OK);
+}
+
 TEST_F(TestRCache, test_rcache_load_ok)
 {
     LOG_INFO("test_rcache_load_ok");
@@ -249,9 +296,22 @@ TEST_F(TestRCache, test_rcache_without_disk_cache_evict_memory_to_discard)
 
     uint64_t len = strlen(G_VALUE) + 1;
     WCacheSlicePtr slicePtr = nullptr;
+    // A failed reservation before a live one leaves a gap. A failed tail
+    // reservation can be rolled back and reused immediately.
+    WCacheSlicePtr abandoned;
+    ASSERT_EQ(gRCacheManager->AllocResources(G_OPTIONAL_SSD_PT_ID, 513, abandoned), BIO_OK);
     ret = gRCacheManager->AllocResources(G_OPTIONAL_SSD_PT_ID, len, slicePtr);
     EXPECT_EQ(ret, BIO_OK);
     ASSERT_NE(slicePtr, nullptr);
+    EXPECT_EQ(slicePtr->GetOffsetInFlow(), abandoned->GetOffsetInFlow() + 1024);
+    abandoned = nullptr;
+    WCacheSlicePtr tail;
+    ASSERT_EQ(gRCacheManager->AllocResources(G_OPTIONAL_SSD_PT_ID, 513, tail), BIO_OK);
+    uint64_t tailOffset = tail->GetOffsetInFlow();
+    tail = nullptr;
+    ASSERT_EQ(gRCacheManager->AllocResources(G_OPTIONAL_SSD_PT_ID, 1, tail), BIO_OK);
+    EXPECT_EQ(tail->GetOffsetInFlow(), tailOffset);
+    tail = nullptr;
     ret = gSlicerOperator.Copy(G_VALUE, slicePtr.Get());
     EXPECT_EQ(ret, BIO_OK);
 
@@ -262,9 +322,9 @@ TEST_F(TestRCache, test_rcache_without_disk_cache_evict_memory_to_discard)
     uint64_t haveEvictData = 0;
     auto rcache = gRCacheManager->GetRCacheInstanceByPtId(G_OPTIONAL_SSD_PT_ID);
     ASSERT_NE(rcache, nullptr);
-    ret = rcache->EvictMemData(len, haveEvictData);
+    ret = rcache->EvictMemData(CacheSlotSize(len), haveEvictData);
     EXPECT_EQ(ret, BIO_OK);
-    EXPECT_EQ(haveEvictData, len);
+    EXPECT_EQ(haveEvictData, CacheSlotSize(len));
 
     std::vector<char> buffer(len);
     FlowAddr flowAddr;

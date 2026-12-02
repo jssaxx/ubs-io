@@ -22,21 +22,25 @@
 
 namespace ock {
 namespace bio {
+// Older sectors leave the last four bytes before offset zeroed.
+constexpr uint32_t WFLOW_SESSION_MAGIC = 0x53494431; // SID1
+
 struct WFlowSliceMeta {
     char key[MAX_KEY_SIZE];
+    char reserved[NO_512 - NO_32 - MAX_KEY_SIZE - sizeof(uint32_t) * 2 - UBSIO_KV_MAX_SESSION_BYTES];
     uint32_t sessionLen;
     char sessionId[UBSIO_KV_MAX_SESSION_BYTES];
-    char reserved[NO_512 - NO_32 - MAX_KEY_SIZE - sizeof(uint32_t) - UBSIO_KV_MAX_SESSION_BYTES];
+    uint32_t sessionMagic;
     uint64_t offset;
     uint64_t length;
     uint64_t magic;
     uint64_t hasEvict;
 };
 
-static_assert(sizeof(WFlowSliceMeta) == NO_512, "WFlow metadata must occupy one 512-byte sector.");
+static_assert(sizeof(WFlowSliceMeta) == CACHE_SLOT_ALIGNMENT, "WCache metadata must fit one sector");
 
 struct WFlowCompactSliceMeta {
-    char key[NO_256];
+    char key[MAX_KEY_SIZE];
 };
 
 enum WCacheTierType {
@@ -144,7 +148,7 @@ private:
     BResult ToFlowType(WCacheTierType tier, FlowType &flowType);
     static BResult GetSlice(const FlowPtr &flow, const SliceKey &sliceKey, WCacheSlicePtr &slice,
         bool existingOnly = false);
-    static BResult GetSlice(const FlowPtr &flow, uint64_t offset, uint64_t index, uint64_t length,
+    BResult GetSlice(const FlowPtr &flow, uint64_t offset, uint64_t index, uint64_t length,
         WCacheSlicePtr &slice, bool existingOnly = false);
 
 private:

@@ -31,8 +31,9 @@ else()
 endif()
 
 get_target_property(HCOM_BOUNDSCHECK_INCLUDE boundscheck_lib INTERFACE_INCLUDE_DIRECTORIES)
+# Prefer the staged copy so HCOM links the same runtime that the package ships.
 find_library(HCOM_BOUNDSCHECK_LIBRARY NAMES boundscheck
-    PATHS /usr/lib64 /usr/lib ${PROJECT_3RDPARTY_BIN_DIR}/libboundscheck/lib)
+    PATHS ${PROJECT_3RDPARTY_BIN_DIR}/libboundscheck/lib /usr/lib64 /usr/lib)
 if(NOT HCOM_BOUNDSCHECK_LIBRARY)
     message(FATAL_ERROR "HCOM requires the BoostIO boundscheck runtime")
 endif()

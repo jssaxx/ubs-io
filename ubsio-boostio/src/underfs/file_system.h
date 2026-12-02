@@ -77,14 +77,22 @@ public:
 
     virtual BResult List(const char *prefix, std::unordered_map<std::string, ObjStat> &objStat) = 0;
 
-    virtual BResult PutWithSession(const UbsioKvObjectPut &)
+    virtual BResult PutWithSession(const UbsioKvObjectPut &request)
     {
-        return BIO_ERR;
+        if (request.size > SIZE_MAX) {
+            return BIO_INVALID_PARAM;
+        }
+        return Put(request.key, static_cast<const char *>(request.value), static_cast<size_t>(request.size));
     }
 
-    virtual BResult StatWithSession(const char *, UbsioKvObjectStat &)
+    virtual BResult StatWithSession(const char *key, UbsioKvObjectStat &info)
     {
-        return BIO_ERR;
+        ObjStat status{};
+        info = {};
+        const BResult ret = Stat(key, status);
+        info.result = ret;
+        info.size = status.size;
+        return ret;
     }
 
 protected:

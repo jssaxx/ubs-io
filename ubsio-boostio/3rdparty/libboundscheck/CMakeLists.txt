@@ -1,6 +1,7 @@
 # --- 路径设置 ---
 set(SOURCE_DIR ${PROJECT_3RDPARTY_SRC_DIR}/libboundscheck/libboundscheck)
 set(LIBBOUNDCHECK_INSTALL_DIR "${PROJECT_3RDPARTY_BIN_DIR}/libboundscheck")
+set(LIBBOUNDCHECK_STAGED_LIBRARY "${LIBBOUNDCHECK_INSTALL_DIR}/lib/libboundscheck.so")
 
 message(STATUS "LIBBOUNDCHECK_INSTALL_DIR: ${LIBBOUNDCHECK_INSTALL_DIR}")
 
@@ -47,7 +48,27 @@ if(NOT LIBBOUNDCHECK_FINAL_INCLUDE OR NOT LIBBOUNDCHECK_FINAL_LIBRARY)
     file(COPY ${SOURCE_DIR}/include/ DESTINATION ${LIBBOUNDCHECK_INSTALL_DIR}/include)
 
     set(LIBBOUNDCHECK_FINAL_INCLUDE "${LIBBOUNDCHECK_INSTALL_DIR}/include")
-    set(LIBBOUNDCHECK_FINAL_LIBRARY "${LIBBOUNDCHECK_INSTALL_DIR}/lib/libboundscheck.so")
+    set(LIBBOUNDCHECK_FINAL_LIBRARY "${LIBBOUNDCHECK_STAGED_LIBRARY}")
+else()
+    # 系统已安装 libboundscheck 时不再编译，但仍要把运行库放到打包目录，
+    # 否则 dist/lib 库包和 tar 软件包会缺少该三方依赖。
+    get_filename_component(LIBBOUNDCHECK_SYSTEM_LIBRARY_REAL
+            "${LIBBOUNDCHECK_FINAL_LIBRARY}" REALPATH)
+    get_filename_component(LIBBOUNDCHECK_STAGED_LIBRARY_REAL
+            "${LIBBOUNDCHECK_STAGED_LIBRARY}" REALPATH)
+    if(NOT "${LIBBOUNDCHECK_SYSTEM_LIBRARY_REAL}" STREQUAL "${LIBBOUNDCHECK_STAGED_LIBRARY_REAL}")
+        message(STATUS "Staging system libboundscheck: ${LIBBOUNDCHECK_SYSTEM_LIBRARY_REAL}")
+        file(MAKE_DIRECTORY "${LIBBOUNDCHECK_INSTALL_DIR}/lib")
+        execute_process(
+                COMMAND ${CMAKE_COMMAND} -E copy "${LIBBOUNDCHECK_SYSTEM_LIBRARY_REAL}"
+                        "${LIBBOUNDCHECK_STAGED_LIBRARY}"
+                RESULT_VARIABLE LIBBOUNDCHECK_STAGE_RESULT
+        )
+        if(NOT LIBBOUNDCHECK_STAGE_RESULT EQUAL 0)
+            message(FATAL_ERROR "Failed to copy system libboundscheck to ${LIBBOUNDCHECK_STAGED_LIBRARY}!")
+        endif()
+    endif()
+    set(LIBBOUNDCHECK_FINAL_LIBRARY "${LIBBOUNDCHECK_STAGED_LIBRARY}")
 endif()
 
 if(NOT TARGET boundscheck_lib)

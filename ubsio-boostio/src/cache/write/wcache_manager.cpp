@@ -11,6 +11,7 @@
  */
 
 #include "wcache_manager.h"
+#include "ufs_helper.h"
 #include "flow_manager.h"
 #include <algorithm>
 #include <iterator>
@@ -207,6 +208,10 @@ void WCacheManager::Exit()
         mGlobalEvictQueues.clear();
     }
 
+    // Stop file eviction producers before draining and stopping the metadata reporter.
+    if (BioConfig::Instance()->GetUnderFsConfig().underFsType == BIO_UNDERFS_LOCAL) {
+        UfsHelper::Instance()->Stop();
+    }
     FlushMetaEvents();
     if (mMetaReportService != nullptr) {
         mMetaReportService->Stop();
@@ -536,7 +541,7 @@ BResult WCacheManager::Put(const Key &key, const WCacheSlicePtr &slice, const Sl
     bool isDegrade)
 {
     ChkTrue(key != nullptr, BIO_INVALID_PARAM, "Key is nullptr.");
-    ChkTrue(strlen(key) < NO_256, BIO_INVALID_PARAM, "Key length more 256.");
+    ChkTrue(strlen(key) < KEY_MAX_SIZE, BIO_INVALID_PARAM, "Key length more 256.");
     ChkTrue(slice != nullptr, BIO_INVALID_PARAM, "Slice is nullptr.");
     ChkTrue(sliceReader != nullptr, BIO_INVALID_PARAM, "Slice reader is nullptr.");
     // 1. Get write cache flow instance.
@@ -725,7 +730,9 @@ BResult WCacheManager::Stat(uint16_t ptId, const Key &key, CacheObjStat &cacheOb
     if (sliceRef != nullptr) {
         cacheObjStat.size = sliceRef->GetSlice()->GetLength();
         cacheObjStat.time = time(nullptr);
-        cacheObjStat.sessionId = sliceRef->GetSlice()->GetSessionId();
+        if (cacheObjStat.withSession) {
+            cacheObjStat.sessionId = sliceRef->GetSlice()->GetSessionId();
+        }
         sliceRef->Release();
         return BIO_OK;
     }

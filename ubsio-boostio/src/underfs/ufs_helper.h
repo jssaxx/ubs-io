@@ -14,13 +14,19 @@
 #define BOOSTIO_UFS_HELPER_H
 
 #include <string>
+#include <cstdlib>
+#include <memory>
 #include <unordered_map>
 #include <functional>
+#include <mutex>
+#include <utility>
+#include <vector>
 #include <dlfcn.h>
 #include "bio_err.h"
 #include "bio_types.h"
 #include "underfs_c.h"
 #include "bio_trace.h"
+#include "bio_meta_event.h"
 
 namespace ock {
 namespace bio {
@@ -65,7 +71,7 @@ namespace bio {
                 LOG_ERROR("Failed to init operations.");
                 return BIO_UFS_IOERR;
             }
-            UnderFsConfigInfo underFsConfigInfo;
+            UnderFsConfigInfo underFsConfigInfo{};
             underFsConfigInfo.underFsType = typeName;
             underFsConfigInfo.cephConfig.cfgPath = config.cephConfig.cfgPath.c_str();
             underFsConfigInfo.cephConfig.cluster = config.cephConfig.cluster.c_str();
@@ -74,10 +80,23 @@ namespace bio {
             underFsConfigInfo.hdfsConfig.nameNode = config.hdfsConfig.nameNode.c_str();
             underFsConfigInfo.hdfsConfig.workingPath = config.hdfsConfig.workingPath.c_str();
             underFsConfigInfo.localConfig.rootPath = config.localConfig.rootPath.c_str();
+            underFsConfigInfo.localConfig.slotIndex = config.localConfig.slotIndex;
+            underFsConfigInfo.localConfig.deviceCount = config.localConfig.deviceCount;
+            underFsConfigInfo.localConfig.evictionPolicy = FileEvictionPolicyName(config.localConfig.evictionPolicy);
+            underFsConfigInfo.localConfig.checkIntervalSeconds = config.localConfig.checkIntervalSeconds;
             initUnderFsConfigOp(underFsConfigInfo);
+            if (config.underFsType == BIO_UNDERFS_LOCAL) {
+                auto result = InitLocalExtensions();
+                if (UNLIKELY(result != BIO_OK)) {
+                    return result;
+                }
+            }
             auto ret = initOp();
             if (ret != BIO_OK) {
                 LOG_ERROR("Failed to init underfs, ret:" << ret << ".");
+                if (config.underFsType == BIO_UNDERFS_LOCAL) {
+                    Stop();
+                }
                 return ret;
             }
             LOG_DEBUG("UfsHelper init success");
@@ -90,11 +109,14 @@ namespace bio {
                 return;
             }
             stopOp();
+            std::lock_guard<std::mutex> lock(mLocalMetaMutex);
+            mLocalMetaEventCallback = nullptr;
+            std::vector<UbsIoMetaEvent>().swap(mPendingLocalMetaEvents);
         }
 
-        BResult Put(const char *key, const char *value, size_t len, const SessionIdPtr &sessionId)
+        BResult Put(const char *key, char *value, size_t len, const SessionIdPtr &sessionId)
         {
-            if (sessionId == nullptr || sessionId->empty()) {
+            if (mConfig.underFsType != BIO_UNDERFS_SHARED || sessionId == nullptr || sessionId->empty()) {
                 return Put(key, value, len);
             }
             const UbsioKvObjectPut request{key, value, static_cast<uint64_t>(len), sessionId->data(),
@@ -102,10 +124,23 @@ namespace bio {
             return PutWithSession(request);
         }
 
-        BResult Put(const char *key, const char *value, const size_t len)
+        // Replaces the callback; queued events are delivered when a callback is registered.
+        void RegLocalMetaEventCallback(UbsIoMetaEventCallback callback) noexcept
+        {
+            std::lock_guard<std::mutex> lock(mLocalMetaMutex);
+            mLocalMetaEventCallback = std::move(callback);
+            if (mLocalMetaEventCallback != nullptr) {
+                if (!mPendingLocalMetaEvents.empty()) {
+                    mLocalMetaEventCallback(mPendingLocalMetaEvents);
+                }
+                std::vector<UbsIoMetaEvent>().swap(mPendingLocalMetaEvents);
+            }
+        }
+
+        BResult Put(const char *key, char *value, size_t len, size_t capacity = 0)
         {
             BIO_TRACE_START(UFS_TRACE_PUT);
-            auto ret = putOp(key, value, len);
+            auto ret = putOp(key, value, len, capacity);
             BIO_TRACE_END(UFS_TRACE_PUT, ret);
             if (UNLIKELY(ret != BIO_OK)) {
                 LOG_ERROR("UfsHelper put failed, ret: " << ret << ", key: " << key << ", len: " << len << ".");
@@ -142,6 +177,38 @@ namespace bio {
             LOG_DEBUG("UfsHelper get with real length success, key:" << key << ", len:" << len <<
                 ", realLen:" << realLen << ", offset:" << off << ".");
             return ret;
+        }
+
+        BResult GetStorageMetrics(UfsStorageMetrics &metrics) noexcept
+        {
+            if (UNLIKELY(mConfig.underFsType != BIO_UNDERFS_LOCAL)) {
+                return BIO_INVALID_PARAM;
+            }
+            if (UNLIKELY(getStorageMetricsOp == nullptr)) {
+                return BIO_NOT_READY;
+            }
+            return getStorageMetricsOp(&metrics);
+        }
+
+        BResult ScanLocalKeys(std::unordered_map<std::string, uint64_t> &items) noexcept
+        {
+            if (UNLIKELY(mConfig.underFsType != BIO_UNDERFS_LOCAL)) {
+                return BIO_INVALID_PARAM;
+            }
+            if (UNLIKELY(scanLocalKeysOp == nullptr)) {
+                return BIO_NOT_READY;
+            }
+            UfsLocalKeyInfo *snapshot = nullptr;
+            uint64_t count = 0;
+            BResult ret = scanLocalKeysOp(&snapshot, &count);
+            std::unique_ptr<UfsLocalKeyInfo, decltype(&std::free)> result(snapshot, &std::free);
+            if (UNLIKELY(ret != BIO_OK)) {
+                return ret;
+            }
+            for (uint64_t i = 0; i < count; ++i) {
+                items.emplace(snapshot[i].key, snapshot[i].valueLen);
+            }
+            return BIO_OK;
         }
 
         BResult Delete(const char *key)
@@ -218,11 +285,45 @@ namespace bio {
         DEFINE_REF_COUNT_FUNCTIONS;
 
     private:
+        BResult InitLocalExtensions() noexcept
+        {
+            if ((getStorageMetricsOp = reinterpret_cast<GetStorageMetricsFuncPtr>(
+                LoadFunction("UfsGetStorageMetrics"))) == nullptr) {
+                return BIO_NOT_READY;
+            }
+            if ((scanLocalKeysOp = reinterpret_cast<ScanLocalKeysFuncPtr>(LoadFunction("UfsScanLocalKeys"))) ==
+                nullptr) {
+                return BIO_NOT_READY;
+            }
+            using SetCallback = int32_t (*)(UfsLocalMetaEventCallback, void *);
+            auto setCallback = reinterpret_cast<SetCallback>(dlsym(handler, "UfsSetLocalMetaEventCallback"));
+            if (UNLIKELY(setCallback == nullptr)) {
+                LOG_ERROR("Local UnderFS requires metadata event support in libbio_underfs.so.");
+                return BIO_NOT_READY;
+            }
+            return setCallback(&UfsHelper::ReceiveLocalMetaEvent, this);
+        }
+
+        static void ReceiveLocalMetaEvent(void *context, UfsLocalMetaEventType type, const char *key) noexcept
+        {
+            if (UNLIKELY(type != UFS_LOCAL_META_DELETE)) {
+                return;
+            }
+            auto *self = static_cast<UfsHelper *>(context);
+            std::lock_guard<std::mutex> lock(self->mLocalMetaMutex);
+            if (self->mLocalMetaEventCallback == nullptr) {
+                self->mPendingLocalMetaEvents.push_back({UBSIO_META_DELETE, key});
+                return;
+            }
+            const std::vector<UbsIoMetaEvent> events{{UBSIO_META_DELETE, key}};
+            self->mLocalMetaEventCallback(events);
+        }
+
         void *LoadFunction(const char *name)
         {
             void *ptr = nullptr;
             ptr = dlsym(handler, name);
-            if (ptr == nullptr) {
+            if (UNLIKELY(ptr == nullptr)) {
                 LOG_ERROR("Failed to load function " << name << ".");
                 return nullptr;
             }
@@ -231,8 +332,13 @@ namespace bio {
 
         BResult InitOperations()
         {
-            putWithSessionOp = reinterpret_cast<PutWithSessionFuncPtr>(dlsym(handler, "UfsPutWithSession"));
-            statWithSessionOp = reinterpret_cast<StatWithSessionFuncPtr>(dlsym(handler, "UfsStatWithSession"));
+            if (mConfig.underFsType == BIO_UNDERFS_SHARED) {
+                putWithSessionOp = reinterpret_cast<PutWithSessionFuncPtr>(LoadFunction("UfsPutWithSession"));
+                statWithSessionOp = reinterpret_cast<StatWithSessionFuncPtr>(LoadFunction("UfsStatWithSession"));
+                if (putWithSessionOp == nullptr || statWithSessionOp == nullptr) {
+                    return BIO_NOT_READY;
+                }
+            }
             if ((initOp = reinterpret_cast<InitFuncPtr>(LoadFunction("UfsInit"))) == nullptr) {
                 return BIO_INNER_ERR;
             }
@@ -275,7 +381,7 @@ namespace bio {
 
         using InitFuncPtr = int (*)();
         using StopFuncPtr = void (*)();
-        using PutFuncPtr = int (*)(const char *, const char *, size_t);
+        using PutFuncPtr = decltype(&UfsPut);
         using GetFuncPtr = int (*)(const char *, char *, const size_t, const uint64_t);
         using GetWithRealLenFuncPtr = int (*)(const char *, char *, const size_t, const uint64_t, size_t *);
         using DeleteFuncPtr = int (*)(const char *);
@@ -283,6 +389,8 @@ namespace bio {
         using StatFuncPtr = int32_t (*)(const char *, ObjStatInfo *);
         using ListFuncPtr = int (*)(const char *, ObjStatInfo **, int *);
         using InitUnderFsConfigFuncPtr = void (*)(UnderFsConfigInfo);
+        using ScanLocalKeysFuncPtr = int32_t (*)(UfsLocalKeyInfo **, uint64_t *);
+        using GetStorageMetricsFuncPtr = int32_t (*)(UfsStorageMetrics *);
 
         void *handler = nullptr;
         InitFuncPtr initOp = nullptr;
@@ -295,8 +403,13 @@ namespace bio {
         StatFuncPtr statOp = nullptr;
         ListFuncPtr listOp = nullptr;
         InitUnderFsConfigFuncPtr  initUnderFsConfigOp = nullptr;
+        ScanLocalKeysFuncPtr scanLocalKeysOp = nullptr;
+        GetStorageMetricsFuncPtr getStorageMetricsOp = nullptr;
 
         BioConfig::UnderFsConfig mConfig;
+        std::mutex mLocalMetaMutex;
+        std::vector<UbsIoMetaEvent> mPendingLocalMetaEvents;
+        UbsIoMetaEventCallback mLocalMetaEventCallback{ nullptr };
 
         DEFINE_REF_COUNT_VARIABLE;
     };

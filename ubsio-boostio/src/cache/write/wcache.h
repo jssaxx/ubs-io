@@ -265,6 +265,8 @@ private:
     void EvictToRCache(const WCacheSlicePtr &srcSlice, const Key &key, WCacheSlicePtr &slice, bool &isRCache);
     BResult EvictToUnderFS(const char *key, WCacheSlicePtr &slice, const size_t length);
 
+    BResult PutLocalUnderFS(const char *key, const WCacheSlicePtr &slice, size_t length);
+
     bool EvictMemSatisfiedCond();
     bool EvictDiskSatisfiedCond();
 
@@ -279,7 +281,7 @@ private:
 
     BResult PutSetIoStrategy(RealIoStrategy &ioStrategy, CacheAttr &attr);
 
-    BResult CreateMemoryTombstone(const WCacheSlicePtr &srcSlice);
+    BResult CreateMemoryTombstone(const WCacheSlicePtr &srcSlice, WCacheSliceRefPtr &created);
     BResult CreateDiskTombstone(const WCacheSlicePtr &slice);
     BResult EvictMemoryTombstone(WCacheSliceRefPtr &sliceRef);
 

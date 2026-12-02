@@ -25,7 +25,7 @@ extern "C" {
 #endif
 
 const uint16_t MESSAGE_MAGIC = 0xABCD;
-const uint32_t KEY_MAX_SIZE = 256;
+const uint32_t KEY_MAX_SIZE = 257;
 const uint32_t KEY_MAX_COUNT = 256;
 const uint32_t BATCH_GET_MAX_COUNT = 16 * 1024;
 const uint32_t NET_BATCH_GET_MAX_COUNT = KEY_MAX_COUNT;
