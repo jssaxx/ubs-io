@@ -153,11 +153,6 @@ protected:
     virtual BResult ReadValue(const char *key, char *value, size_t len, uint64_t off, size_t &realLen,
         bool requireFullLength) noexcept;
 
-    std::string LegacySharedPath(const std::string &path) const
-    {
-        return mStorageRoot + "/v1" + path.substr(mRootPath.size());
-    }
-
     // Calls share the lock; initialization and shutdown wait for all calls to finish.
     ReadWriteLock mLifecycleLock;
 

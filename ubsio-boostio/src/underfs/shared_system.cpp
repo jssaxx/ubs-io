@@ -15,9 +15,9 @@
 #include <cerrno>
 #include <cstring>
 #include <fcntl.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #include "securec.h"
-#include <sys/stat.h>
 #include "bio_def.h"
 #include "bio_log.h"
 #include "shared_system.h"
@@ -26,55 +26,54 @@ namespace ock {
 namespace bio {
 
 namespace {
-constexpr char MAGIC[] = "UBSF2";
-constexpr size_t KEY_LEN_OFFSET = sizeof(MAGIC) - 1;
-constexpr size_t VALUE_LEN_OFFSET = KEY_LEN_OFFSET + sizeof(uint16_t);
+constexpr char MAGIC[] = "UBSF1";
+constexpr size_t MAGIC_SIZE = sizeof(MAGIC) - 1;
+constexpr size_t VALUE_LEN_OFFSET = MAGIC_SIZE;
 constexpr size_t SESSION_LEN_OFFSET = VALUE_LEN_OFFSET + sizeof(uint64_t);
-constexpr size_t FOOTER_SIZE = SESSION_LEN_OFFSET + 1;
+constexpr size_t FOOTER_SIZE = SESSION_LEN_OFFSET + sizeof(uint8_t);
 constexpr size_t FIXED_TAIL_SIZE = UBSIO_KV_MAX_SESSION_BYTES + FOOTER_SIZE;
-using FileTail = std::array<char, LOCAL_FILE_MAX_KEY_SIZE + FIXED_TAIL_SIZE>;
+using FileTail = std::array<char, FIXED_TAIL_SIZE>;
 static_assert(UBSIO_KV_MAX_SESSION_BYTES <= UINT8_MAX, "Session length must fit in the shared footer.");
 
-// Shared v2 files end with [key][zero-padded session][magic, key length, value length, session length].
+// Shared v1 files end with [zero-padded session][magic, LE64 value length, session length].
 // The fixed session slot also lets ordinary Stat and Get bound the value without reading the tail.
-BResult GetValueSize(const struct stat &status, size_t tailSize, uint64_t &valueSize)
+BResult GetValueSize(const struct stat &status, uint64_t &valueSize)
 {
-    if (!S_ISREG(status.st_mode) || status.st_size < 0 || static_cast<uint64_t>(status.st_size) < tailSize) {
+    if (UNLIKELY(!S_ISREG(status.st_mode) || status.st_size < static_cast<off_t>(FIXED_TAIL_SIZE))) {
+        LOG_ERROR("Invalid shared file, mode:" << status.st_mode << ", size:" << status.st_size << ".");
         return BIO_UFS_IOERR;
     }
-    valueSize = static_cast<uint64_t>(status.st_size) - tailSize;
+    valueSize = static_cast<uint64_t>(status.st_size) - FIXED_TAIL_SIZE;
     return valueSize <= IO_MAX_LEN ? BIO_OK : BIO_UFS_IOERR;
 }
 
-BResult EncodeTail(const UbsioKvObjectPut &request, size_t keyLen, FileTail &tail)
+BResult EncodeTail(const UbsioKvObjectPut &request, FileTail &tail)
 {
     if (request.sessionLen > UBSIO_KV_MAX_SESSION_BYTES || (request.sessionLen != 0 &&
         (request.sessionId == nullptr || memchr(request.sessionId, '\0', request.sessionLen) != nullptr))) {
         return BIO_INVALID_PARAM;
     }
-    if (memcpy_s(tail.data(), tail.size(), request.key, keyLen) != EOK ||
-        (request.sessionLen != 0 && memcpy_s(tail.data() + keyLen, UBSIO_KV_MAX_SESSION_BYTES,
-            request.sessionId, request.sessionLen) != EOK)) {
+    if (request.sessionLen != 0 && memcpy_s(tail.data(), UBSIO_KV_MAX_SESSION_BYTES,
+        request.sessionId, request.sessionLen) != EOK) {
         return BIO_INNER_ERR;
     }
-    char *footer = tail.data() + keyLen + UBSIO_KV_MAX_SESSION_BYTES;
-    std::copy_n(MAGIC, KEY_LEN_OFFSET, footer);
-    LocalFilePack::EncodeInteger(footer + KEY_LEN_OFFSET, keyLen, sizeof(uint16_t));
+    char *footer = tail.data() + UBSIO_KV_MAX_SESSION_BYTES;
+    std::copy_n(MAGIC, MAGIC_SIZE, footer);
     LocalFilePack::EncodeInteger(footer + VALUE_LEN_OFFSET, request.size, sizeof(uint64_t));
     footer[SESSION_LEN_OFFSET] = static_cast<char>(request.sessionLen);
     return BIO_OK;
 }
 
-BResult DecodeTail(const FileTail &tail, const char *key, size_t keyLen, uint64_t valueSize, UbsioKvObjectStat &info)
+BResult DecodeTail(const FileTail &tail, uint64_t valueSize, UbsioKvObjectStat &info)
 {
-    const char *session = tail.data() + keyLen;
+    const char *session = tail.data();
     const char *footer = session + UBSIO_KV_MAX_SESSION_BYTES;
     const auto sessionLen = static_cast<uint8_t>(footer[SESSION_LEN_OFFSET]);
-    if (memcmp(footer, MAGIC, KEY_LEN_OFFSET) != 0 ||
-        LocalFilePack::DecodeInteger(footer + KEY_LEN_OFFSET, sizeof(uint16_t)) != keyLen ||
+    if (UNLIKELY(memcmp(footer, MAGIC, MAGIC_SIZE) != 0 ||
         LocalFilePack::DecodeInteger(footer + VALUE_LEN_OFFSET, sizeof(uint64_t)) != valueSize ||
-        memcmp(tail.data(), key, keyLen) != 0 || sessionLen > UBSIO_KV_MAX_SESSION_BYTES ||
-        memchr(session, '\0', sessionLen) != nullptr) {
+        sessionLen > UBSIO_KV_MAX_SESSION_BYTES || memchr(session, '\0', sessionLen) != nullptr)) {
+        LOG_ERROR("Invalid shared v1 file tail, valueSize:" << valueSize << ", sessionLen:" <<
+            static_cast<uint32_t>(sessionLen) << ".");
         return BIO_UFS_IOERR;
     }
     if (sessionLen != 0 && memcpy_s(info.sessionId, sizeof(info.sessionId), session, sessionLen) != EOK) {
@@ -126,8 +125,7 @@ BResult SharedSystem::PutWithSession(const UbsioKvObjectPut &request) noexcept
         return ret;
     }
     FileTail tail{};
-    const size_t keyLen = strlen(request.key);
-    ret = EncodeTail(request, keyLen, tail);
+    ret = EncodeTail(request, tail);
     if (ret != BIO_OK) {
         return ret;
     }
@@ -135,7 +133,7 @@ BResult SharedSystem::PutWithSession(const UbsioKvObjectPut &request) noexcept
     std::string finalPath;
     bool outOfSpace = false;
     ret = WriteTemporaryValue(hashHex, static_cast<const char *>(request.value), request.size, 0,
-        temporaryPath, finalPath, outOfSpace, tail.data(), keyLen + FIXED_TAIL_SIZE);
+        temporaryPath, finalPath, outOfSpace, tail.data(), tail.size());
     if (UNLIKELY(ret != BIO_OK)) {
         if (!temporaryPath.empty()) {
             CleanupTemporaryFile(temporaryPath);
@@ -149,25 +147,19 @@ BResult SharedSystem::PutWithSession(const UbsioKvObjectPut &request) noexcept
     return ret;
 }
 
-BResult SharedSystem::OpenValue(const char *key, int &fd, bool &legacy, uint64_t &valueSize) const noexcept
+BResult SharedSystem::OpenValue(const char *key, int &fd, uint64_t &valueSize) const noexcept
 {
     std::string path;
     BResult ret = BuildFilePath(key, path);
     if (ret != BIO_OK) {
         return ret;
     }
-    constexpr int flags = O_RDONLY | O_CLOEXEC;
-    fd = open(path.c_str(), flags);
-    legacy = fd < 0 && errno == ENOENT;
-    if (legacy) {
-        fd = open(LegacySharedPath(path).c_str(), flags);
-    }
+    fd = open(path.c_str(), O_RDONLY | O_CLOEXEC);
     if (fd < 0) {
         return HandleOpenError("Open shared UnderFS file", errno);
     }
     struct stat status{};
-    ret = fstat(fd, &status) == 0 ? GetValueSize(status, legacy ? 0 : strlen(key) + FIXED_TAIL_SIZE, valueSize) :
-        BIO_UFS_IOERR;
+    ret = fstat(fd, &status) == 0 ? GetValueSize(status, valueSize) : BIO_UFS_IOERR;
     if (ret != BIO_OK) {
         close(fd);
     }
@@ -182,9 +174,8 @@ BResult SharedSystem::ReadValue(const char *key, char *value, size_t len, uint64
         return BIO_INVALID_PARAM;
     }
     int fd = -1;
-    bool legacy = false;
     uint64_t valueSize = 0;
-    BResult ret = OpenValue(key, fd, legacy, valueSize);
+    BResult ret = OpenValue(key, fd, valueSize);
     if (ret != BIO_OK) {
         return ret;
     }
@@ -219,13 +210,7 @@ BResult SharedSystem::Delete(const char *key) noexcept
     if (UNLIKELY(ret != BIO_OK)) {
         return ret;
     }
-    // Remove v1 first so deleting an overwritten key cannot expose its older value.
-    const BResult old = DeleteFile(LegacySharedPath(filePath));
-    if (old != BIO_OK && old != BIO_NOT_EXISTS) {
-        return old;
-    }
-    ret = DeleteFile(filePath);
-    return ret == BIO_NOT_EXISTS ? old : ret;
+    return DeleteFile(filePath);
 }
 
 BResult SharedSystem::Stat(const char *key, ObjStat &objStat) noexcept
@@ -240,18 +225,11 @@ BResult SharedSystem::Stat(const char *key, ObjStat &objStat) noexcept
         return ret;
     }
     struct stat fileStat{};
-    bool legacy = false;
     if (stat(filePath.c_str(), &fileStat) != 0) {
-        if (errno != ENOENT) {
-            return HandleOpenError("Stat shared UnderFS file", errno);
-        }
-        legacy = true;
-        if (stat(LegacySharedPath(filePath).c_str(), &fileStat) != 0) {
-            return HandleOpenError("Stat shared UnderFS v1 file", errno);
-        }
+        return HandleOpenError("Stat shared UnderFS file", errno);
     }
     objStat.time = fileStat.st_ctime;
-    return GetValueSize(fileStat, legacy ? 0 : strlen(key) + FIXED_TAIL_SIZE, objStat.size);
+    return GetValueSize(fileStat, objStat.size);
 }
 
 BResult SharedSystem::StatWithSession(const char *key, UbsioKvObjectStat &info) noexcept
@@ -259,18 +237,13 @@ BResult SharedSystem::StatWithSession(const char *key, UbsioKvObjectStat &info) 
     ReadLocker<ReadWriteLock> lifecycle(&mLifecycleLock);
     info = {};
     int fd = -1;
-    bool legacy = false;
     uint64_t size = 0;
-    BResult ret = mInited ? OpenValue(key, fd, legacy, size) : BIO_NOT_READY;
+    BResult ret = mInited ? OpenValue(key, fd, size) : BIO_NOT_READY;
     if (ret == BIO_OK) {
-        if (!legacy) {
-            FileTail tail;
-            const size_t keyLen = strlen(key);
-            const size_t tailSize = keyLen + FIXED_TAIL_SIZE;
-            size_t got = 0;
-            ret = ReadAvailable(fd, tail.data(), tailSize, size, got, false);
-            ret = ret == BIO_OK && got == tailSize ? DecodeTail(tail, key, keyLen, size, info) : BIO_UFS_IOERR;
-        }
+        FileTail tail;
+        size_t got = 0;
+        ret = ReadAvailable(fd, tail.data(), tail.size(), size, got, false);
+        ret = ret == BIO_OK && got == tail.size() ? DecodeTail(tail, size, info) : BIO_UFS_IOERR;
         if (close(fd) != 0 && ret == BIO_OK) {
             ret = BIO_UFS_IOERR;
         }

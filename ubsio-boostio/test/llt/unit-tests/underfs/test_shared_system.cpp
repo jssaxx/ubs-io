@@ -11,6 +11,7 @@
  */
 
 #include <algorithm>
+#include <array>
 #include <sys/uio.h>
 
 #include "local_system_test_fixture.h"
@@ -19,7 +20,8 @@ using namespace ock::bio;
 using namespace local_system_test;
 
 namespace {
-constexpr size_t SHARED_FIXED_TAIL = UBSIO_KV_MAX_SESSION_BYTES + 16;
+constexpr size_t SHARED_V1_FOOTER_SIZE = 14;
+constexpr size_t SHARED_FIXED_TAIL = UBSIO_KV_MAX_SESSION_BYTES + SHARED_V1_FOOTER_SIZE;
 
 ssize_t FailedWrite(int, const iovec *, int, off_t)
 {
@@ -100,7 +102,7 @@ TEST_F(TestSharedSystem, shared_preserves_directory_and_ignores_capacity)
     config.localConfig.slotIndex = 1;
     config.localConfig.deviceCount = 2;
     Start();
-    EXPECT_EQ(system.mRootPath, root + "/v2");
+    EXPECT_EQ(system.mRootPath, root + "/v1");
     EXPECT_NE(access((root + "/slot_1").c_str(), F_OK), 0);
     ASSERT_FALSE(system.mEvictionThread.joinable());
     EXPECT_EQ(system.mRootFd, -1);
@@ -113,7 +115,7 @@ TEST_F(TestSharedSystem, shared_preserves_directory_and_ignores_capacity)
     ASSERT_EQ(system.BuildFilePath("shared-key", path), BIO_OK);
     struct stat fileStat{};
     ASSERT_EQ(stat(path.c_str(), &fileStat), 0);
-    EXPECT_EQ(fileStat.st_size, 4097 + strlen("shared-key") + SHARED_FIXED_TAIL);
+    EXPECT_EQ(fileStat.st_size, 4097 + SHARED_FIXED_TAIL);
     std::ifstream file(path, std::ios::binary);
     std::vector<char> stored(4097);
     ASSERT_TRUE(file.read(stored.data(), stored.size()));
@@ -131,7 +133,7 @@ TEST_F(TestSharedSystem, shared_preserves_directory_and_ignores_capacity)
     peer.Stop();
 }
 
-TEST_F(TestSharedSystem, shared_reads_existing_raw_values_without_key_metadata)
+TEST_F(TestSharedSystem, shared_reads_existing_v1_value_and_session)
 {
     Start();
     std::string hash;
@@ -139,15 +141,19 @@ TEST_F(TestSharedSystem, shared_reads_existing_raw_values_without_key_metadata)
     std::string leaf;
     bool outOfSpace = false;
     ASSERT_EQ(system.EnsureLeafDirectory(hash, leaf, outOfSpace), BIO_OK);
-    // Reuse the empty shard directories to construct an actual v1 namespace.
-    ASSERT_EQ(rename((root + "/v2").c_str(), (root + "/v1").c_str()), 0);
-    ASSERT_EQ(mkdir((root + "/v2").c_str(), 0700), 0);
-    std::string path = system.LegacySharedPath(system.BuildFilePath(leaf, hash));
-    // A raw value may start with a local format magic; shared never interprets it.
-    const std::string value = "UBSIOKV1/raw-value";
+    const std::string path = system.BuildFilePath(leaf, hash);
+    const std::string value = "existing-value";
+    const std::string session = "session";
     {
         std::ofstream file(path, std::ios::binary);
-        ASSERT_TRUE(file.write(value.data(), value.size()));
+        std::string slot = session;
+        slot.resize(UBSIO_KV_MAX_SESSION_BYTES, '\0');
+        // The fixture's value fits in the low byte of its little-endian uint64 length.
+        std::array<char, sizeof(uint64_t)> valueLen{};
+        valueLen.front() = static_cast<char>(value.size());
+        file << value << slot << "UBSF1";
+        file.write(valueLen.data(), static_cast<std::streamsize>(valueLen.size()));
+        ASSERT_TRUE(file.put(static_cast<char>(session.size())));
     }
     char partial[32]{};
     size_t realLen = 0;
@@ -166,7 +172,7 @@ TEST_F(TestSharedSystem, shared_reads_existing_raw_values_without_key_metadata)
     UbsioKvObjectStat info{};
     ASSERT_EQ(system.StatWithSession("existing-key", info), BIO_OK);
     EXPECT_EQ(info.size, value.size());
-    EXPECT_EQ(info.sessionLen, 0U);
+    EXPECT_EQ(std::string(info.sessionId, info.sessionLen), session);
     ASSERT_EQ(system.PutWithSession({"existing-key", "new", 3, "sid", 3, 0}), BIO_OK);
     ASSERT_EQ(system.StatWithSession("existing-key", info), BIO_OK);
     EXPECT_EQ(std::string(info.sessionId, info.sessionLen), "sid");
@@ -185,7 +191,7 @@ TEST_F(TestSharedSystem, shared_initialization_uses_only_the_root_path)
     UfsInitUnderFsConfig(options);
     EXPECT_EQ(UfsSetLocalMetaEventCallback(nullptr, nullptr), BIO_INVALID_PARAM);
     ASSERT_EQ(system.Init(), BIO_OK);
-    EXPECT_EQ(system.mRootPath, root + "/v2");
+    EXPECT_EQ(system.mRootPath, root + "/v1");
     EXPECT_EQ(system.mEvictionPolicy, nullptr);
     EXPECT_FALSE(system.mEvictionThread.joinable());
 }
@@ -199,7 +205,7 @@ TEST_F(TestSharedSystem, shared_put_uses_posix_data_without_eviction)
     ASSERT_EQ(system.BuildFilePath("key", path), BIO_OK);
     struct stat fileStat{};
     ASSERT_EQ(stat(path.c_str(), &fileStat), 0);
-    EXPECT_EQ(fileStat.st_size, 11 + strlen("key") + SHARED_FIXED_TAIL);
+    EXPECT_EQ(fileStat.st_size, 11 + SHARED_FIXED_TAIL);
     std::ifstream file(path, std::ios::binary);
     char stored[11]{};
     ASSERT_TRUE(file.read(stored, sizeof(stored)));
@@ -214,7 +220,7 @@ TEST_F(TestSharedSystem, shared_put_uses_posix_data_without_eviction)
     peer.Stop();
 }
 
-TEST_F(TestSharedSystem, failed_write_keeps_published_raw_value)
+TEST_F(TestSharedSystem, failed_write_keeps_published_value)
 {
     Start();
     ASSERT_EQ(system.Put("key", "old", 3), BIO_OK);
@@ -248,7 +254,7 @@ TEST_F(TestSharedSystem, enospc_write_returns_without_local_space_queries_or_ret
     EXPECT_EQ(Usage().files, 0U);
 }
 
-TEST_F(TestSharedSystem, failed_publication_keeps_published_raw_value_and_cleans_the_temporary_file)
+TEST_F(TestSharedSystem, failed_publication_keeps_published_value_and_cleans_the_temporary_file)
 {
     Start();
     ASSERT_EQ(system.Put("key", "old", 3), BIO_OK);
@@ -296,7 +302,7 @@ TEST_F(TestSharedSystem, shared_session_survives_restart_and_reads_stop_at_value
     peer.Stop();
 }
 
-TEST_F(TestSharedSystem, invalid_v2_footer_returns_error_for_session_query)
+TEST_F(TestSharedSystem, invalid_v1_footer_returns_error_for_session_query)
 {
     Start();
     ASSERT_EQ(system.PutWithSession({"key", "abc", 3, "sid", 3, 0}), BIO_OK);

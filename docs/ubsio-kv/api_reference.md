@@ -401,7 +401,7 @@ int32_t UbsioKvCacheBatchStat(const char **keys, uint32_t keysCount, UbsioKvBatc
 | `flags` | `uint32_t`；必须为 `0` | 保留字段。 |
 | `sessions` | `char *const *`；可为 `NULL` | 可选出参数组，与 keys 等长；每项指向调用方提供的至少 129 字节（`UBSIO_KV_SESSION_BUFFER_SIZE`）缓冲区。 |
 
-`sessions=NULL` 表示不查询 Session。输出字符串以 `\0` 结尾，无 Session 的对象或逐项查询失败时为空串。调用方负责缓冲区的分配和释放。非 shared 后端及 shared 的 v1 文件均返回实际 value 大小和空 Session。shared 的 v2 文件只在请求 Session 并且需要查询 UnderFS 时读取文件尾部。
+`sessions=NULL` 表示不查询 Session。输出字符串以 `\0` 结尾，无 Session 的对象或逐项查询失败时为空串。调用方负责缓冲区的分配和释放。非 shared 后端返回实际 value 大小和空 Session。shared 后端在请求 Session 且需要查询 UnderFS 时读取文件末尾 142 字节。
 
 返回值：`0` 表示批量请求处理成功，仍需检查 `stats[i].result`；非 `0` 表示批量请求失败。
 

@@ -29,7 +29,7 @@ local 管理文件元数据、索引、容量与淘汰，shared 按 key 读写�
 | --- | --- | --- |
 | 实现类 | [LocalSystem](../../ubsio-boostio/src/underfs/local_system.cpp) | `SharedSystem` |
 | 目录归属 | 本实例独占 `slot_<id>`，持有目录内的 `.eviction.lock` | 由部署方保证相关 rank 可见 |
-| 文件内容 | `[value][完整 key][11 字节固定尾部]` | `[value][完整 key][128 字节 Session 槽][16 字节尾部]` |
+| 文件内容 | `[value][完整 key][11 字节固定尾部]` | `[value][128 字节 Session 槽][14 字节尾部]` |
 | 容量管理 | 文件系统总容量的 90% 按配置设备数均分，预留写入空间，按水位回收 | 由共享存储管理容量 |
 | 文件定位 | 按原始 key 查询索引，再计算哈希文件名 | 按 key 计算哈希路径 |
 | value 偏移与长度 | 从文件偏移 0 开始，Stat 返回 value 长度 | 从文件偏移 0 开始，Stat 返回 value 长度 |
@@ -73,20 +73,18 @@ Get 的偏移相对于 value；Stat 和 key 扫描返回 value_len。
 恢复按 11 字节尾部布局校验 magic、key 边界、value 长度、文件总长度及哈希路径。
 损坏文件被移到同目录的 `.corrupt.` 前缀路径，扫描继续恢复其他 key。
 实际 I/O 错误或已识别的旧版 header 文件使初始化返回 `BIO_UFS_IOERR`，原文件保持原路径和内容。
-### shared 文件格式与升级
 
-新文件位于 `root_path/v2/`，按相同的 SHA-256 规则分片。value 从偏移 0 开始，后接完整 key、固定 128 字节的 Session 槽和 16 字节 footer。空 Session 的长度为零，槽中未使用的字节补零。footer 按字节顺序编码如下。
+### shared v1 文件格式
 
-| 偏移 | 长度 | 内容 |
+文件位于 `root_path/v1/`，按请求 key 的 SHA-256 分片定位。value 从偏移 0 开始，后接 128 字节的 Session 槽和 14 字节 footer。Session 从槽首写入，剩余字节补零。空 Session 的长度为 0。
+
+| footer 内字节偏移 | 长度 | 内容 |
 | --- | --- | --- |
-| 0 | 5 | ASCII `UBSF2` |
-| 5 | 2 | 小端 uint16，key 字节数 |
-| 7 | 8 | 小端 uint64，value 字节数 |
-| 15 | 1 | uint8，Session 字节数（0–128） |
+| 0 | 5 | ASCII `UBSF1` |
+| 5 | 8 | 小端 uint64，value 字节数 |
+| 13 | 1 | uint8，Session 字节数（0–128） |
 
-每个文件的额外空间为 `key_len + 144` 字节。普通 Stat 从文件大小扣除这部分即可得到 value 长度。请求 Session 的 Stat 使用同一个文件描述符获取大小并读取末尾至多 400 字节，校验 key、magic 和长度。写入通过一次向量写将 value 和尾部提交到同一临时文件，短写时续写，最后一次 rename 同时发布两者。
-
-读取优先访问 v2，路径不存在时读取 `v1/` 中的原始 value 并返回空 Session。删除同时覆盖两版路径。部署时先停止使用旧版的访问进程，再统一启动新版；旧版只识别 v1。开发分支旧 xattr 中的 Session 不迁移，带 Session 的对象重新写入后即可回温。
+普通 Stat 从文件大小扣除 142 字节得到 value 长度。请求 Session 的 Stat 从同一文件描述符读取末尾 142 字节，校验 magic 和长度。写入用一次向量写提交 value 和尾部，短写时续写，最后通过 rename 发布文件。
 
 ## 与 Mooncake FilePerKey 的比较
 

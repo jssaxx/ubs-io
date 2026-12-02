@@ -39,7 +39,7 @@ private:
     BResult ReadValue(const char *key, char *value, size_t len, uint64_t off, size_t &realLen,
         bool requireFullLength) noexcept override;
 
-    BResult OpenValue(const char *key, int &fd, bool &legacy, uint64_t &valueSize) const noexcept;
+    BResult OpenValue(const char *key, int &fd, uint64_t &valueSize) const noexcept;
 };
 }
 }
