@@ -14,7 +14,7 @@
 extern "C" {
 #endif
 
-#define MAX_KEY_SIZE (256)
+#define MAX_KEY_SIZE (257)
 typedef struct {
     char key[MAX_KEY_SIZE];
     uint32_t size;

@@ -47,9 +47,9 @@ typedef struct {
 
 #ifndef UBSIO_KV_KEY_INFO_C_DEFINED
 #define UBSIO_KV_KEY_INFO_C_DEFINED
-#define UBSIO_KV_MAX_KEY_SIZE (256)
+#define UBSIO_KV_MAX_KEY_SIZE (257)
 typedef struct {
-    char key[UBSIO_KV_MAX_KEY_SIZE]; /* Null-terminated key; maximum key length is 255 bytes. */
+    char key[UBSIO_KV_MAX_KEY_SIZE]; /* Null-terminated key; maximum key length is 256 bytes. */
     uint32_t keyLen;                 /* Key length in bytes, excluding the trailing null byte. */
     uint32_t reserved;               /* Reserved for ABI extension; callers must ignore it. */
     uint64_t valueLen;               /* Object value length in bytes. */
@@ -199,7 +199,7 @@ int32_t UbsioKvCacheUnregisterMem(void *addr, size_t length);
  * @brief Put data of object with key into UBS-IO KV Cache
  * This data operation default supports async
  *
- * @param key              [in] key of data, less than 256
+ * @param key              [in] key of data, less than 257
  * @param buf              [in] data to be put
  * @param length           [in] data size
  * @param flags            [in] optional flags, reserved
@@ -231,7 +231,7 @@ int32_t UbsioKvCacheBatchPut(const char **keys,
  * @brief Get data of object by key from UBS-IO KV Cache
  * This data operation default supports async
  *
- * @param key              [in] key of data, less than 256
+ * @param key              [in] key of data, less than 257
  * @param buf              [in] data to be gotten
  * @param length           [in] data size
  * @param options          [in] options for get policy
@@ -277,7 +277,7 @@ int32_t UbsioKvCacheBatchGetDirect(const char *const *keys, uint32_t keysCount, 
 /**
  * @brief Determine whether the key is within the UBS-IO KV Cache
  *
- * @param key              [in] key of data, less than 256
+ * @param key              [in] key of data, less than 257
  * @param flags            [in] optional flags, reserved
  * @return 0 if successfully
  */
@@ -286,7 +286,7 @@ bool UbsioKvCacheExist(const char *key, uint32_t flags);
 /**
  * @brief Determine whether the list of keys is within the UBS-IO KV Cache
  *
- * @param keys             [in] keys of data, the length of key is less than 256
+ * @param keys             [in] keys of data, the length of key is less than 257
  * @param keysCount        [in] Count of keys
  * @param results          [out] existence status list of keys in UBS-IO KV Cache
  * @return 0 if successfully
@@ -296,7 +296,7 @@ int32_t UbsioKvCacheBatchExist(const char **keys, uint32_t keysCount, bool *resu
 /**
  * @brief Delete the object with key from UBS-IO KV Cache
  *
- * @param key              [in] key of data, less than 256
+ * @param key              [in] key of data, less than 257
  * @param flags            [in] optional flags, reserved
  * @return  0 if successful
  */
@@ -316,7 +316,7 @@ int32_t UbsioKvCacheBatchDelete(const char **keys, uint32_t keysCount, int32_t *
 /**
  * @brief Get the length of object
  *
- * @param key              [in]  key of data, less than 256
+ * @param key              [in]  key of data, less than 257
  * @param length           [out] size of data
  * @param flags            [in]  optional flags, reserved
  * @return  0 if successful
@@ -341,7 +341,7 @@ int32_t UbsioKvCacheBatchGetLength(const char **keys, uint32_t keysCount, size_t
  * The request is forwarded to UBS-IO BioBatchStat in one batch. Each output entry contains the key, value size,
  * and per-key result. This API currently supports standalone mode only.
  *
- * @param keys             [in] Keys to query; each key must contain 1 to 255 bytes
+ * @param keys             [in] Keys to query; each key must contain 1 to 256 bytes
  * @param keysCount        [in] Number of keys, in the range [1, 16384]
  * @param stats            [out] Key, value size, and result for each input key
  * @param flags            [in] Reserved; must be 0

@@ -32,7 +32,7 @@ void StartOperationExecutor()
 
 TEST_F(KvTest, PublicApiRejectsInvalidArguments)
 {
-    std::string longKey(256, 'x');
+    std::string longKey(UBSIO_KV_MAX_KEY_SIZE, 'x');
     char data[8]{};
     void *buffer = data;
     const char *key = "key";
@@ -179,18 +179,19 @@ TEST_F(KvTest, PublicApiHappyPathsUseOnlyBioStub)
     UbsioKvCacheFreeScanKeyResult(&items);
     EXPECT_EQ(items, nullptr);
 
+    const std::string key(UBSIO_KV_MAX_KEY_SIZE - 1, 'x');
     std::array<char, 16> data{};
-    EXPECT_EQ(UbsioKvCachePut("alpha", data.data(), data.size(), 99), UBSIO_KVC_OK);
-    EXPECT_EQ(UbsioKvCacheGet("alpha", data.data(), data.size(), 99), UBSIO_KVC_OK);
+    EXPECT_EQ(UbsioKvCachePut(key.c_str(), data.data(), data.size(), 99), UBSIO_KVC_OK);
+    EXPECT_EQ(UbsioKvCacheGet(key.c_str(), data.data(), data.size(), 99), UBSIO_KVC_OK);
     EXPECT_EQ(data[0], 'G');
-    EXPECT_TRUE(UbsioKvCacheExist("alpha", 0));
-    EXPECT_EQ(UbsioKvCacheDelete("alpha", 0), UBSIO_KVC_OK);
+    EXPECT_TRUE(UbsioKvCacheExist(key.c_str(), 0));
+    EXPECT_EQ(UbsioKvCacheDelete(key.c_str(), 0), UBSIO_KVC_OK);
 
     size_t objectLength = 0;
-    EXPECT_EQ(UbsioKvCacheGetLength("alpha", &objectLength, 0), UBSIO_KVC_OK);
+    EXPECT_EQ(UbsioKvCacheGetLength(key.c_str(), &objectLength, 0), UBSIO_KVC_OK);
     EXPECT_EQ(objectLength, 64U);
 
-    const char *keys[] = {"alpha", "beta"};
+    const char *keys[] = {key.c_str(), "beta"};
     UbsioKvBatchStat stats[2]{};
     EXPECT_EQ(UbsioKvCacheBatchStat(keys, 2, stats, 0), UBSIO_KVC_OK);
     EXPECT_STREQ(stats[0].key, keys[0]);

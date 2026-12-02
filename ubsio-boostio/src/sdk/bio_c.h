@@ -87,7 +87,7 @@ typedef enum {
     BIO_UNDERFS_BUTT
 } BioUnderFsType;
 
-#define MAX_KEY_SIZE (256)
+#define MAX_KEY_SIZE (257)
 #define LOCATION_SIZE (2)
 #define NODE_DESC_SIZE (16)
 #define CACHE_SPACE_ADDRESS_SIZE (2)
@@ -119,9 +119,9 @@ static inline uint32_t BioConfigInfoMinSize(uint32_t fields)
 
 #ifndef UBSIO_KV_KEY_INFO_C_DEFINED
 #define UBSIO_KV_KEY_INFO_C_DEFINED
-#define UBSIO_KV_MAX_KEY_SIZE (256)
+#define UBSIO_KV_MAX_KEY_SIZE (257)
 typedef struct {
-    char key[UBSIO_KV_MAX_KEY_SIZE]; /* Null-terminated key; maximum key length is 255 bytes. */
+    char key[UBSIO_KV_MAX_KEY_SIZE]; /* Null-terminated key; maximum key length is 256 bytes. */
     uint32_t keyLen;                 /* Key length in bytes, excluding the trailing null byte. */
     uint32_t reserved;               /* Reserved for ABI extension; callers must ignore it. */
     uint64_t valueLen;               /* Object value length in bytes. */

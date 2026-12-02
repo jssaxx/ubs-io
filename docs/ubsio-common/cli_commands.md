@@ -1,6 +1,6 @@
 # ubsio-common(cli) 命令说明
 
-本文档面向 CLI 使用者，说明 `cli_server`、`cli_client` 以及当前注册到 CLI 框架中的 BoostIO 诊断命令。CLI 使用方式见 [UBSIO-BoostIO CLI 使用指导](../ubsio-boostio/cli.md)，命令实现见 [cli_server.c](../../ubsio-common/cli/src/server/cli_server.c)、[cli_client.c](../../ubsio-common/cli/src/client/cli_client.c)、[sdk_diagnose.cpp](../../ubsio-boostio/test/tools/diagnose/cli_sdk/sdk_diagnose.cpp) 和 [server_diagnose.cpp](../../ubsio-boostio/test/tools/diagnose/cli_server/server_diagnose.cpp)。
+本文档面向 CLI 使用者，说明 `cli_server`、`cli_client` 以及当前注册到 CLI 框架中的 BoostIO 诊断命令。 CLI 使用方式见 [UBSIO-BoostIO CLI 使用指导](../ubsio-boostio/cli.md)，命令实现见 [cli_server.c](../../ubsio-common/cli/src/server/cli_server.c)、[cli_client.c](../../ubsio-common/cli/src/client/cli_client.c)、[sdk_diagnose.cpp](../../ubsio-boostio/test/tools/diagnose/cli_sdk/sdk_diagnose.cpp) 和 [server_diagnose.cpp](../../ubsio-boostio/test/tools/diagnose/cli_server/server_diagnose.cpp)。
 
 ## 启动命令
 
@@ -102,13 +102,13 @@ bio_console <mode>
 | `sdk create <tenantId> <affinity> <strategy>` | 创建 cache，并把当前 CLI 会话切到该 tenant。 | `tenantId`：`uint32_t`；`affinity`：`1` 表示 `LOCAL_AFFINITY`，`2` 表示 `GLOBAL_BALANCE`；`strategy`：`1` 表示 `WRITE_BACK`，`2` 表示 `WRITE_THROUGH`。 |
 | `sdk open <tenantId>` | 打开已有 cache，并把当前 CLI 会话切到该 tenant。 | `tenantId`：`uint32_t`。 |
 | `sdk destroy <tenantId>` | 销毁指定 tenant 的 cache。 | `tenantId`：`uint32_t`。 |
-| `sdk put <key> <filePath> <length> <sliceId>` | 从本地文件读取数据并写入 cache。 | 需要先 `create` 或 `open`；`key`：字符串，长度 `1-255`；`filePath`：可读文件路径；`length`：`uint64_t` 字节数；`sliceId`：`uint32_t`，用于计算对象位置。 |
-| `sdk get <key> <offset> <length> <location> <filePath>` | 从 cache 读取数据并写入本地文件。 | 需要先 `create` 或 `open`；`key`：字符串，长度 `1-255`；`offset`/`length`/`location`：`uint64_t`；`filePath`：输出文件路径。 |
-| `sdk stat <key> <location>` | 查询对象元信息。 | 需要先 `create` 或 `open`；`key`：字符串，长度 `1-255`；`location`：`uint64_t`。 |
-| `sdk exist <key> <location>` | 查询对象是否存在。 | 需要先 `create` 或 `open`；`key`：字符串，长度 `1-255`；`location`：`uint64_t`。 |
+| `sdk put <key> <filePath> <length> <sliceId>` | 从本地文件读取数据并写入 cache。 | 需要先 `create` 或 `open`；`key`：字符串，长度 `1-256`；`filePath`：可读文件路径；`length`：`uint64_t` 字节数；`sliceId`：`uint32_t`，用于计算对象位置。 |
+| `sdk get <key> <offset> <length> <location> <filePath>` | 从 cache 读取数据并写入本地文件。 | 需要先 `create` 或 `open`；`key`：字符串，长度 `1-256`；`offset`/`length`/`location`：`uint64_t`；`filePath`：输出文件路径。 |
+| `sdk stat <key> <location>` | 查询对象元信息。 | 需要先 `create` 或 `open`；`key`：字符串，长度 `1-256`；`location`：`uint64_t`。 |
+| `sdk exist <key> <location>` | 查询对象是否存在。 | 需要先 `create` 或 `open`；`key`：字符串，长度 `1-256`；`location`：`uint64_t`。 |
 | `sdk listall <prefix>` | 按前缀列举对象。 | 需要先 `create` 或 `open`；`prefix`：字符串前缀。 |
-| `sdk load <key> <offset> <length> <location>` | 触发对象异步加载。 | 需要先 `create` 或 `open`；`key`：字符串，长度 `1-255`；`offset`/`length`/`location`：`uint64_t`。 |
-| `sdk delete <key> <location>` | 删除对象。 | 需要先 `create` 或 `open`；`key`：字符串，长度 `1-255`；`location`：`uint64_t`。 |
+| `sdk load <key> <offset> <length> <location>` | 触发对象异步加载。 | 需要先 `create` 或 `open`；`key`：字符串，长度 `1-256`；`offset`/`length`/`location`：`uint64_t`。 |
+| `sdk delete <key> <location>` | 删除对象。 | 需要先 `create` 或 `open`；`key`：字符串，长度 `1-256`；`location`：`uint64_t`。 |
 | `sdk show pt all` | 显示完整 PT 视图。 | 固定参数 `pt all`。 |
 | `sdk show pt affinity` | 显示本地亲和 PT 列表。 | 固定参数 `pt affinity`。 |
 | `sdk show node` | 显示节点视图和本地节点信息。 | 固定参数 `node`。 |
@@ -141,7 +141,7 @@ bio_console <mode>
 | `bioServer show olc` | 显示过载控制信息。 | 固定参数 `olc`。 |
 | `bioServer show existHit` | 显示 exist 查询次数和命中率。 | 固定参数 `existHit`。 |
 | `bioServer trace <trace_action>` | 查看、清空、开启或关闭 server trace 统计。 | `trace_action` 只能取 `show`、`clear`、`open`、`close`。 |
-| `bioServer RCachePut <key> <filePath> <ptId> <length>` | 从本地文件读取数据并写入 RCache。 | `key`：字符串，长度 `1-255`；`filePath`：可读文件路径；`ptId`：无符号整数，需小于当前 PT 数；`length`：`uint64_t` 字节数。 |
-| `bioServer RCacheGet <key> <ptId> <offset> <length> <filePath>` | 从 RCache 读取数据并写入本地文件。 | `key`：字符串，长度 `1-255`；`ptId`/`offset`/`length`：无符号整数；`filePath`：输出文件路径。 |
-| `bioServer RCacheDelete <ptId> <key>` | 删除 RCache 中指定 key。 | `ptId`：无符号整数；`key`：字符串，长度 `1-255`。 |
+| `bioServer RCachePut <key> <filePath> <ptId> <length>` | 从本地文件读取数据并写入 RCache。 | `key`：字符串，长度 `1-256`；`filePath`：可读文件路径；`ptId`：无符号整数，需小于当前 PT 数；`length`：`uint64_t` 字节数。 |
+| `bioServer RCacheGet <key> <ptId> <offset> <length> <filePath>` | 从 RCache 读取数据并写入本地文件。 | `key`：字符串，长度 `1-256`；`ptId`/`offset`/`length`：无符号整数；`filePath`：输出文件路径。 |
+| `bioServer RCacheDelete <ptId> <key>` | 删除 RCache 中指定 key。 | `ptId`：无符号整数；`key`：字符串，长度 `1-256`。 |
 | `bioServer exit` | 返回当前命令处理流程。 | 无参数；退出 `cli_client` 请使用客户端内置 `exit` 或 `quit`。 |

@@ -29,7 +29,7 @@
 using namespace ock::ubsio;
 
 namespace {
-constexpr int MAX_KEY_LENGTH = 255;
+constexpr int MAX_KEY_LENGTH = 256;
 constexpr int MAX_BATCH_OP_COUNT = 16 << 10; // 16K
 constexpr uint64_t DEFAULT_TENANT_ID = 1;
 

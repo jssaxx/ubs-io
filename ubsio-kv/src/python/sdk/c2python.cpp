@@ -29,7 +29,7 @@ using namespace ock::ubsio::nds;
 
 namespace py = pybind11;
 
-constexpr int MAX_KEY_LENGTH = 255;
+constexpr int MAX_KEY_LENGTH = 256;
 constexpr int MAX_BATCH_OP_COUNT = 16 << 10; // 16k
 NdsManager &g_ndsManager = NdsManager::Instance();
 

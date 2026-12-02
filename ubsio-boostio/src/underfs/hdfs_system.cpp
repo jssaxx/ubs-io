@@ -20,7 +20,7 @@
 
 namespace ock {
 namespace bio {
-constexpr uint32_t UFS_KEY_MAX_SIZE = 256;
+constexpr uint32_t UFS_KEY_MAX_SIZE = 257;
 constexpr char FILE = 'F';
 constexpr char DIRECTORY = 'D';
 constexpr int32_t HDFS_ERROR = -1;
