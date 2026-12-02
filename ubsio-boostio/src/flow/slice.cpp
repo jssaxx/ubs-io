@@ -20,6 +20,19 @@
 
 namespace ock {
 namespace bio {
+void Slice::ClearSlotPadding() const
+{
+    if (mAddrs.empty()) {
+        return;
+    }
+    const size_t padding = CacheSlotSize(static_cast<uint32_t>(mLength)) - mLength;
+    if (padding != 0) {
+        const auto &last = mAddrs.back();
+        auto *tail = reinterpret_cast<char *>(last.chunkId + last.chunkOffset + last.chunkLen);
+        (void)memset_s(tail, padding, 0, padding);
+    }
+}
+
 bool Slice::IsTheSameWith(const SlicePtr &other)
 {
     if (other->GetFlowType() != GetFlowType()) {
@@ -143,8 +156,12 @@ BResult Slice::Deserialize(char *data, uint64_t length)
     pos += sizeof(mdataCrc);
     ChkTrue(length >= pos + sizeof(mFlowType), BIO_INVALID_PARAM,
         "Failed to deserialize data, length:" << length << "  pos + sizeof(mFlowType):" << pos + sizeof(mFlowType));
-    ret = memcpy_s(&mFlowType, sizeof(mFlowType), data + pos, sizeof(mFlowType));
+    FlowType flowType = FLOW_BUTT;
+    ret = memcpy_s(&flowType, sizeof(flowType), data + pos, sizeof(flowType));
     ChkTrue(ret == BIO_OK, BIO_INNER_ERR, "flow data memory copy failed.");
+    ChkTrue(flowType == FLOW_MEMORY || flowType == FLOW_DISK, BIO_INVALID_PARAM,
+        "Failed to deserialize data, invalid flowType:" << flowType << ".");
+    mFlowType = flowType;
     pos += sizeof(mFlowType);
     ChkTrue(length >= pos + sizeof(mLength), BIO_INVALID_PARAM,
         "Failed to deserialize data, length:" << length << "  pos + sizeof(mLength):" << pos + sizeof(mLength));
@@ -186,9 +203,22 @@ std::string Slice::ToString()
 
 BResult Slice::CalculateDataCrc(uint32_t &valueCrc, uint64_t dataOffset, uint64_t dataLength)
 {
-    char *value = reinterpret_cast<char *>(aligned_alloc(NO_4096, mLength));
-    ChkTrueNot(value != nullptr, BIO_ALLOC_FAIL);
-
+    if (UNLIKELY(mFlowType != FLOW_MEMORY && mFlowType != FLOW_DISK)) {
+        LOG_ERROR("Invalid slice flow type:" << mFlowType << ".");
+        return BIO_INVALID_PARAM;
+    }
+    if (dataLength == 0) {
+        valueCrc = BioCrcUtil::Crc32("", 0);
+        return BIO_OK;
+    }
+    // One aligned workspace for the payload and the sector edges of the current fragment.
+    void *buffer = nullptr;
+    // Rounding the destination, sector start and sector end can each add up to 511 bytes.
+    const size_t capacity = mLength + (mFlowType == FLOW_DISK ? 3 * (CACHE_SLOT_ALIGNMENT - 1) : 0);
+    if (posix_memalign(&buffer, CACHE_SLOT_ALIGNMENT, capacity) != 0) {
+        return BIO_ALLOC_FAIL;
+    }
+    char *value = static_cast<char *>(buffer);
     uint64_t cpyLength = mLength;
     uint64_t offset = 0;
     if (mFlowType == FLOW_MEMORY) {
@@ -206,14 +236,18 @@ BResult Slice::CalculateDataCrc(uint32_t &valueCrc, uint64_t dataOffset, uint64_
         }
     } else {
         for (auto fromAddr : mAddrs) {
-            auto ret = BdmRead(fromAddr.chunkId, fromAddr.chunkOffset, reinterpret_cast<void *>(value + offset),
-                fromAddr.chunkLen);
+            DiskReadSpan span(fromAddr.chunkOffset, fromAddr.chunkLen);
+            const uint64_t readAt = CacheSlotSize(static_cast<uint32_t>(offset));
+            auto ret = BdmRead(fromAddr.chunkId, span.start, value + readAt, span.size);
             if (ret != BIO_OK) {
                 LOG_ERROR("Failed to copy data from disk chunkId:" << (fromAddr.chunkId + fromAddr.chunkOffset) <<
                     " to memory by length:" << fromAddr.chunkLen << ".");
                 free(value);
                 value = nullptr;
                 return BIO_DISK_IOERR;
+            }
+            if (readAt + span.prefix != offset) {
+                memmove(value + offset, value + readAt + span.prefix, fromAddr.chunkLen);
             }
             offset += fromAddr.chunkLen;
         }

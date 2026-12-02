@@ -281,7 +281,7 @@ private:
 
     BResult PutSetIoStrategy(RealIoStrategy &ioStrategy, CacheAttr &attr);
 
-    BResult CreateMemoryTombstone(const WCacheSlicePtr &srcSlice);
+    BResult CreateMemoryTombstone(const WCacheSlicePtr &srcSlice, WCacheSliceRefPtr &created);
     BResult CreateDiskTombstone(const WCacheSlicePtr &slice);
     BResult EvictMemoryTombstone(WCacheSliceRefPtr &sliceRef);
 

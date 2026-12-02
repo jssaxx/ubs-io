@@ -14,6 +14,8 @@
 #define BOOSTIO_RCACHE_FLOW_H
 
 #include <cstdint>
+#include <map>
+#include "cache_slice.h"
 #include "bio_ref.h"
 #include "flow.h"
 #include "flow_instance.h"
@@ -51,20 +53,11 @@ public:
         mMetaTruncOffset += len;
     }
 
-    inline uint64_t GetDataTruncOffset()
-    {
-        return mDataTruncOffset;
-    }
-
-    inline void UpdateDataTruncOffset(uint64_t off, uint64_t len)
-    {
-        if (UINT64_MAX - off < len) {
-            return;
-        }
-        mDataTruncOffset = off + len;
-    }
-
-    BResult AllocOffset(uint64_t len, uint64_t &offset, uint64_t &indexInFlow);
+    uint64_t GetDataTruncOffset();
+    void UpdateDataTruncOffset(uint64_t offset, uint64_t len);
+    BResult AllocateSlot(uint64_t len, WCacheSlicePtr &slice);
+    void PublishSlot(uint64_t offset);
+    void AbandonSlot(uint64_t offset, uint32_t length);
 
     DEFINE_REF_COUNT_FUNCTIONS
 private:
@@ -80,6 +73,9 @@ private:
     uint64_t mDataTruncOffset = 0;
     std::atomic<uint64_t> mindexInFlow{ 0 };
 
+    void SkipAbandonedSlots();
+    // Zero denotes a live reservation. An abandoned entry stores its exclusive end.
+    std::map<uint64_t, uint64_t> mReservations;
     ReadWriteLock mLock;
 
     DEFINE_REF_COUNT_VARIABLE

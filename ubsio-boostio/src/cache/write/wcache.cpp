@@ -174,7 +174,7 @@ BResult WCache::Put(const Key &key, const WCacheSlicePtr &srcSlice, const SliceR
     auto ret = PutImpl(key, srcSlice, sliceReader, destSliceRef, attr);
     // A failed head flush does not undo the current slice's admission or consumed range.
     if (ret == BIO_OK || (destSliceRef != nullptr && destSliceRef->GetState() != SLICE_PENDING)) {
-        uint64_t newoffset = srcSlice->GetOffsetInFlow() + srcSlice->GetLength();
+        uint64_t newoffset = srcSlice->GetOffsetInFlow() + CacheSlotSize(srcSlice->GetLength());
         uint64_t newIndex = srcSlice->GetIndexInFlow() + 1;
         indexOffsetLock.DoLock();
         mOffset = newoffset > mOffset ? newoffset : mOffset;
@@ -211,7 +211,7 @@ BResult WCache::PutImpl(const Key &key, const WCacheSlicePtr &srcSlice, const Sl
     BIO_TP_END;
     if (UNLIKELY(ret != BIO_OK)) {
         LOG_ERROR("Memory cache write failed.");
-        BResult tombRet = CreateMemoryTombstone(srcSlice);
+        BResult tombRet = CreateMemoryTombstone(srcSlice, destSliceRef);
         if (UNLIKELY(tombRet != BIO_OK)) {
             LogTombstoneFailure("Create memory tombstone failed", tombRet, mFlowId,
                 srcSlice->GetIndexInFlow());
@@ -260,7 +260,7 @@ BResult WCache::PublishMemorySlice(const Key &key, const WCacheSliceRefPtr &slic
     return ret;
 }
 
-BResult WCache::CreateMemoryTombstone(const WCacheSlicePtr &srcSlice)
+BResult WCache::CreateMemoryTombstone(const WCacheSlicePtr &srcSlice, WCacheSliceRefPtr &created)
 {
     if (srcSlice == nullptr) {
         LogTombstoneFailure("Create memory tombstone with null slice", BIO_INVALID_PARAM, mFlowId, 0);
@@ -292,6 +292,7 @@ BResult WCache::CreateMemoryTombstone(const WCacheSlicePtr &srcSlice)
         return BIO_ALLOC_FAIL;
     }
     tombstoneRef->SetState(SLICE_INVALID);
+    created = tombstoneRef;
     memCache->AddEvictQueue(tombstoneRef);
     StartEvictTask(WCACHE_MEMORY);
     LOG_DEBUG("Create memory tombstone success, flowId:" << mFlowId << ", index:" << index << ", offset:" <<
@@ -487,7 +488,7 @@ BResult WCache::Delete(const Key &key, const WCacheSliceRefPtr &sliceRef)
 
     LOG_DEBUG("Delete key:" << key << ", flowId:" << slice->GetFlowId() << ", flowIndex:" << slice->GetIndexInFlow() <<
         ", flowOffset:" << slice->GetOffsetInFlow());
-    WFlowSliceMeta sliceMeta;
+    alignas(CACHE_SLOT_ALIGNMENT) WFlowSliceMeta sliceMeta;
     auto ret = mSliceOperator.Copy(metaSlice.Get(), (char *)&sliceMeta, sizeof(WFlowSliceMeta));
     ChkTrue(ret == BIO_OK, ret, "Slice copy failed.");
 
@@ -709,7 +710,7 @@ BResult WCache::Recover(RecoverCallback recoverCallback)
     auto &diskCache = mCacheTiers[WCACHE_DISK];
     uint64_t truncateOffset = diskCache->GetMetaEvictOffset();
     uint64_t virCap = diskCache->GetMetaVirCapacity();
-    WFlowSliceMeta sliceMeta;
+    alignas(CACHE_SLOT_ALIGNMENT) WFlowSliceMeta sliceMeta;
     uint64_t sliceSize = sizeof(WFlowSliceMeta);
     uint64_t count = virCap / sliceSize;
     uint64_t startIndex = (truncateOffset + sliceSize - 1) / sliceSize;
@@ -732,8 +733,9 @@ BResult WCache::Recover(RecoverCallback recoverCallback)
             continue;
         }
 
-        if (sliceMeta.length == 0 || sliceMeta.length > UINT32_MAX || sliceMeta.offset < dataRangeStart ||
-            sliceMeta.offset > dataRangeEnd || sliceMeta.length > dataRangeEnd - sliceMeta.offset) {
+        if (sliceMeta.length == 0 || sliceMeta.length > CACHE_SLOT_MAX_LENGTH || sliceMeta.offset < dataRangeStart ||
+            sliceMeta.offset > dataRangeEnd || sliceMeta.offset % CACHE_SLOT_ALIGNMENT != 0 ||
+            CacheSlotSize(static_cast<uint32_t>(sliceMeta.length)) > dataRangeEnd - sliceMeta.offset) {
             diskCache->MarkEvictedIndex(flowIndex);
             continue;
         }
@@ -923,7 +925,7 @@ BResult WCache::EvictFromMemToDiskImpl(WCacheSliceRefPtr sliceRef, bool isFront)
     }
 
     BIO_TRACE_START(WCACHE_TRACE_ED_CPYMETASLICE);
-    ret = mSliceOperator.Copy(memMetaDataSlice.dataSlice.Get(), diskMetaDataSlice.dataSlice.Get());
+    ret = mSliceOperator.CopySlot(memMetaDataSlice.dataSlice.Get(), diskMetaDataSlice.dataSlice.Get());
     BIO_TRACE_END(WCACHE_TRACE_ED_CPYMETASLICE, ret);
     if (UNLIKELY(ret != BIO_OK)) {
         LOG_ERROR("Slice copy failed, ret:" << ret << ".");
@@ -968,7 +970,7 @@ void WCache::CompleteMemToDisk(const WCacheSliceRefPtr &sliceRef, const WCacheSl
         BResult ret = BIO_OK;
         try {
             // All users of the old memory slice have released it before SetSlice invokes us.
-            WFlowSliceMeta meta;
+            alignas(CACHE_SLOT_ALIGNMENT) WFlowSliceMeta meta;
             ret = mSliceOperator.Copy(memoryMeta.Get(), reinterpret_cast<char *>(&meta), sizeof(meta));
             if (ret == BIO_OK && meta.hasEvict == 1) {
                 // Never copy zero back: a newer Delete may already have marked the SSD record.
@@ -1303,8 +1305,8 @@ BResult WCache::AllocRCacheResource(const WCacheSlicePtr &srcSlice, WCacheSliceP
     BIO_TP_END;
 
     if (UNLIKELY(dstSlice == nullptr)) {
-        memAddr = malloc(srcSlice->GetLength());
-        ChkTrue(memAddr != nullptr, BIO_ALLOC_FAIL, "Alloc aligned memory failed, length:" <<
+        int allocRet = posix_memalign(&memAddr, CACHE_SLOT_ALIGNMENT, CacheSlotSize(srcSlice->GetLength()));
+        ChkTrue(allocRet == 0, BIO_ALLOC_FAIL, "Alloc aligned memory failed, length:" <<
             srcSlice->GetLength() << ".");
         isRCache = false;
         MrInfo mrInfo = { reinterpret_cast<uint64_t>(memAddr), srcSlice->GetLength() };
@@ -1315,7 +1317,7 @@ BResult WCache::AllocRCacheResource(const WCacheSlicePtr &srcSlice, WCacheSliceP
     BIO_TP_START(ALLOC_DEST_SLICE_NULL, &dstSlice, nullptr);
     BIO_TP_END;
     if (LIKELY(dstSlice != nullptr)) {
-        ret = mSliceOperator.Copy(srcSlice.Get(), dstSlice.Get());
+        ret = mSliceOperator.CopySlot(srcSlice.Get(), dstSlice.Get());
         if (UNLIKELY(ret != BIO_OK)) {
             if (memAddr != nullptr) {
                 free(memAddr);
@@ -1462,7 +1464,7 @@ BResult WCache::CreateDiskTombstone(const WCacheSlicePtr &slice)
 
     // Persist an already-evicted marker so recovery rebuilds the same INVALID
     // slice at the same index instead of seeing a gap in the disk flow.
-    WFlowSliceMeta tombMeta{};
+    alignas(CACHE_SLOT_ALIGNMENT) WFlowSliceMeta tombMeta{};
     tombMeta.magic = mFlowId;
     tombMeta.offset = offset;
     tombMeta.length = length;
@@ -1658,7 +1660,7 @@ BResult WCache::EvictAllDiskSliceToUnderFs(uint32_t maxCount, uint32_t *evictedC
             isSatisfied = EvictDiskSatisfiedCond();
             continue;
         }
-        uint64_t sliceEvictOffset = slice->GetOffsetInFlow() + slice->GetLength();
+        uint64_t sliceEvictOffset = slice->GetOffsetInFlow() + CacheSlotSize(slice->GetLength());
         if (globEvictOffset < sliceEvictOffset) {
             mCacheTiers[WCACHE_DISK]->RetryEvictQueue(sliceRef);
             mRetryCallback(mFlowId, WCACHE_DISK);

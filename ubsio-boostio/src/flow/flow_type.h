@@ -17,6 +17,26 @@
 
 namespace ock {
 namespace bio {
+constexpr uint64_t CACHE_SLOT_ALIGNMENT = 512;
+constexpr uint32_t CACHE_SLOT_MAX_LENGTH = UINT32_MAX - static_cast<uint32_t>(CACHE_SLOT_ALIGNMENT - 1);
+
+inline uint32_t CacheSlotSize(uint32_t length)
+{
+    const uint32_t mask = static_cast<uint32_t>(CACHE_SLOT_ALIGNMENT - 1);
+    return (length + mask) & ~mask;
+}
+
+// Physical sector range covering a logical fragment in a cache chunk.
+struct DiskReadSpan {
+    explicit DiskReadSpan(uint64_t offset, uint64_t length)
+        : prefix(offset % CACHE_SLOT_ALIGNMENT), start(offset - prefix),
+          size((prefix + length + CACHE_SLOT_ALIGNMENT - 1) & ~(CACHE_SLOT_ALIGNMENT - 1))
+    {}
+    uint64_t prefix;
+    uint64_t start;
+    uint64_t size;
+};
+
 enum FlowType : uint16_t {
     FLOW_MEMORY = 0,
     FLOW_DISK = 1,

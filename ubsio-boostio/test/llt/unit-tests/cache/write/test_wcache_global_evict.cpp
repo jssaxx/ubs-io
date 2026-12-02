@@ -33,6 +33,7 @@
 
 #define private public
 #include "bio_server.h"
+#include "flow_instance.h"
 #include "flow_manager.h"
 #include "wcache_manager.h"
 #undef private
@@ -1296,5 +1297,105 @@ TEST(WCacheGlobalRecoveryCursor, nonzero_start_and_holes_do_not_block_contiguous
     EXPECT_EQ(cursor.GetTruncateSlice(first, index), later);
     EXPECT_EQ(index, 103U);
     EXPECT_EQ(cursor.GetTruncateSlice(first, index), nullptr);
+}
+
+TEST_F(TestWCacheGlobalEvict, failed_payload_copy_advances_past_admitted_tombstone_slot)
+{
+    auto flow = MemoryWriter();
+    std::vector<FlowAddr> unusedSource;
+    auto src = MakeRef<WCacheSlice>(flow->GetFlowId(), 0, 0, 513, unusedSource, FLOW_MEMORY);
+    WCacheSliceRefPtr ref;
+    CacheAttr attr(WRITE_MEM_BACK, 0, LOCAL_AFFINITY, WRITE_BACK);
+    char key[] = "failed-slot";
+    auto failedRead = [](const SlicePtr &, const SlicePtr &) { return BIO_ERR; };
+    ASSERT_EQ(flow->Put(key, src, failedRead, ref, attr), BIO_ERR);
+    ASSERT_NE(ref, nullptr);
+    EXPECT_EQ(ref->GetState(), SLICE_INVALID);
+    EXPECT_EQ(ref->GetSlice()->GetLength(), 513U);
+    EXPECT_EQ(flow->GetOffset(), 1024U);
+    EXPECT_EQ(flow->GetIndex(), 1U);
+}
+
+TEST_F(TestWCacheGlobalEvict, mixed_unaligned_slots_flush_and_recover_preserve_logical_lengths)
+{
+    auto flow = MemoryWriter(4);
+    flow->mCacheTiers[WCACHE_DISK]->mDataFlow = MemoryFlow(flow->GetFlowId(), 4 * TEST_SEGMENT);
+    auto *memBuf = reinterpret_cast<char *>(flow->mCacheTiers[WCACHE_MEMORY]->mDataFlow->mChunkList[0]);
+    auto *diskBuf = reinterpret_cast<char *>(flow->mCacheTiers[WCACHE_DISK]->mDataFlow->mChunkList[0]);
+    std::memset(memBuf, 0xAA, 4 * TEST_SEGMENT);
+    std::memset(diskBuf, 0xCD, 4 * TEST_SEGMENT);
+
+    FlowInstance flowInst(flow->GetFlowId(), flow->GetPtv(), false);
+    const std::vector<uint32_t> lengths{ 1, 513, 1025 };
+    const std::vector<char> fills{ 'A', 'B', 'C' };
+    std::vector<uint64_t> offsets;
+    std::vector<WCacheSliceRefPtr> refs;
+    auto copyReader = [](const SlicePtr &from, const SlicePtr &to) {
+        CacheSliceOperator op;
+        return op.Copy(from, to);
+    };
+
+    for (size_t i = 0; i < lengths.size(); ++i) {
+        uint64_t index = 0;
+        uint64_t offset = flowInst.AllocOffset(lengths[i], index);
+        EXPECT_EQ(index, i);
+        EXPECT_EQ(offset % CACHE_SLOT_ALIGNMENT, 0U);
+        offsets.push_back(offset);
+
+        std::vector<char> payload(lengths[i], fills[i]);
+        std::vector<FlowAddr> srcAddrs{ FlowAddr(reinterpret_cast<uint64_t>(payload.data()), 0, lengths[i]) };
+        auto srcSlice = MakeRef<WCacheSlice>(flow->GetFlowId(), offset, index, lengths[i], srcAddrs, FLOW_MEMORY);
+        WCacheSliceRefPtr ref;
+        std::string key = "mixed-slot-" + std::to_string(i);
+        CacheAttr attr(WRITE_MEM_BACK, 0, LOCAL_AFFINITY, WRITE_BACK);
+        ASSERT_EQ(flow->Put(const_cast<char *>(key.c_str()), srcSlice, copyReader, ref, attr), BIO_OK);
+        refs.push_back(ref);
+    }
+    EXPECT_EQ(offsets, (std::vector<uint64_t>{ 0U, 512U, 1536U }));
+    EXPECT_EQ(flow->GetOffset(), 3072U);
+
+    // Flush all three mixed-length objects to the disk tier and verify slot padding and truncation.
+    for (size_t i = 0; i < refs.size(); ++i) {
+        auto queued = flow->mCacheTiers[WCACHE_MEMORY]->GetEvictSlice();
+        ASSERT_EQ(queued, refs[i]);
+        ASSERT_EQ(flow->EvictFromMemToDiskImpl(queued, false), BIO_OK);
+        const uint64_t slotEnd = offsets[i] + CacheSlotSize(lengths[i]);
+        for (uint64_t pos = offsets[i]; pos < offsets[i] + lengths[i]; ++pos) {
+            EXPECT_EQ(diskBuf[pos], fills[i]);
+        }
+        for (uint64_t pos = offsets[i] + lengths[i]; pos < slotEnd; ++pos) {
+            EXPECT_EQ(diskBuf[pos], 0);
+        }
+    }
+    EXPECT_EQ(static_cast<unsigned char>(diskBuf[3072]), 0xCDU);
+    EXPECT_EQ(flow->mCacheTiers[WCACHE_MEMORY]->GetDataEvictOffset(), 3072U);
+
+    // Inject an unaligned offset metadata entry at index 3 to verify Recover() rejects it.
+    WFlowSliceMeta badMeta{};
+    badMeta.magic = flow->GetFlowId();
+    std::memcpy(badMeta.key, "bad-unaligned", sizeof("bad-unaligned"));
+    badMeta.offset = 3073;
+    badMeta.length = 64;
+    WCacheSlicePtr badMetaSlice;
+    ASSERT_EQ(flow->mCacheTiers[WCACHE_DISK]->GetMetaSlice(3, badMetaSlice), BIO_OK);
+    CacheSliceOperator op;
+    ASSERT_EQ(op.Copy(reinterpret_cast<const char *>(&badMeta), badMetaSlice.Get()), BIO_OK);
+
+    flow->mCacheTiers[WCACHE_DISK]->mEvictSliceQueue.clear();
+    std::map<std::string, WCacheSliceRefPtr> recovered;
+    ASSERT_EQ(flow->Recover([&](uint16_t, const Key &key, const WCacheSliceRefPtr &ref) {
+        recovered[key] = ref;
+        return BIO_OK;
+    }), BIO_OK);
+    ASSERT_EQ(recovered.size(), 3U);
+    EXPECT_EQ(recovered.count("bad-unaligned"), 0U);
+    for (size_t i = 0; i < lengths.size(); ++i) {
+        std::string key = "mixed-slot-" + std::to_string(i);
+        ASSERT_EQ(recovered.count(key), 1U);
+        auto slice = recovered.at(key)->GetSlice();
+        ASSERT_NE(slice, nullptr);
+        EXPECT_EQ(slice->GetOffsetInFlow(), offsets[i]);
+        EXPECT_EQ(slice->GetLength(), lengths[i]);
+    }
 }
 }

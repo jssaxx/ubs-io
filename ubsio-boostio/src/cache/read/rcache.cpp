@@ -11,6 +11,7 @@
  */
 
 #include <cstdint>
+#include <mutex>
 #include "flow_manager.h"
 #include "bio_config_instance.h"
 #include "cache_flow.h"
@@ -310,34 +311,11 @@ void RCache::GetCacheResource(uint64_t &memCap, uint64_t &memUsed, uint64_t &dis
 
 BResult RCache::AllocResources(uint64_t length, WCacheSlicePtr &slice)
 {
-    uint64_t flowId = flow[READ_CACHE_TIER_MEM]->GetDataFlow()->GetFlowId();
-    uint64_t offset;
-    uint64_t indexInFlow;
-    std::vector<FlowAddr> flowAdd;
-
     BResult ret = BIO_INNER_ERR;
     BIO_TP_START(RCACHE_GET_MEM_SLICE_FAIL, &ret, BIO_INNER_RETRY);
-    ret = flow[READ_CACHE_TIER_MEM]->AllocOffset(length, offset, indexInFlow);
+    ret = flow[READ_CACHE_TIER_MEM]->AllocateSlot(length, slice);
     BIO_TP_END;
-    if (ret != BIO_OK) {
-        LOG_ERROR("Get tier:" << READ_CACHE_TIER_MEM << ", offset:" << offset << ", len:" << length <<
-            ", flow address failed.");
-        return ret;
-    }
-    ret = flow[READ_CACHE_TIER_MEM]->GetDataFlow()->GetAddrByOffset(offset, length, flowAdd);
-    if (UNLIKELY(ret != BIO_OK)) {
-        LOG_ERROR("Get tier:" << READ_CACHE_TIER_MEM << ", offset:" << offset << ", len:" << length <<
-            ", flow address failed.");
-        return ret;
-    }
-
-    slice = MakeRef<WCacheSlice>(flowId, offset, indexInFlow, length, flowAdd, FLOW_MEMORY);
-    if (UNLIKELY(slice == nullptr)) {
-        LOG_ERROR("Alloc slice memory for read cache failed.");
-        return BIO_ERR;
-    }
-
-    return BIO_OK;
+    return ret;
 }
 
 BResult RCache::Put(const Key &key, const WCacheSlicePtr &slice)
@@ -366,11 +344,13 @@ BResult RCache::Put(const Key &key, const WCacheSlicePtr &slice)
     BIO_TRACE_END(RCACHE_TRACE_PUT_INSERT_INDEX, ret);
     if (UNLIKELY((ret != BIO_OK) && (ret != BIO_EXISTS))) {
         chunk->lock.unlock();
+        delete[] chunk->GetKey();
         LOG_ERROR("Insert read cache key " << key << " to index failed.");
         return BIO_ERR;
     }
 
     BIO_TRACE_START(RCACHE_TRACE_PUT_INSERT_TRUNC);
+    flow[READ_CACHE_TIER_MEM]->PublishSlot(slice->GetOffsetInFlow());
     AddToTruncateList(READ_CACHE_TIER_MEM, chunk);
     BIO_TRACE_END(RCACHE_TRACE_PUT_INSERT_TRUNC, 0);
     chunk->lock.unlock();
@@ -395,10 +375,9 @@ BResult RCache::Get(const Key &key, uint64_t offset, const RCacheSlicePtr &slice
     indexLock[bucket].UnLock();
     BIO_TRACE_END(RCACHE_TRACE_GET_QUERY_INDEX, BIO_OK);
 
-    chunk->lock.lock();
+    std::lock_guard<std::mutex> chunkLock(chunk->lock);
     if (chunk->GetState() != 0) {
         LOG_ERROR("Chunk already delete, key:" << key << ".");
-        chunk->lock.unlock();
         return BIO_NOT_EXISTS;
     }
 
@@ -408,7 +387,6 @@ BResult RCache::Get(const Key &key, uint64_t offset, const RCacheSlicePtr &slice
         LOG_ERROR("Read cache alloc slice failed, ret:" << ret << ", key:" << key << ", type:" << tier << ", length:" <<
             chunk->GetValue().length << ", flow offset:" << chunk->GetValue().flowOffset << ", indexofflow:" <<
             chunk->GetValue().indexInFlow << ".");
-        chunk->lock.unlock();
         return ret;
     }
 
@@ -439,12 +417,10 @@ BResult RCache::Get(const Key &key, uint64_t offset, const RCacheSlicePtr &slice
     BIO_TRACE_END(RCACHE_TRACE_GET_WRITE_DATA, ret);
     if (UNLIKELY(ret != BIO_OK)) {
         LOG_ERROR("Call slice writer to dst failed, ret:" << ret << ", key:" << key << ".");
-        chunk->lock.unlock();
         return ret;
     }
 
     RCacheStatistic::Instance().StatisticalByType(tier);
-    chunk->lock.unlock();
     return BIO_OK;
 }
 
@@ -492,32 +468,11 @@ BResult RCache::Load(const Key &key, uint64_t offset, uint64_t len, uint64_t &re
         return ret;
     }
 
-    uint64_t flowOffset = 0;
-    uint64_t indexInFlow = 0;
-    ret = flow[READ_CACHE_TIER_MEM]->AllocOffset(realLen, flowOffset, indexInFlow);
-    if (UNLIKELY(ret != BIO_OK)) {
-        LOG_ERROR("Read cache alloc offset failed, ret:" << ret << ",  key " << key << ".");
+    WCacheSlicePtr toSlicePtr;
+    ret = AllocResources(realLen, toSlicePtr);
+    if (ret != BIO_OK) {
         delete[] value;
         return BIO_LOAD_ALLOC_FAIL;
-    }
-
-    RCacheValue chunkValue(indexInFlow, flowOffset, realLen);
-    RCacheChunkPtr chunk = nullptr;
-    ret = AllocChunk(key, chunkValue, chunk);
-    if (UNLIKELY(ret != BIO_OK || chunk == nullptr)) {
-        LOG_ERROR("Read cache alloc chunk failed, ret:" << ret << ",  key " << key << ".");
-        delete[] value;
-        return BIO_ALLOC_FAIL;
-    }
-
-    WCacheSlicePtr toSlicePtr = nullptr;
-    BIO_TP_START(RCACHE_GET_MEM_SLICE_FAIL, &ret, BIO_INNER_RETRY);
-    ret = GetSliceFromChunk(READ_CACHE_TIER_MEM, chunk, toSlicePtr);
-    BIO_TP_END;
-    if (UNLIKELY(ret != BIO_OK || toSlicePtr == nullptr)) {
-        LOG_ERROR("Read cache alloc slice failed, ret:" << ret << ", key:" << key << ".");
-        delete[] value;
-        return BIO_ALLOC_FAIL;
     }
 
     ret = mSliceOperator.Copy(value, toSlicePtr.Get());
@@ -528,22 +483,10 @@ BResult RCache::Load(const Key &key, uint64_t offset, uint64_t len, uint64_t &re
     }
 
     if (mCrcEnable) {
-        chunk->SetDataCrc(BioCrcUtil::Crc32(value, realLen));
+        toSlicePtr->SetDataCrc(BioCrcUtil::Crc32(value, realLen));
     }
-    chunk->lock.lock();
-    chunk->SetTierType(READ_CACHE_TIER_MEM);
-
     delete[] value;
-    ret = InsertToIndex(chunk->GetKey(), chunk);
-    if (UNLIKELY(ret != BIO_OK && ret != BIO_EXISTS)) {
-        chunk->lock.unlock();
-        LOG_ERROR("Read cache insert index failed, ret:" << ret << ", key " << key << ".");
-        return BIO_INNER_ERR;
-    }
-
-    AddToTruncateList(READ_CACHE_TIER_MEM, chunk);
-    chunk->lock.unlock();
-    return BIO_OK;
+    return Put(key, toSlicePtr);
 }
 
 BResult RCache::Delete(const Key &key)
@@ -645,7 +588,7 @@ BResult RCache::EvictMemDataImpl(const uint64_t needEvictData, uint64_t &haveEvi
                     chunk->ToString());
                 break;
             }
-            if (chunk->GetValue().length + haveEvictData > needEvictData) {
+            if (CacheSlotSize(static_cast<uint32_t>(chunk->GetValue().length)) + haveEvictData > needEvictData) {
                 truncateLock[READ_CACHE_TIER_MEM].UnLock();
                 break;
             }
@@ -659,7 +602,7 @@ BResult RCache::EvictMemDataImpl(const uint64_t needEvictData, uint64_t &haveEvi
             }
             DelFromTruncateList(READ_CACHE_TIER_MEM, chunk);
             flow[READ_CACHE_TIER_MEM]->UpdateDataTruncOffset(chunk->GetValue().flowOffset, chunk->GetValue().length);
-            haveEvictData += chunk->GetValue().length;
+            haveEvictData += CacheSlotSize(static_cast<uint32_t>(chunk->GetValue().length));
             LOG_DEBUG("Discard memory chunk, key: " << chunk->GetKey() << ", length:" <<
                 chunk->GetValue().length << ", flowOffset:" << chunk->GetValue().flowOffset << ", indexInFlow:" <<
                 chunk->GetValue().indexInFlow);
@@ -667,11 +610,11 @@ BResult RCache::EvictMemDataImpl(const uint64_t needEvictData, uint64_t &haveEvi
             delete[] chunk->GetKey();
         }
 
-        if (haveEvictData == 0) {
+        uint64_t truncateOffset = flow[READ_CACHE_TIER_MEM]->GetDataTruncOffset();
+        if (haveEvictData == 0 && truncateOffset <= flow[READ_CACHE_TIER_MEM]->GetDataFlow()->GetTruncateOffset()) {
             return BIO_OK;
         }
 
-        uint64_t truncateOffset = flow[READ_CACHE_TIER_MEM]->GetDataTruncOffset();
         auto ret = flow[READ_CACHE_TIER_MEM]->GetDataFlow()->TruncateOffset(truncateOffset);
         if (UNLIKELY(ret != BIO_OK)) {
             LOG_ERROR("Truncate memory data to offset " << truncateOffset << " flow failed." << ret);
@@ -680,7 +623,6 @@ BResult RCache::EvictMemDataImpl(const uint64_t needEvictData, uint64_t &haveEvi
         return BIO_OK;
     }
 
-    RCacheChunkPtr newChunk;
     WCacheSlicePtr fromSlicePtr = nullptr;
     WCacheSlicePtr toSlicePtr = nullptr;
 
@@ -706,7 +648,7 @@ BResult RCache::EvictMemDataImpl(const uint64_t needEvictData, uint64_t &haveEvi
             break;
         }
 
-        if (chunk->GetValue().length + haveEvictData > needEvictData) {
+        if (CacheSlotSize(static_cast<uint32_t>(chunk->GetValue().length)) + haveEvictData > needEvictData) {
             truncateLock[READ_CACHE_TIER_MEM].UnLock();
             break;
         }
@@ -714,22 +656,11 @@ BResult RCache::EvictMemDataImpl(const uint64_t needEvictData, uint64_t &haveEvi
         truncateLock[READ_CACHE_TIER_MEM].UnLock();
         BIO_TRACE_START(RCACHE_TRACE_EVICT2DISK);
         chunk->lock.lock();
-        uint64_t flowOffset = 0;
-        uint64_t indexInFlow = 0;
         BResult ret = BIO_INNER_ERR;
         BIO_TP_START(RCACHE_GET_DISK_SLICE_FAIL, &ret, BIO_INNER_RETRY);
-        ret = flow[READ_CACHE_TIER_DISK]->AllocOffset(chunk->GetValue().length, flowOffset, indexInFlow);
+        ret = flow[READ_CACHE_TIER_DISK]->AllocateSlot(chunk->GetValue().length, toSlicePtr);
         BIO_TP_END;
-        if (UNLIKELY(ret != BIO_OK)) {
-            LOG_ERROR("Alloc offset for read cache key " << chunk->GetKey() << " failed.");
-            chunk->lock.unlock();
-            BIO_TRACE_END(RCACHE_TRACE_EVICT2DISK, ret);
-            return BIO_ALLOC_FAIL;
-        }
-        RCacheValue chunkValue(indexInFlow, flowOffset, chunk->GetValue().length);
-        ret = AllocChunk(chunk->GetKey(), chunkValue, newChunk);
-        if (UNLIKELY(ret != BIO_OK) || (chunk == nullptr)) {
-            LOG_ERROR("Alloc chunk for read cache key " << chunk->GetKey() << " failed.");
+        if (ret != BIO_OK) {
             chunk->lock.unlock();
             BIO_TRACE_END(RCACHE_TRACE_EVICT2DISK, ret);
             return BIO_ALLOC_FAIL;
@@ -741,42 +672,34 @@ BResult RCache::EvictMemDataImpl(const uint64_t needEvictData, uint64_t &haveEvi
             BIO_TRACE_END(RCACHE_TRACE_EVICT2DISK, ret);
             return BIO_ALLOC_FAIL;
         }
-        ret = GetSliceFromChunk(READ_CACHE_TIER_DISK, newChunk, toSlicePtr);
-        if (UNLIKELY(ret != BIO_OK) || (toSlicePtr == nullptr)) {
-            LOG_ERROR("RCache alloc disk tier slice failed,  " << newChunk->ToString());
-            chunk->lock.unlock();
-            BIO_TRACE_END(RCACHE_TRACE_EVICT2DISK, ret);
-            return BIO_ALLOC_FAIL;
-        }
-        ret = mSliceOperator.Copy(fromSlicePtr.Get(), toSlicePtr.Get());
+        ret = mSliceOperator.CopySlot(fromSlicePtr.Get(), toSlicePtr.Get());
         if (UNLIKELY(ret != BIO_OK)) {
             LOG_ERROR("RCache copy mem tier slice to disk tier slice failed, " << chunk->ToString());
             chunk->lock.unlock();
             BIO_TRACE_END(RCACHE_TRACE_EVICT2DISK, ret);
             return BIO_ALLOC_FAIL;
         }
-        newChunk->SetDataCrc(chunk->GetDataCrc());
         DelFromTruncateList(READ_CACHE_TIER_MEM, chunk);
-        chunk->SetValue(newChunk->GetValue());
+        flow[READ_CACHE_TIER_MEM]->UpdateDataTruncOffset(chunk->GetValue().flowOffset, chunk->GetValue().length);
+        RCacheValue diskValue(toSlicePtr->GetIndexInFlow(), toSlicePtr->GetOffsetInFlow(), toSlicePtr->GetLength());
+        flow[READ_CACHE_TIER_DISK]->PublishSlot(diskValue.flowOffset);
+        chunk->SetValue(diskValue);
         chunk->SetTierType(READ_CACHE_TIER_DISK);
         AddToTruncateList(READ_CACHE_TIER_DISK, chunk);
-        flow[READ_CACHE_TIER_MEM]->UpdateDataTruncOffset(chunk->GetValue().flowOffset, chunk->GetValue().length);
-        haveEvictData += chunk->GetValue().length;
+        haveEvictData += CacheSlotSize(static_cast<uint32_t>(chunk->GetValue().length));
         LOG_DEBUG("RCache evict chunk to disk tier success, " << chunk->ToString());
-        delete[] newChunk->GetKey();
         chunk->lock.unlock();
         BIO_TRACE_END(RCACHE_TRACE_EVICT2DISK, BIO_OK);
     }
 
-    if (haveEvictData == 0) {
+    uint64_t truncateOffset = flow[READ_CACHE_TIER_MEM]->GetDataTruncOffset();
+    if (haveEvictData == 0 && truncateOffset <= flow[READ_CACHE_TIER_MEM]->GetDataFlow()->GetTruncateOffset()) {
         return BIO_OK;
     }
 
-    uint64_t truncateOffset = flow[READ_CACHE_TIER_MEM]->GetDataTruncOffset();
     auto ret = flow[READ_CACHE_TIER_MEM]->GetDataFlow()->TruncateOffset(truncateOffset);
     if (UNLIKELY(ret != BIO_OK)) {
-        LOG_ERROR("Truncate read cache key " << chunk->GetKey() << " mem data flow to " << truncateOffset <<
-            " failed." << ret);
+        LOG_ERROR("Truncate read cache mem data flow to " << truncateOffset << " failed." << ret);
         return BIO_ALLOC_FAIL;
     }
 
@@ -811,7 +734,7 @@ BResult RCache::EvictDiskDataImpl(const uint64_t needEvictData, uint64_t &haveEv
             break;
         }
 
-        if (chunk->GetValue().length + haveEvictData > needEvictData) {
+        if (CacheSlotSize(static_cast<uint32_t>(chunk->GetValue().length)) + haveEvictData > needEvictData) {
             truncateLock[READ_CACHE_TIER_DISK].UnLock();
             break;
         }
@@ -827,7 +750,7 @@ BResult RCache::EvictDiskDataImpl(const uint64_t needEvictData, uint64_t &haveEv
 
         DelFromTruncateList(READ_CACHE_TIER_DISK, chunk);
         flow[READ_CACHE_TIER_DISK]->UpdateDataTruncOffset(chunk->GetValue().flowOffset, chunk->GetValue().length);
-        haveEvictData += chunk->GetValue().length;
+        haveEvictData += CacheSlotSize(static_cast<uint32_t>(chunk->GetValue().length));
         LOG_DEBUG("Delete chunk, key: " << chunk->GetKey() << ", type:" << chunk->GetTierType() << ", length:" <<
             chunk->GetValue().length << ", flowOffset:" << chunk->GetValue().flowOffset << ", indexInFlow:" <<
             chunk->GetValue().indexInFlow);
@@ -837,11 +760,11 @@ BResult RCache::EvictDiskDataImpl(const uint64_t needEvictData, uint64_t &haveEv
         BIO_TRACE_END(RCACHE_TRACE_EVICT2NULL, ret);
     }
 
-    if (haveEvictData == 0) {
+    uint64_t truncateOffset = flow[READ_CACHE_TIER_DISK]->GetDataTruncOffset();
+    if (haveEvictData == 0 && truncateOffset <= flow[READ_CACHE_TIER_DISK]->GetDataFlow()->GetTruncateOffset()) {
         return BIO_OK;
     }
 
-    uint64_t truncateOffset = flow[READ_CACHE_TIER_DISK]->GetDataTruncOffset();
     auto ret = flow[READ_CACHE_TIER_DISK]->GetDataFlow()->TruncateOffset(truncateOffset);
     if (UNLIKELY(ret != BIO_OK)) {
         LOG_ERROR("Truncate disk data to offset " << truncateOffset << " flow failed." << ret);

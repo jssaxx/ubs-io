@@ -37,7 +37,7 @@ constexpr uint64_t BDM_BATCH_READ_WINDOW_MAX_BYTES = 1024ULL * 1024ULL * 1024ULL
 constexpr uint64_t BDM_BATCH_READ_MB = 1024ULL * 1024ULL;
 constexpr uint64_t BDM_ID_SHIFT = 48UL;
 constexpr uint64_t BDM_ID_MASK = 0xFFFFUL;
-constexpr size_t BDM_BATCH_TEMP_ALIGN = 512UL;
+constexpr size_t BDM_BATCH_TEMP_ALIGN = CACHE_SLOT_ALIGNMENT;
 constexpr size_t BDM_BATCH_TEMP_POOL_BUCKET_LIMIT = 128UL;
 constexpr BResult BDM_BATCH_PENDING = BIO_INNER_RETRY;
 
@@ -318,28 +318,36 @@ BResult SubmitBdmBatchAsync(std::vector<BdmBatchRequest> &requests, bool isRead,
         request.ioCtx.ctx = &request;
     }
 
-    BResult result = BIO_OK;
+    std::unordered_map<uint32_t, std::vector<uint32_t>> groupedIndices;
     try {
-        std::unordered_map<uint32_t, std::vector<uint32_t>> groupedIndices;
         groupedIndices.reserve(requests.size());
         for (uint32_t i = 0; i < requests.size(); i++) {
             groupedIndices[BdmBatchId(requests[i].chunkId)].emplace_back(i);
         }
+    } catch (const std::bad_alloc &) {
+        for (auto &request : requests) {
+            CompleteBdmBatchRequest(&request, BDM_CODE_ERR);
+        }
+        return BIO_ALLOC_FAIL;
+    }
 
-        for (const auto &group : groupedIndices) {
-            int32_t ret = SubmitBdmBatchGroup(requests, group.second, isRead);
-            if (ret == BDM_CODE_OK) {
-                continue;
+    BResult result = BIO_OK;
+    for (const auto &group : groupedIndices) {
+        int32_t ret;
+        try {
+            ret = SubmitBdmBatchGroup(requests, group.second, isRead);
+        } catch (const std::bad_alloc &) {
+            ret = BDM_CODE_ERR;
+            result = BIO_ALLOC_FAIL;
+        }
+        if (ret != BDM_CODE_OK) {
+            if (result == BIO_OK) {
+                result = BIO_DISK_IOERR;
             }
-            result = BIO_DISK_IOERR;
+            // Earlier groups may still own their buffers. Only this group failed to submit.
             for (uint32_t index : group.second) {
                 CompleteBdmBatchRequest(&requests[index], ret);
             }
-        }
-    } catch (const std::bad_alloc &) {
-        result = BIO_ALLOC_FAIL;
-        for (auto &request : requests) {
-            CompleteBdmBatchRequest(&request, BDM_CODE_ERR);
         }
     }
     return result;
@@ -347,6 +355,18 @@ BResult SubmitBdmBatchAsync(std::vector<BdmBatchRequest> &requests, bool isRead,
 
 BResult SubmitBdmBatch(std::vector<BdmBatchRequest> &requests, bool isRead)
 {
+    if (!isRead) {
+        for (const auto &request : requests) {
+            if ((request.offset | request.len) % CACHE_SLOT_ALIGNMENT != 0) {
+                return BIO_INVALID_PARAM;
+            }
+        }
+        if (requests.size() == 1 && BdmGetIoEngine() == BDM_IO_ENGINE_SYNC) {
+            const auto &request = requests.front();
+            return BdmWrite(request.chunkId, request.offset, request.buf, request.len) == BDM_CODE_OK ?
+                BIO_OK : BIO_DISK_IOERR;
+        }
+    }
     BdmBatchContext batch;
     BResult submitRet = SubmitBdmBatchAsync(requests, isRead, batch);
     BResult waitRet = WaitBdmBatch(batch);
@@ -356,70 +376,114 @@ BResult SubmitBdmBatch(std::vector<BdmBatchRequest> &requests, bool isRead)
     return submitRet == BIO_OK ? waitRet : submitRet;
 }
 
-void AppendDiskToMemoryRequests(const SlicePtr &from, const SlicePtr &to, std::vector<BdmBatchRequest> &requests,
-    std::vector<uint32_t> *requestToEntry, uint32_t entryIndex)
+void AppendDiskMemoryRequests(const SlicePtr &disk, const SlicePtr &memory, std::vector<BdmBatchRequest> &requests,
+    std::vector<uint32_t> *requestToEntry, uint32_t entryIndex, bool fullSlot = false)
 {
-    auto &fromAddrs = from->GetAddrs();
-    auto &toAddrs = to->GetAddrs();
-    auto fromIt = fromAddrs.begin();
-    auto toIt = toAddrs.begin();
-    uint64_t fromOffset = 0;
-    uint64_t toOffset = 0;
+    auto &diskAddrs = disk->GetAddrs();
+    auto &memAddrs = memory->GetAddrs();
+    auto diskIt = diskAddrs.begin();
+    auto memIt = memAddrs.begin();
+    uint64_t diskOffset = 0;
+    uint64_t memOffset = 0;
 
-    while (fromIt != fromAddrs.end() && toIt != toAddrs.end()) {
-        uint64_t fromRemain = fromIt->chunkLen - fromOffset;
-        uint64_t toRemain = toIt->chunkLen - toOffset;
-        uint64_t len = fromRemain < toRemain ? fromRemain : toRemain;
-        requests.emplace_back(fromIt->chunkId, fromIt->chunkOffset + fromOffset,
-            reinterpret_cast<void *>(toIt->chunkId + toIt->chunkOffset + toOffset), len);
+    while (diskIt != diskAddrs.end() && memIt != memAddrs.end()) {
+        uint64_t diskRemain = diskIt->chunkLen - diskOffset;
+        uint64_t memRemain = memIt->chunkLen - memOffset;
+        uint64_t len = diskRemain < memRemain ? diskRemain : memRemain;
+        const bool last = fullSlot && diskIt + 1 == diskAddrs.end() && memIt + 1 == memAddrs.end();
+        requests.emplace_back(diskIt->chunkId, diskIt->chunkOffset + diskOffset,
+            reinterpret_cast<void *>(memIt->chunkId + memIt->chunkOffset + memOffset),
+            last ? CacheSlotSize(static_cast<uint32_t>(len)) : len);
         if (requestToEntry != nullptr) {
             requestToEntry->emplace_back(entryIndex);
         }
-        fromOffset += len;
-        if (fromOffset == fromIt->chunkLen) {
-            fromOffset = 0;
-            fromIt++;
+        diskOffset += len;
+        if (diskOffset == diskIt->chunkLen) {
+            diskOffset = 0;
+            diskIt++;
         }
-        toOffset += len;
-        if (toOffset == toIt->chunkLen) {
-            toOffset = 0;
-            toIt++;
+        memOffset += len;
+        if (memOffset == memIt->chunkLen) {
+            memOffset = 0;
+            memIt++;
         }
     }
+}
+
+uint64_t ScratchReadSize(const SlicePtr &from)
+{
+    uint64_t size = 0;
+    for (const auto &addr : from->GetAddrs()) {
+        size += DiskReadSpan(addr.chunkOffset, addr.chunkLen).size;
+    }
+    return size;
+}
+
+bool CanReadDirectly(const SlicePtr &from, const SlicePtr &to)
+{
+    for (const auto &addr : from->GetAddrs()) {
+        if ((addr.chunkOffset | addr.chunkLen) % CACHE_SLOT_ALIGNMENT != 0) {
+            return false;
+        }
+    }
+    for (const auto &addr : to->GetAddrs()) {
+        if (((addr.chunkId + addr.chunkOffset) | addr.chunkLen) % CACHE_SLOT_ALIGNMENT != 0) {
+            return false;
+        }
+    }
+    return true;
 }
 
 void AppendDiskToBufferRequests(const SlicePtr &from, char *to, std::vector<BdmBatchRequest> &requests,
     std::vector<uint32_t> *requestToEntry, uint32_t entryIndex)
 {
-    auto &fromAddrs = from->GetAddrs();
-    uint64_t offset = 0;
-    for (auto fromAddr : fromAddrs) {
-        requests.emplace_back(fromAddr.chunkId, fromAddr.chunkOffset, reinterpret_cast<void *>(to + offset),
-            fromAddr.chunkLen);
+    for (const auto &addr : from->GetAddrs()) {
+        DiskReadSpan span(addr.chunkOffset, addr.chunkLen);
+        requests.emplace_back(addr.chunkId, span.start, to, span.size);
         if (requestToEntry != nullptr) {
             requestToEntry->emplace_back(entryIndex);
         }
-        offset += fromAddr.chunkLen;
+        to += span.size;
     }
+}
+
+BResult CopyScratchData(const SlicePtr &from, const char *scratch, const SlicePtr &to)
+{
+    CacheSliceOperator op;
+    uint64_t dstOffset = 0;
+    const char *run = scratch;
+    const char *end = scratch;
+    // Full interior chunks are adjacent in scratch. Copy them together, splitting
+    // only at sector padding between two logical fragments.
+    for (const auto &addr : from->GetAddrs()) {
+        DiskReadSpan span(addr.chunkOffset, addr.chunkLen);
+        const char *data = scratch + span.prefix;
+        if (data != end) {
+            if (end != run) {
+                const auto count = static_cast<uint32_t>(end - run);
+                auto ret = op.Copy(run, dstOffset, count, to);
+                if (ret != BIO_OK) {
+                    return ret;
+                }
+                dstOffset += count;
+            }
+            run = data;
+        }
+        end = data + addr.chunkLen;
+        scratch += span.size;
+    }
+    return op.Copy(run, dstOffset, static_cast<uint32_t>(end - run), to);
 }
 
 bool CanBatchDiskToTemp(const SlicePtr &from, const SlicePtr &to)
 {
     return from != nullptr && to != nullptr && from->GetLength() == to->GetLength() &&
-        from->GetFlowType() == FLOW_DISK && !from->IsTheSameWith(to);
+        from->GetFlowType() == FLOW_DISK && to->GetFlowType() == FLOW_MEMORY;
 }
 
 char *AllocBdmBatchTempBuffer(uint64_t len)
 {
     return GetBdmBatchTempBufferPool().Alloc(len);
-}
-
-uint64_t NormalizeBdmBatchTempSize(uint64_t len)
-{
-    if (len == 0 || len > UINT64_MAX - BDM_BATCH_TEMP_ALIGN + 1) {
-        return 0;
-    }
-    return ((len + BDM_BATCH_TEMP_ALIGN - 1) / BDM_BATCH_TEMP_ALIGN) * BDM_BATCH_TEMP_ALIGN;
 }
 
 void FreeBdmBatchTempBuffer(char *buffer, uint64_t len)
@@ -517,7 +581,7 @@ BResult BdmCopyBatchContext::EnqueueDiskToMemory(const SlicePtr &from, const Sli
         return BIO_INVALID_PARAM;
     }
 
-    Entry entry(from, to, result, std::move(sliceRef));
+    Entry entry(from, to, result, std::move(sliceRef), !CanReadDirectly(from, to));
     return EnqueueEntry(std::move(entry), from->GetLength());
 }
 
@@ -658,16 +722,16 @@ std::unique_ptr<BdmCopyBatchContext::SubmittedBatch> BdmCopyBatchContext::Submit
         requests.reserve(requestCount);
         requestToEntry.reserve(requestCount);
         uint64_t tempArenaOffset = 0;
-        for (const auto &entry : submittedEntries) {
+        for (auto &entry : submittedEntries) {
             if (!entry.useTemp || !CanBatchDiskToTemp(entry.from, entry.to)) {
                 continue;
             }
-            uint64_t normalizedLen = NormalizeBdmBatchTempSize(entry.to->GetLength());
-            if (normalizedLen == 0 || tempArenaOffset > UINT64_MAX - normalizedLen) {
+            entry.tempLen = ScratchReadSize(entry.from);
+            if (entry.tempLen == 0 || tempArenaOffset > UINT64_MAX - entry.tempLen) {
                 tempArenaOffset = 0;
                 break;
             }
-            tempArenaOffset += normalizedLen;
+            tempArenaOffset += entry.tempLen;
         }
         if (tempArenaOffset != 0) {
             submitted->tempArena = AllocBdmBatchTempBuffer(tempArenaOffset);
@@ -685,12 +749,13 @@ std::unique_ptr<BdmCopyBatchContext::SubmittedBatch> BdmCopyBatchContext::Submit
                     submitted->submitRet = BIO_INVALID_PARAM;
                     continue;
                 }
-                submittedEntries[i].tempLen = submittedEntries[i].to->GetLength();
+                if (submittedEntries[i].tempLen == 0) {
+                    submittedEntries[i].tempLen = ScratchReadSize(submittedEntries[i].from);
+                }
                 if (submitted->tempArena != nullptr) {
-                    uint64_t normalizedLen = NormalizeBdmBatchTempSize(submittedEntries[i].tempLen);
                     submittedEntries[i].tempBuf = submitted->tempArena + tempArenaOffset;
                     submittedEntries[i].tempOwned = false;
-                    tempArenaOffset += normalizedLen;
+                    tempArenaOffset += submittedEntries[i].tempLen;
                 } else {
                     submittedEntries[i].tempBuf = AllocBdmBatchTempBuffer(submittedEntries[i].tempLen);
                 }
@@ -712,7 +777,7 @@ std::unique_ptr<BdmCopyBatchContext::SubmittedBatch> BdmCopyBatchContext::Submit
                 submitted->submitRet = BIO_INVALID_PARAM;
                 continue;
             }
-            AppendDiskToMemoryRequests(submittedEntries[i].from, submittedEntries[i].to, requests, &requestToEntry, i);
+            AppendDiskMemoryRequests(submittedEntries[i].from, submittedEntries[i].to, requests, &requestToEntry, i);
         }
     } catch (const std::bad_alloc &) {
         submitted->submitRet = BIO_ALLOC_FAIL;
@@ -766,8 +831,8 @@ bool BdmCopyBatchContext::PrepareCopyPipeline(SubmittedBatch &batch)
     for (uint32_t i = 0; i < batch.entries.size(); ++i) {
         batch.entryPendingRequests[i].store(requestCounts[i], std::memory_order_relaxed);
         batch.entryIoResults[i].store(BDM_CODE_OK, std::memory_order_relaxed);
-        if (requestCounts[i] != 0 && batch.entries[i].result != nullptr &&
-            *batch.entries[i].result == BDM_BATCH_PENDING) {
+        if (requestCounts[i] != 0 &&
+            (batch.entries[i].result == nullptr || *batch.entries[i].result == BDM_BATCH_PENDING)) {
             ++pendingEntries;
         }
     }
@@ -959,18 +1024,17 @@ BResult BdmCopyBatchContext::CopyScratchEntry(SubmittedBatch &batch, uint32_t en
         return BIO_INVALID_PARAM;
     }
     auto &entry = batch.entries[entryIndex];
-    if (entry.result == nullptr || *entry.result != BDM_BATCH_PENDING || entry.tempBuf == nullptr) {
+    if (entry.tempBuf == nullptr || (entry.result != nullptr && *entry.result != BDM_BATCH_PENDING)) {
         return BIO_OK;
     }
     if (entryIndex < batch.entryFailed.size() && batch.entryFailed[entryIndex] != 0) {
         return BIO_OK;
     }
 
-    CacheSliceOperator sliceOperator;
     BIO_TRACE_START(BDM_TRACE_READ_BATCH_SCRATCH_COPY);
-    BResult ret = sliceOperator.Copy(entry.tempBuf, entry.to);
+    BResult ret = CopyScratchData(entry.from, entry.tempBuf, entry.to);
     BIO_TRACE_END(BDM_TRACE_READ_BATCH_SCRATCH_COPY, ret);
-    if (ret != BIO_OK) {
+    if (ret != BIO_OK && entry.result != nullptr) {
         *entry.result = ret;
     }
     return ret;
@@ -983,7 +1047,7 @@ BResult BdmCopyBatchContext::CopyScratchEntries(SubmittedBatch &batch, bool para
         entryIndices.reserve(batch.entries.size());
         for (uint32_t i = 0; i < batch.entries.size(); ++i) {
             auto &entry = batch.entries[i];
-            if (entry.result != nullptr && *entry.result == BDM_BATCH_PENDING && entry.tempBuf != nullptr &&
+            if (entry.tempBuf != nullptr && (entry.result == nullptr || *entry.result == BDM_BATCH_PENDING) &&
                 (i >= batch.entryFailed.size() || batch.entryFailed[i] == 0)) {
                 entryIndices.emplace_back(i);
             }
@@ -1221,21 +1285,11 @@ BResult CacheSliceOperator::Copy(const SlicePtr &from, char *to, uint32_t toLen)
         }
         return BIO_OK;
     } else {
-        auto &fromAddrs = from->GetAddrs();
-        uint64_t offset = 0;
-        std::vector<BdmBatchRequest> requests;
-        requests.reserve(fromAddrs.size());
-        for (auto fromAddr : fromAddrs) {
-            LOG_TRACE("Copy data from disk:" << " from off:" << fromAddr.chunkOffset << ", to off:" << offset);
-            requests.emplace_back(fromAddr.chunkId, fromAddr.chunkOffset,
-                reinterpret_cast<void *>(to + offset), fromAddr.chunkLen);
-            offset += fromAddr.chunkLen;
-        }
-        BIO_TRACE_START(BDM_TRACE_READ_SYNC);
-        ret = SubmitBdmBatch(requests, true);
-        BIO_TRACE_END(BDM_TRACE_READ_SYNC, ret);
-        ChkTrue(ret == BIO_OK, ret, "Failed to copy data from disk to memory by length:" << from->GetLength() << ".");
-        return BIO_OK;
+        ChkTrueNot(toLen >= from->GetLength(), BIO_INVALID_PARAM);
+        std::vector<FlowAddr> addrs{{reinterpret_cast<uint64_t>(to), 0, from->GetLength()}};
+        auto dest = MakeRef<Slice>(from->GetLength(), addrs);
+        ChkTrueNot(dest != nullptr, BIO_ALLOC_FAIL);
+        return CopyFromDiskToMemory(from, dest);
     }
 }
 
@@ -1299,77 +1353,55 @@ BResult CacheSliceOperator::CopyFromDiskToDisk(const SlicePtr &from, const Slice
     return BIO_ERR;
 }
 
-BResult CacheSliceOperator::CopyFromDiskToMemory(const SlicePtr &from, const SlicePtr &to)
+BResult CacheSliceOperator::CopyFromDiskToMemory(const SlicePtr &from, const SlicePtr &to, bool fullSlot)
 {
-    ChkTrueNot(from != nullptr, false);
-    ChkTrueNot(to != nullptr, false);
-    BResult ret = BIO_INNER_ERR;
-    auto &fromAddrs = from->GetAddrs();
-    auto &toAddrs = to->GetAddrs();
-    auto fromIt = fromAddrs.begin();
-    auto toIt = toAddrs.begin();
-    uint64_t fromOffset = 0;
-    uint64_t toOffset = 0;
     std::vector<BdmBatchRequest> requests;
-    requests.reserve(fromAddrs.size() + toAddrs.size());
-
-    uint64_t len;
-    while (fromIt != fromAddrs.end() && toIt != toAddrs.end()) {
-        len = MinLen(fromIt->chunkLen - fromOffset, toIt->chunkLen - toOffset);
-        requests.emplace_back(fromIt->chunkId, fromIt->chunkOffset + fromOffset,
-            reinterpret_cast<void *>(toIt->chunkId + toIt->chunkOffset + toOffset), len);
-        fromOffset += len;
-        if (fromOffset == fromIt->chunkLen) {
-            fromOffset = 0;
-            fromIt++;
-        }
-        toOffset += len;
-        if (toOffset == toIt->chunkLen) {
-            toOffset = 0;
-            toIt++;
-        }
+    requests.reserve(from->GetAddrs().size() + to->GetAddrs().size());
+    uint64_t scratchSize = 0;
+    char *scratch = nullptr;
+    if (fullSlot || CanReadDirectly(from, to)) {
+        AppendDiskMemoryRequests(from, to, requests, nullptr, 0, fullSlot);
+    } else {
+        scratchSize = ScratchReadSize(from);
+        scratch = AllocBatchReadScratchBuffer(scratchSize);
+        ChkTrueNot(scratch != nullptr, BIO_ALLOC_FAIL);
+        AppendDiskToBufferRequests(from, scratch, requests, nullptr, 0);
     }
     BIO_TRACE_START(BDM_TRACE_READ_SYNC);
-    ret = SubmitBdmBatch(requests, true);
+    BResult ret = SubmitBdmBatch(requests, true);
+    if (scratch != nullptr) {
+        if (ret == BIO_OK) {
+            ret = CopyScratchData(from, scratch, to);
+        }
+        FreeBatchReadScratchBuffer(scratch, scratchSize);
+    }
     BIO_TRACE_END(BDM_TRACE_READ_SYNC, ret);
     ChkTrue(ret == BIO_OK, ret, "Failed to copy data from disk to memory by length:" << from->GetLength() << ".");
     return BIO_OK;
 }
 
-BResult CacheSliceOperator::CopyFromMemoryToDisk(const SlicePtr &from, const SlicePtr &to)
+BResult CacheSliceOperator::CopySlot(const SlicePtr &from, const SlicePtr &to)
 {
-    ChkTrueNot(from != nullptr, false);
-    ChkTrueNot(to != nullptr, false);
-    auto &fromAddrs = from->GetAddrs();
-    auto &toAddrs = to->GetAddrs();
-
-    auto fromIt = fromAddrs.begin();
-    auto toIt = toAddrs.begin();
-
-    uint64_t fromOffset = 0;
-    uint64_t toOffset = 0;
-    std::vector<BdmBatchRequest> requests;
-    requests.reserve(fromAddrs.size() + toAddrs.size());
-
-    uint64_t len;
-    while (fromIt != fromAddrs.end() && toIt != toAddrs.end()) {
-        len = MinLen(fromIt->chunkLen - fromOffset, toIt->chunkLen - toOffset);
-        requests.emplace_back(toIt->chunkId, toIt->chunkOffset + toOffset,
-            reinterpret_cast<void *>(fromIt->chunkId + fromIt->chunkOffset + fromOffset), len);
-        LOG_TRACE("Copy data from disk chunk:" << fromIt->chunkOffset << ", from off:" << fromOffset << ", to off:" <<
-            toOffset << ", len:" << len << ".");
-        fromOffset += len;
-        if (fromOffset == fromIt->chunkLen) {
-            fromOffset = 0;
-            fromIt++;
-        }
-        toOffset += len;
-        if (toOffset == toIt->chunkLen) {
-            toOffset = 0;
-            toIt++;
-        }
-        LOG_TRACE("next from off:" << fromOffset << ", to off:" << toOffset);
+    ChkTrueNot(Validate(from, to), BIO_INVALID_PARAM);
+    if (from->GetFlowType() == FLOW_DISK) {
+        ChkTrueNot(to->GetFlowType() == FLOW_MEMORY, BIO_INVALID_PARAM);
+        return CopyFromDiskToMemory(from, to, true);
     }
+    if (to->GetFlowType() == FLOW_DISK) {
+        return CopyFromMemoryToDisk(from, to, true);
+    }
+    auto ret = CopyFromMemoryToMemory(from, to);
+    if (ret == BIO_OK) {
+        to->ClearSlotPadding();
+    }
+    return ret;
+}
+
+BResult CacheSliceOperator::CopyFromMemoryToDisk(const SlicePtr &from, const SlicePtr &to, bool fullSlot)
+{
+    std::vector<BdmBatchRequest> requests;
+    requests.reserve(from->GetAddrs().size() + to->GetAddrs().size());
+    AppendDiskMemoryRequests(to, from, requests, nullptr, 0, fullSlot);
     BIO_TRACE_START(BDM_TRACE_WRITE_SYNC);
     auto ret = SubmitBdmBatch(requests, false);
     BIO_TRACE_END(BDM_TRACE_WRITE_SYNC, ret);
