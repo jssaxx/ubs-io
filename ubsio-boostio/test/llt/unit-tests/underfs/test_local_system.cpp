@@ -188,6 +188,13 @@ TEST_F(TestLocalEviction, metadata_operations_return_results_directly)
     EXPECT_EQ(system.Stat("key", stat), BIO_NOT_READY);
 }
 
+TEST_F(TestLocalEviction, unsupported_list_clears_results_with_null_prefix)
+{
+    std::unordered_map<std::string, FileSystem::ObjStat> objects{{"key", {}}};
+    EXPECT_EQ(system.List(nullptr, objects), BIO_ERR);
+    EXPECT_TRUE(objects.empty());
+}
+
 TEST_F(TestLocalEviction, stop_waits_for_synchronous_file_access_before_releasing_resources)
 {
     Start();

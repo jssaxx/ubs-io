@@ -13,6 +13,7 @@
 #include <mockcpp/mockcpp.hpp>
 #include <algorithm>
 #include "gtest/gtest.h"
+#include "net_stub.h"
 #include "message.h"
 #include "bio_server.h"
 #include "tracepoint.h"
@@ -122,6 +123,46 @@ TEST_F(TestBioServer, test_bio_server_qry_node_info_by_pt)
     FileLocationQueryReq req = { 1, 2 };
     auto ret = mirror->MirrorServerQueryNodeInfoByPt(ctx, &req);
     EXPECT_EQ(ret, BIO_OK);
+}
+
+TEST_F(TestBioServer, test_query_node_info_by_pt_checks_master_host_capacity)
+{
+    auto cm = BioServer::Instance()->GetCm();
+    ASSERT_NE(cm.Get(), nullptr);
+    const CmNodeId validNode{0, 60000};
+    const CmNodeId oversizedNode{0, 60001};
+    {
+        WriteLocker<ReadWriteLock> lock(&cm->mLock);
+        ASSERT_EQ(cm->mNodeInfos.count(validNode), 0U);
+        ASSERT_EQ(cm->mNodeInfos.count(oversizedNode), 0U);
+        cm->mNodeInfos[validNode].ip.assign(NODE_DESC_SIZE - 1, 'a');
+        cm->mNodeInfos[oversizedNode].ip.assign(NODE_DESC_SIZE, 'b');
+    }
+
+    MOCKER(NetStub::Reply).expects(once()).with(eq(static_cast<int32_t>(BIO_OK)), any(),
+        eq(static_cast<uint32_t>(sizeof(FileLocationQueryRsp)))).will(invoke(+[](
+        int32_t, void *response, uint32_t) -> int32_t {
+        auto rsp = static_cast<FileLocationQueryRsp *>(response);
+        EXPECT_EQ(rsp->hostMaster[NODE_DESC_SIZE - 1], '\0');
+        EXPECT_EQ(rsp->hostSlave[NODE_DESC_SIZE - 1], '\0');
+        return BIO_OK;
+    }));
+    MOCKER(NetStub::Reply).expects(once()).with(eq(static_cast<int32_t>(BIO_INNER_ERR)), any(), eq(0U))
+        .will(returnValue(BIO_OK));
+
+    auto mirror = BioServer::Instance()->GetMirrorServer();
+    ServiceContext ctx;
+    FileLocationQueryReq req{validNode.VNodeId(), validNode.VNodeId()};
+    EXPECT_EQ(mirror->MirrorServerQueryNodeInfoByPt(ctx, &req), BIO_OK);
+    req.masterPtId = oversizedNode.VNodeId();
+    EXPECT_EQ(mirror->MirrorServerQueryNodeInfoByPt(ctx, &req), BIO_OK);
+
+    {
+        WriteLocker<ReadWriteLock> lock(&cm->mLock);
+        cm->mNodeInfos.erase(validNode);
+        cm->mNodeInfos.erase(oversizedNode);
+    }
+    GlobalMockObject::verify();
 }
 
 TEST_F(TestBioServer, test_bio_server_qry_node_view)

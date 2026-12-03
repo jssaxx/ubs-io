@@ -359,6 +359,12 @@ BResult MirrorClient::CreateDataMessageMemRemote()
         CLIENT_LOG_ERROR("receive file mem fd failed, ret:" << result << ".");
         return BIO_ERR;
     }
+    // The server sends the descriptor before replying with the pool metadata.
+    if (UNLIKELY(blockSize == 0)) {
+        CLIENT_LOG_ERROR("Invalid data message memory block size.");
+        close(realFd);
+        return BIO_ERR;
+    }
 
     auto address = mmap(nullptr, dataMemSize, PROT_READ | PROT_WRITE, MAP_SHARED, realFd, offset);
     if (address == MAP_FAILED) {
@@ -648,6 +654,7 @@ BResult MirrorClient::LoadOriginViewImpl()
         IoStrategy *ioStrategy = new (std::nothrow) IoStrategy();
         if (UNLIKELY(ioStrategy == nullptr)) {
             CLIENT_LOG_ERROR("Alloc io strategy failed.");
+            FreeIoStrategy();
             return BIO_ALLOC_FAIL;
         }
         ioStrategy->expired = Monotonic::TimeSec() + IO_EXTRATEGE_TIME;
@@ -656,6 +663,7 @@ BResult MirrorClient::LoadOriginViewImpl()
     }
 
     if (mNodeView.empty() || mPtView.empty()) {
+        FreeIoStrategy();
         return BIO_INNER_RETRY;
     }
     CLIENT_LOG_INFO("Load origin view success, localNid:" << mLocalNid.VNodeId() << ", protocol:" << mNetProtocol);
