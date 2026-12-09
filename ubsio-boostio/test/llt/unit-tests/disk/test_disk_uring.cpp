@@ -16,11 +16,13 @@
 #include <unistd.h>
 #include <algorithm>
 #include <cerrno>
+#include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <thread>
 #include <vector>
 #include "bdm_core.h"
 #include "bdm_disk.h"
@@ -388,6 +390,135 @@ void VerifyVirtualDiskAttach()
     EXPECT_LE(offset + URING_TEST_CHUNK_LEN, (slotIndex + 1) * regionSize);
     EXPECT_EQ(BdmFree(missingId, URING_TEST_CHUNK_LEN, chunk), BDM_CODE_OK);
 }
+
+void VerifyBatchScratchPoolHardLimitAndDrain(uint64_t chunkId, const void *expectedData)
+{
+    using namespace ock::bio;
+    const uint64_t prevLimit = GetBatchReadScratchPoolStats().hardLimitBytes;
+    auto diskSlice = MakeIoSlice(chunkId, URING_TEST_IO_LEN, FLOW_DISK);
+    ASSERT_NE(diskSlice, nullptr);
+
+    auto copyExecutor = ExecutorService::Create(2, 128);
+    ASSERT_NE(copyExecutor, nullptr);
+    ASSERT_TRUE(copyExecutor->Start());
+
+    // 1. Two concurrent threads each submit 6 windows (128 * 4 KiB = 512 KiB/window) with copy pipeline enabled,
+    //    while pool hard limit is 1 MiB (only 2 windows globally). Drain-on-exhaustion must avoid deadlock and succeed.
+    constexpr uint64_t TIGHT_POOL_LIMIT = 1024ULL * 1024ULL;
+    constexpr uint32_t THREADS = 2;
+    constexpr uint32_t KEYS_PER_THREAD = 128 * 6;
+    ASSERT_TRUE(ResetBatchReadScratchPoolForTest(TIGHT_POOL_LIMIT, 500));
+
+    std::vector<std::thread> workers;
+    std::vector<BResult> submitRets(THREADS, BIO_ERR);
+    std::vector<uint32_t> dataMismatches(THREADS, 0);
+    for (uint32_t t = 0; t < THREADS; ++t) {
+        workers.emplace_back([&, t]() {
+            BdmCopyBatchContext ctx(copyExecutor);
+            std::vector<std::vector<char>> bufs(KEYS_PER_THREAD, std::vector<char>(URING_TEST_IO_LEN + 1, 0));
+            std::vector<BResult> results(KEYS_PER_THREAD, BIO_ERR);
+            for (uint32_t i = 0; i < KEYS_PER_THREAD; ++i) {
+                auto dst = MakeIoSlice(reinterpret_cast<uint64_t>(bufs[i].data() + 1), URING_TEST_IO_LEN, FLOW_MEMORY);
+                auto lease = MakeIoLease(URING_TEST_IO_LEN);
+                if (dst == nullptr || lease == nullptr ||
+                    ctx.EnqueueDiskToTempThenCopy(diskSlice, dst, &results[i], lease) != BIO_OK) {
+                    submitRets[t] = BIO_ERR;
+                    return;
+                }
+            }
+            submitRets[t] = ctx.Submit();
+            for (uint32_t i = 0; i < KEYS_PER_THREAD; ++i) {
+                if (results[i] != BIO_OK || std::memcmp(bufs[i].data() + 1, expectedData, URING_TEST_IO_LEN) != 0) {
+                    ++dataMismatches[t];
+                }
+            }
+        });
+    }
+    for (auto &w : workers) {
+        w.join();
+    }
+    for (uint32_t t = 0; t < THREADS; ++t) {
+        EXPECT_EQ(submitRets[t], BIO_OK);
+        EXPECT_EQ(dataMismatches[t], 0U);
+    }
+    auto stats = GetBatchReadScratchPoolStats();
+    EXPECT_LE(stats.allocatedBytes, TIGHT_POOL_LIMIT);
+
+    // 2. Small pool (256 KiB) auto-splits 128 * 4 KiB (512 KiB) into two 256 KiB windows so all small keys succeed.
+    constexpr uint64_t SMALL_POOL_LIMIT = 256ULL * 1024ULL;
+    ASSERT_TRUE(ResetBatchReadScratchPoolForTest(SMALL_POOL_LIMIT, 200));
+    BdmCopyBatchContext splitCtx(copyExecutor);
+    std::vector<std::vector<char>> splitBufs(128, std::vector<char>(URING_TEST_IO_LEN + 1, 0));
+    std::vector<BResult> splitResults(128, BIO_ERR);
+    for (uint32_t i = 0; i < 128; ++i) {
+        auto dst = MakeIoSlice(reinterpret_cast<uint64_t>(splitBufs[i].data() + 1), URING_TEST_IO_LEN, FLOW_MEMORY);
+        auto lease = MakeIoLease(URING_TEST_IO_LEN);
+        ASSERT_NE(dst, nullptr);
+        ASSERT_NE(lease, nullptr);
+        ASSERT_EQ(splitCtx.EnqueueDiskToTempThenCopy(diskSlice, dst, &splitResults[i], lease), BIO_OK);
+    }
+    EXPECT_EQ(splitCtx.Submit(), BIO_OK);
+    for (uint32_t i = 0; i < 128; ++i) {
+        EXPECT_EQ(splitResults[i], BIO_OK);
+        EXPECT_EQ(std::memcmp(splitBufs[i].data() + 1, expectedData, URING_TEST_IO_LEN), 0);
+    }
+    EXPECT_LE(GetBatchReadScratchPoolStats().allocatedBytes, SMALL_POOL_LIMIT);
+
+    // 3. Single entry (4 KiB) larger than pool hard limit (2 KiB) fails immediately without waiting.
+    constexpr uint64_t TINY_LIMIT = 2048ULL;
+    ASSERT_TRUE(ResetBatchReadScratchPoolForTest(TINY_LIMIT, 500));
+    BdmCopyBatchContext oversizeCtx(copyExecutor);
+    std::vector<std::vector<char>> oversizeBufs(4, std::vector<char>(URING_TEST_IO_LEN + 1, 0));
+    std::vector<BResult> oversizeResults(4, BIO_OK);
+    for (uint32_t i = 0; i < 4; ++i) {
+        auto dst = MakeIoSlice(reinterpret_cast<uint64_t>(oversizeBufs[i].data() + 1), URING_TEST_IO_LEN, FLOW_MEMORY);
+        auto lease = MakeIoLease(URING_TEST_IO_LEN);
+        ASSERT_NE(dst, nullptr);
+        ASSERT_NE(lease, nullptr);
+        ASSERT_EQ(oversizeCtx.EnqueueDiskToTempThenCopy(diskSlice, dst, &oversizeResults[i], lease), BIO_OK);
+    }
+    EXPECT_EQ(oversizeCtx.Submit(), BIO_ALLOC_FAIL);
+    EXPECT_EQ(GetBatchReadScratchPoolStats().waitCount, 0ULL);
+    for (uint32_t i = 0; i < 4; ++i) {
+        EXPECT_EQ(oversizeResults[i], BIO_ALLOC_FAIL);
+    }
+
+    // 4. Mixed direct + temp window: when temp alloc fails at hard limit, direct key must still succeed intact.
+    constexpr uint64_t MIXED_LIMIT = 8192ULL;
+    ASSERT_TRUE(ResetBatchReadScratchPoolForTest(MIXED_LIMIT, 50));
+    char *occupied = AllocBatchReadScratchBuffer(MIXED_LIMIT);
+    ASSERT_NE(occupied, nullptr);
+
+    void *alignedOut = nullptr;
+    ASSERT_EQ(posix_memalign(&alignedOut, CACHE_SLOT_ALIGNMENT, URING_TEST_IO_LEN), 0);
+    ASSERT_NE(alignedOut, nullptr);
+    std::memset(alignedOut, 0, URING_TEST_IO_LEN);
+    std::vector<char> unalignedOut(URING_TEST_IO_LEN + 1, 0);
+
+    auto directDst = MakeIoSlice(reinterpret_cast<uint64_t>(alignedOut), URING_TEST_IO_LEN, FLOW_MEMORY);
+    auto tempDst = MakeIoSlice(reinterpret_cast<uint64_t>(unalignedOut.data() + 1), URING_TEST_IO_LEN, FLOW_MEMORY);
+    auto directLease = MakeIoLease(URING_TEST_IO_LEN);
+    auto tempLease = MakeIoLease(URING_TEST_IO_LEN);
+    ASSERT_NE(directDst, nullptr);
+    ASSERT_NE(tempDst, nullptr);
+    ASSERT_NE(directLease, nullptr);
+    ASSERT_NE(tempLease, nullptr);
+
+    BdmCopyBatchContext mixedCtx(copyExecutor);
+    BResult directRet = BIO_ERR;
+    BResult tempRet = BIO_OK;
+    ASSERT_EQ(mixedCtx.EnqueueDiskToMemory(diskSlice, directDst, &directRet, directLease), BIO_OK);
+    ASSERT_EQ(mixedCtx.EnqueueDiskToMemory(diskSlice, tempDst, &tempRet, tempLease), BIO_OK);
+    EXPECT_EQ(mixedCtx.Submit(), BIO_ALLOC_FAIL);
+    EXPECT_EQ(directRet, BIO_OK);
+    EXPECT_EQ(std::memcmp(alignedOut, expectedData, URING_TEST_IO_LEN), 0);
+    EXPECT_EQ(tempRet, BIO_ALLOC_FAIL);
+
+    free(alignedOut);
+    FreeBatchReadScratchBuffer(occupied, MIXED_LIMIT);
+    copyExecutor->Stop();
+    EXPECT_TRUE(ResetBatchReadScratchPoolForTest(prevLimit, 500));
+}
 } // namespace
 
 extern "C" void __gcov_dump(void);
@@ -545,6 +676,7 @@ void RunUringScenario()
     EXPECT_NE(failedResult, ock::bio::BIO_OK);
 
     VerifyAlignedSlotAndRangeIo(createdId, chunkId);
+    VerifyBatchScratchPoolHardLimitAndDrain(chunkId, writeBuffer);
 
     EXPECT_EQ(BdmFree(createdId, URING_TEST_CHUNK_LEN, chunkId), BDM_CODE_OK);
     EXPECT_EQ(BdmDestroy(createdId), BDM_CODE_OK);

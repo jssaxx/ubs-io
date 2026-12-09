@@ -1217,15 +1217,16 @@ BResult WCache::EvictFromDiskToUnderFsImpl(WCacheSliceRefPtr sliceRef, bool isMa
                               << dataSlice->GetOffsetInFlow() << ", Glob:" << mFlowId << ", isFront:" << isFront);
 
     // 2. 读取Slice的元数据并校验元数据有效性.
+    alignas(CACHE_SLOT_ALIGNMENT) WFlowSliceMeta alignedMeta{};
+    ret = mSliceOperator.Copy(metaSlice.Get(), reinterpret_cast<char *>(&alignedMeta), sizeof(alignedMeta));
+    ChkTrue(ret == BIO_OK, ret, "Slice copy failed, ret:" << ret << ".");
+    ChkTrue(alignedMeta.length == dataSlice->GetLength(), BIO_INNER_ERR, "Check data slice length failed.");
     std::shared_ptr<WFlowSliceMeta> sliceMeta = nullptr;
     try {
-        sliceMeta = std::make_shared<WFlowSliceMeta>();
+        sliceMeta = std::make_shared<WFlowSliceMeta>(alignedMeta);
     } catch (const std::bad_alloc &e) {
         return BIO_ALLOC_FAIL;
     }
-    ret = mSliceOperator.Copy(metaSlice.Get(), (char *)sliceMeta.get(), sizeof(WFlowSliceMeta));
-    ChkTrue(ret == BIO_OK, ret, "Slice copy failed, ret:" << ret << ".");
-    ChkTrue(sliceMeta->length == dataSlice->GetLength(), BIO_INNER_ERR, "Check data slice length failed.");
 
     // 3. 根据Slice的状态决定是否执行数据淘汰.
     if (sliceRef->GetState() != SLICE_INVALID && mUfsEnable) {
