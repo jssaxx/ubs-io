@@ -22,8 +22,15 @@
 
 namespace ock {
 namespace bio {
+// Older sectors leave the last four bytes before offset zeroed.
+constexpr uint32_t WFLOW_SESSION_MAGIC = 0x53494431; // SID1
+
 struct WFlowSliceMeta {
-    char key[NO_512 - NO_32]; // 512对齐，走DIRECT IO
+    char key[MAX_KEY_SIZE];
+    char reserved[NO_512 - NO_32 - MAX_KEY_SIZE - sizeof(uint32_t) * 2 - UBSIO_KV_MAX_SESSION_BYTES];
+    uint32_t sessionLen;
+    char sessionId[UBSIO_KV_MAX_SESSION_BYTES];
+    uint32_t sessionMagic;
     uint64_t offset;
     uint64_t length;
     uint64_t magic;

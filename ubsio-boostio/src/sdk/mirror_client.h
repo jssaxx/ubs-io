@@ -60,6 +60,7 @@ public:
         uint64_t flowId;
         uint64_t flowOffset;
         uint64_t flowIndex;
+        PutSessionMetadata session;
     };
 
     struct MirrorAsyncPut {
@@ -188,7 +189,8 @@ public:
 
     BResult StatObject(const char *key, const ObjLocation &location, ObjStat &stat);
 
-    BResult BatchStat(const char **keys, ObjLocation *locations, uint32_t count, BatchObjStat *stats);
+    BResult BatchStat(const char **keys, ObjLocation *locations, uint32_t count, BatchObjStat *stats,
+        char *const *sessions = nullptr);
 
     BResult BatchExist(const char *key[], ObjLocation location[], uint32_t count, bool *result);
 

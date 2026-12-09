@@ -41,6 +41,27 @@ static uint16_t GetLocalVNodeId()
 }
 
 namespace {
+BResult PreparePutSession(const PutSessionMetadata &session, const WCacheSlicePtr &slice)
+{
+    if (session.length == 0 || BioConfig::Instance()->GetUnderFsConfig().underFsType != BIO_UNDERFS_SHARED) {
+        return BIO_OK;
+    }
+    if (UNLIKELY(session.length > UBSIO_KV_MAX_SESSION_BYTES)) {
+        LOG_ERROR("Invalid Put Session length:" << session.length << ".");
+        return BIO_INVALID_PARAM;
+    }
+    if (!BioServer::Instance()->IsStandaloneMode()) {
+        return BIO_INVALID_PARAM;
+    }
+    try {
+        slice->SetSessionId(std::make_shared<const std::string>(session.value, session.length));
+    } catch (const std::bad_alloc &) {
+        LOG_ERROR("Allocate Put Session metadata failed.");
+        return BIO_ALLOC_FAIL;
+    }
+    return BIO_OK;
+}
+
 int WaitSemaphore(sem_t &sem)
 {
     int ret = 0;
@@ -709,6 +730,10 @@ BResult MirrorServer::Put(PutRequest &req, const WCacheSlicePtr &sliceP, Service
 
     CacheAttr attr(static_cast<RealIoStrategy>(req.ioStrategy), req.tenantId,
         static_cast<AffinityStrategy>(req.affinity), static_cast<WriteStrategy>(req.strategy));
+    const auto sessionResult = PreparePutSession(req.session, sliceP);
+    if (sessionResult != BIO_OK) {
+        return sessionResult;
+    }
     BIO_TRACE_START(MIRROR_TRACE_PUT);
     BResult ret = Cache::Instance().Put(req.key, sliceP, reader, attr);
     BIO_TRACE_END(MIRROR_TRACE_PUT, ret);
@@ -2139,24 +2164,28 @@ BResult MirrorServer::DispatchUnderFsBatchGetEntries(BatchGetRequest &req,
 }
 
 void MirrorServer::PrepareBatchStatEntry(const char *key, const ObjLocation &location, BatchObjStat &stat,
-    uint32_t index, std::vector<uint32_t> &missIndices)
+    uint32_t index, BatchStatContext &context)
 {
     stat = {};
     CopyKey(stat.key, key, MAX_KEY_SIZE);
     CacheObjStat cacheStat{};
+    cacheStat.withSession = context.sessions != nullptr;
     uint16_t ptId = static_cast<uint16_t>(location.location[0]);
     Key cacheKey = const_cast<char *>(key);
     BResult ret = Cache::Instance().StatWCache(ptId, cacheKey, cacheStat);
-    FillBatchStatResult(key, ret, cacheStat, stat);
+    FillBatchStatResult(key, ret, cacheStat, stat, context.sessions == nullptr ? nullptr : context.sessions[index]);
     if (stat.result == BIO_NOT_EXISTS) {
-        missIndices.emplace_back(index);
+        context.missIndices.emplace_back(index);
     }
 }
 
 void MirrorServer::FillBatchStatResult(const char *key, BResult result, const CacheObjStat &cacheStat,
-    BatchObjStat &stat)
+    BatchObjStat &stat, char *session)
 {
     stat.result = result;
+    if (session != nullptr) {
+        session[0] = '\0';
+    }
     if (result != BIO_OK) {
         return;
     }
@@ -2166,18 +2195,40 @@ void MirrorServer::FillBatchStatResult(const char *key, BResult result, const Ca
         return;
     }
     stat.size = static_cast<uint32_t>(cacheStat.size);
+    if (session != nullptr && cacheStat.sessionId != nullptr) {
+        if (cacheStat.sessionId->size() > UBSIO_KV_MAX_SESSION_BYTES ||
+            cacheStat.sessionId->find('\0') != std::string::npos) {
+            stat.result = BIO_UFS_IOERR;
+            LOG_ERROR("Stored Session cannot be represented as a Session string.");
+            return;
+        }
+        if (strcpy_s(session, UBSIO_KV_SESSION_BUFFER_SIZE, cacheStat.sessionId->c_str()) != BIO_OK) {
+            stat.result = BIO_INNER_ERR;
+            LOG_ERROR("Copy stat Session failed, length:" << cacheStat.sessionId->size() << ".");
+        }
+    }
 }
 
-void MirrorServer::GetUnderFsBatchStatEntry(const char *key, BatchObjStat &stat)
+void MirrorServer::GetUnderFsBatchStatEntry(const char *key, BatchObjStat &stat, char *session)
 {
     CacheObjStat cacheStat{};
+    cacheStat.withSession = session != nullptr;
     Key cacheKey = const_cast<char *>(key);
-    BResult ret = Cache::Instance().StatUnderFsDirect(cacheKey, cacheStat);
-    FillBatchStatResult(key, ret, cacheStat, stat);
+    BResult ret = BIO_ERR;
+    try {
+        ret = Cache::Instance().StatUnderFsDirect(cacheKey, cacheStat);
+    } catch (const std::bad_alloc &) {
+        LOG_ERROR("Allocate UnderFS stat metadata failed.");
+        ret = BIO_ALLOC_FAIL;
+    } catch (const std::exception &) {
+        LOG_ERROR("UnderFS stat operation failed with an exception.");
+        ret = BIO_UFS_IOERR;
+    }
+    FillBatchStatResult(key, ret, cacheStat, stat, session);
 }
 
 BResult MirrorServer::DispatchUnderFsBatchStatEntries(const char **keys, BatchObjStat *stats,
-    const std::vector<uint32_t> &missIndices)
+    const std::vector<uint32_t> &missIndices, char *const *sessions)
 {
     if (missIndices.empty() || mUnderFsExecutor == nullptr) {
         return BIO_OK;
@@ -2188,7 +2239,8 @@ BResult MirrorServer::DispatchUnderFsBatchStatEntries(const char **keys, BatchOb
     for (uint32_t i = 0; i < missCount; ++i) {
         uint32_t keyIndex = missIndices[i];
         auto task = [&, keyIndex]() {
-            GetUnderFsBatchStatEntry(keys[keyIndex], stats[keyIndex]);
+            GetUnderFsBatchStatEntry(keys[keyIndex], stats[keyIndex],
+                sessions == nullptr ? nullptr : sessions[keyIndex]);
             context.Complete();
         };
         if (UNLIKELY(!mUnderFsExecutor->Execute(task))) {
@@ -2203,7 +2255,7 @@ BResult MirrorServer::DispatchUnderFsBatchStatEntries(const char **keys, BatchOb
 }
 
 BResult MirrorServer::BatchStatConvergence(const char **keys, ObjLocation *locations, uint32_t count,
-    BatchObjStat *stats)
+    BatchObjStat *stats, char *const *sessions)
 {
     if (UNLIKELY(!BioServer::Instance()->IsStandaloneMode())) {
         LOG_ERROR("Batch stat only supports standalone deployment.");
@@ -2217,12 +2269,20 @@ BResult MirrorServer::BatchStatConvergence(const char **keys, ObjLocation *locat
         LOG_ERROR("Invalid standalone batch stat request, count:" << count << ".");
         return BIO_INVALID_PARAM;
     }
-    std::vector<uint32_t> underFsMissIndices;
-    underFsMissIndices.reserve(count);
-    for (uint32_t index = 0; index < count; ++index) {
-        PrepareBatchStatEntry(keys[index], locations[index], stats[index], index, underFsMissIndices);
+    if (sessions != nullptr && mBioConfig->GetUnderFsConfig().underFsType != BIO_UNDERFS_SHARED) {
+        for (uint32_t index = 0; index < count; ++index) {
+            if (sessions[index] != nullptr) {
+                sessions[index][0] = '\0';
+            }
+        }
+        sessions = nullptr;
     }
-    return DispatchUnderFsBatchStatEntries(keys, stats, underFsMissIndices);
+    BatchStatContext context{{}, sessions};
+    context.missIndices.reserve(count);
+    for (uint32_t index = 0; index < count; ++index) {
+        PrepareBatchStatEntry(keys[index], locations[index], stats[index], index, context);
+    }
+    return DispatchUnderFsBatchStatEntries(keys, stats, context.missIndices, sessions);
 }
 
 BResult MirrorServer::DispatchUnderFsBatchExistEntries(const char **keys, bool *results,

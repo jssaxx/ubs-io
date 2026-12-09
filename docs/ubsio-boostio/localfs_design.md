@@ -23,16 +23,16 @@ LocalFS 文件淘汰在本实例占用超过 90% 时触发，每轮按索引条�
 
 UnderFS 工厂根据类型创建 LocalSystem 或 SharedSystem，SharedSystem 继承 LocalSystem。
 公共方法提供哈希路径、临时文件、同步 POSIX 读写和 rename 发布；
-local 管理文件元数据、索引、容量与淘汰，shared 读写共享目录中的原始 value。
+local 管理文件元数据、索引、容量与淘汰，shared 按 key 读写共享目录中的文件。
 
 | 行为 | local | shared |
 | --- | --- | --- |
 | 实现类 | [LocalSystem](../../ubsio-boostio/src/underfs/local_system.cpp) | `SharedSystem` |
 | 目录归属 | 本实例独占 `slot_<id>`，持有目录内的 `.eviction.lock` | 由部署方保证相关 rank 可见 |
-| 文件内容 | `[value][完整 key][11 字节固定尾部]` | 原始 value |
+| 文件内容 | `[value][完整 key][11 字节固定尾部]` | `[value][128 字节 Session 槽][14 字节尾部]` |
 | 容量管理 | 文件系统总容量的 90% 按配置设备数均分，预留写入空间，按水位回收 | 由共享存储管理容量 |
 | 文件定位 | 按原始 key 查询索引，再计算哈希文件名 | 按 key 计算哈希路径 |
-| value 偏移与长度 | 从文件偏移 0 开始，Stat 返回 value 长度 | 从文件偏移 0 开始，Stat 返回文件长度 |
+| value 偏移与长度 | 从文件偏移 0 开始，Stat 返回 value 长度 | 从文件偏移 0 开始，Stat 返回 value 长度 |
 | 执行方式 | 调用线程同步执行，上层控制并发 | 调用线程同步执行，上层控制并发 |
 | 上层元数据 | 主动扫描恢复，最终淘汰通知 DELETE | 由共享存储场景的上层元数据管理 |
 
@@ -73,8 +73,18 @@ Get 的偏移相对于 value；Stat 和 key 扫描返回 value_len。
 恢复按 11 字节尾部布局校验 magic、key 边界、value 长度、文件总长度及哈希路径。
 损坏文件被移到同目录的 `.corrupt.` 前缀路径，扫描继续恢复其他 key。
 实际 I/O 错误或已识别的旧版 header 文件使初始化返回 `BIO_UFS_IOERR`，原文件保持原路径和内容。
-shared 文件的全部字节均为 value，读写从偏移 0 开始。
-local 和 shared 分别使用符合各自文件格式的目录。
+
+### shared v1 文件格式
+
+文件位于 `root_path/v1/`，按请求 key 的 SHA-256 分片定位。value 从偏移 0 开始，后接 128 字节的 Session 槽和 14 字节 footer。Session 从槽首写入，剩余字节补零。空 Session 的长度为 0。
+
+| footer 内字节偏移 | 长度 | 内容 |
+| --- | --- | --- |
+| 0 | 5 | ASCII `UBSF1` |
+| 5 | 8 | 小端 uint64，value 字节数 |
+| 13 | 1 | uint8，Session 字节数（0–128） |
+
+普通 Stat 从文件大小扣除 142 字节得到 value 长度。请求 Session 的 Stat 从同一文件描述符读取末尾 142 字节，校验 magic 和长度。写入用一次向量写提交 value 和尾部，短写时续写，最后通过 rename 发布文件。
 
 ## 与 Mooncake FilePerKey 的比较
 
@@ -140,7 +150,7 @@ LocalSystem 初始化按以下顺序恢复：
 ## 写入与读取
 
 WCache 的 LocalFS 下刷与 bypass 使用同一写入入口。WCache 按 value、key 和 11 字节尾部的总长度申请一块
-512 字节对齐的缓冲区，将 value 拷入后通过 UfsPut 将原始长度和缓冲区容量传给 UnderFS。SharedFS 通过 UfsPut 写入连续的原始 value。
+512 字节对齐的缓冲区，将 value 拷入后通过 UfsPut 将原始长度和缓冲区容量传给 UnderFS。SharedFS 将连续 value 和编码后的尾部写入临时文件。
 LocalSystem 的写入过程如下：
 
 1. 校验 key、缓冲区与总长度，在容量锁内调用 Insert。
@@ -215,7 +225,7 @@ local 将读取范围限制在 value_len 内，追加的 key 与尾部不返回�
 非空请求从 value 末尾或其后开始时返回 BIO_READ_EXCEED；跨越 value 末尾时，Get 返回 BIO_READ_EXCEED，
 GetWithRealLen 返回 BIO_OK 并输出剩余 value 长度。
 
-LocalFS 用 `pwrite` 提交 512 字节对齐的直接写入。SharedFS 用 `pwrite` 写原始 value。
+LocalFS 用 `pwrite` 提交 512 字节对齐的直接写入。SharedFS 用 `pwritev` 提交 value 和尾部。
 读取在缓冲区地址、实际读取长度和 value 内偏移均满足 512 字节对齐时使用 O_DIRECT，其他请求使用缓冲 I/O。
 local 和 shared 的实际文件偏移均等于 value 内偏移；local 按 value 边界截断后的实际长度参与对齐判断。
 O_DIRECT 依赖底层文件系统支持对应对齐要求；文件打开或读取失败时返回相应错误码。

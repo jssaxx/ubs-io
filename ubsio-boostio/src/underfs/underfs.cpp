@@ -10,6 +10,8 @@
  * See the Mulan PSL v2 for more details.
  */
 
+#include <exception>
+
 #include "underfs.h"
 
 using namespace ock::bio;
@@ -165,4 +167,20 @@ void UfsInitUnderFsConfig(UnderFsConfigInfo config)
         bioConfig.localConfig.checkIntervalSeconds = config.localConfig.checkIntervalSeconds;
     }
     UnderFs::InitUnderFsConfig(bioConfig);
+}
+
+int32_t UfsPutWithSession(const UbsioKvObjectPut *request)
+{
+    if (request == nullptr) {
+        return BIO_INVALID_PARAM;
+    }
+    return UnderFs::Instance()->PutWithSession(*request);
+}
+
+int32_t UfsStatWithSession(const char *key, UbsioKvObjectStat *info)
+{
+    if (key == nullptr || info == nullptr) {
+        return BIO_INVALID_PARAM;
+    }
+    return UnderFs::Instance()->StatWithSession(key, *info);
 }

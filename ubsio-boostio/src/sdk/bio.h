@@ -70,7 +70,8 @@ public:
      * @param[in]: location: location info
      * @return: return RETURN_CACHE_OK mean success, others, return non-zero value
      */
-    CResult Put(const char *key, const char *value, uint64_t length, const ObjLocation &location);
+    CResult Put(const char *key, const char *value, uint64_t length, const ObjLocation &location,
+    const char *session = nullptr);
 
     /**
      * @brief: Get value
@@ -173,7 +174,8 @@ public:
      * @param[out]: stat: object stat info
      * @return: return RETURN_CACHE_OK mean success, others, return non-zero value
      */
-    CResult Stat(const char *key, const ObjLocation &location, ObjStat &stat);
+    CResult Stat(const char *key, const ObjLocation &location, ObjStat &stat,
+    char *session = nullptr);
 
     /**
      * @brief: Get multiple object stat information in standalone mode
@@ -184,7 +186,8 @@ public:
      * @param[out]: stats: key, size and result for each object
      * @return: return RET_CACHE_OK when the batch is processed, others return a batch-level error
      */
-    CResult BatchStat(const char **keys, ObjLocation *locations, uint32_t count, BatchObjStat *stats);
+    CResult BatchStat(const char **keys, ObjLocation *locations, uint32_t count, BatchObjStat *stats,
+    char *const *sessions = nullptr);
 
     /**
      * @brief: Batch exist object

@@ -19,8 +19,19 @@
 #include <time.h>
 #include <limits.h>
 
+#ifndef UBSIO_KV_SESSION_LIMITS_DEFINED
+#define UBSIO_KV_SESSION_LIMITS_DEFINED
+enum {
+    UBSIO_KV_MAX_SESSION_BYTES = 128,
+    UBSIO_KV_SESSION_BUFFER_SIZE = UBSIO_KV_MAX_SESSION_BYTES + 1
+};
+#endif
+
 #ifdef __cplusplus
+#define UBSIO_OPTIONAL_SESSION = nullptr
 extern "C" {
+#else
+#define UBSIO_OPTIONAL_SESSION
 #endif
 
 typedef enum {
@@ -410,9 +421,11 @@ CResult BioCalcLocation(uint64_t tenantId, uint64_t objectId, ObjLocation *locat
  * @param[in]: value: value
  * @param[in]: length: value length
  * @param[in]: location: location info
+ * @param[in]: session: optional null-terminated string of at most 128 bytes; NULL or empty uses ordinary mode
  * @return: return RETURN_CACHE_OK mean success, others, return non-zero value
  */
-CResult BioPut(uint64_t tenantId, const char *key, const char *value, uint64_t length, ObjLocation location);
+CResult BioPut(uint64_t tenantId, const char *key, const char *value, uint64_t length, ObjLocation location,
+    const char *session UBSIO_OPTIONAL_SESSION);
 
 /**
  * @brief: Async Put value
@@ -550,9 +563,11 @@ void BioFreeListResources(ObjStat **objs, uint64_t objNum);
  * @param[in]: key: key
  * @param[in]: location : location info
  * @param[out]: stat: object stat info
+ * @param[out]: session: optional buffer of UBSIO_KV_SESSION_BUFFER_SIZE bytes; NULL skips Session
  * @return: return RETURN_CACHE_OK mean success, others, return non-zero value
  */
-CResult BioStat(uint64_t tenantId, const char *key, ObjLocation location, ObjStat *stat);
+CResult BioStat(uint64_t tenantId, const char *key, ObjLocation location, ObjStat *stat,
+    char *session UBSIO_OPTIONAL_SESSION);
 
 /**
  * @brief: Stat multiple objects in standalone mode
@@ -562,10 +577,11 @@ CResult BioStat(uint64_t tenantId, const char *key, ObjLocation location, ObjSta
  * @param[in]: locations: location info array
  * @param[in]: count: key count
  * @param[out]: stats: key, size and result for each object
+ * @param[out]: sessions: optional array of count buffers, each UBSIO_KV_SESSION_BUFFER_SIZE bytes
  * @return: return RET_CACHE_OK when the batch is processed, others return a batch-level error
  */
 CResult BioBatchStat(uint64_t tenantId, const char **keys, ObjLocation *locations, uint32_t count,
-    BatchObjStat *stats);
+    BatchObjStat *stats, char *const *sessions UBSIO_OPTIONAL_SESSION);
 
 /**
  * @brief: Batch exist object
@@ -700,6 +716,8 @@ CResult BioConvertLocation(ObjLocation location, ObjLocationDetail *detailLoc);
  * @return: return RETURN_CACHE_OK mean success, others, return non-zero value
  */
 CResult BioAddDisk(const char *diskPath);
+
+#undef UBSIO_OPTIONAL_SESSION
 
 #ifdef __cplusplus
 }

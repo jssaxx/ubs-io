@@ -21,6 +21,7 @@
 #include <ctime>
 #include <vector>
 #include "bio.h"
+#include "bio_types.h"
 #include "bio_meta_event.h"
 #include "slice.h"
 
@@ -91,8 +92,12 @@ struct CacheAttr {
 };
 
 struct CacheObjStat {
+    CacheObjStat(uint64_t objectSize = 0, time_t objectTime = 0) : size(objectSize), time(objectTime) {}
+
     uint64_t size; // value size
     time_t time;   // modify time;
+    bool withSession{false};
+    SessionIdPtr sessionId;
 };
 }
 }

@@ -41,7 +41,6 @@ public:
     static BResult Deserialize(const char *metadata, size_t metadataSize, std::string &key,
         uint64_t &valueSize) noexcept;
 
-private:
     static void EncodeInteger(char *target, uint64_t value, size_t bytes) noexcept;
     static uint64_t DecodeInteger(const char *source, size_t bytes) noexcept;
 };

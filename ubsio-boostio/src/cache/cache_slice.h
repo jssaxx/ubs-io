@@ -119,6 +119,16 @@ public:
 
     ~WCacheSlice() override = default;
 
+    const SessionIdPtr &GetSessionId() const
+    {
+        return mSessionId;
+    }
+
+    void SetSessionId(const SessionIdPtr &sessionId)
+    {
+        mSessionId = sessionId;
+    }
+
     inline FlowType GetFlowType() const
     {
         return Slice::GetFlowType();
@@ -218,6 +228,8 @@ public:
     }
 
 private:
+    SessionIdPtr mSessionId; // Immutable metadata, owned by the resident slice.
+
     uint64_t mFlowId{ 0 };
     uint64_t mOffsetInFlow{ 0 }; /* the offset of a slice in the flow. */
     uint64_t mIndexInFlow{ 0 };  /* the index of a slice in the flow, which is unique in a flow. */

@@ -76,9 +76,10 @@ void KvcExit(void)
     DlBioSdkApi::CleanupLibrary();
 }
 
-int32_t KvcPutData(const std::string &key, void *value, size_t len, uint32_t flags)
+int32_t KvcPutData(const std::string &key, void *value, size_t len, uint32_t flags,
+    const char *session)
 {
-    return g_kvOperation->KvPutData(key, value, len);
+    return g_kvOperation->KvPutData(key, value, len, session);
 }
 
 int32_t KvcGetData(const std::string &key, void *value, size_t len, uint32_t flags)
@@ -105,9 +106,10 @@ int32_t KvcBatchPutData(const std::vector<std::string> &key,
                         std::vector<void *> &value,
                         std::vector<size_t> &lengths,
                         std::vector<int> &results,
-                        uint32_t flags)
+                        uint32_t flags,
+                        const char *const *sessions)
 {
-    return g_kvOperation->BatchKvPutData(key, value, lengths, results);
+    return g_kvOperation->BatchKvPutData(key, value, lengths, results, sessions);
 }
 
 int32_t KvcBatchExistKey(const std::vector<std::string> &key, bool *results, uint32_t flags)

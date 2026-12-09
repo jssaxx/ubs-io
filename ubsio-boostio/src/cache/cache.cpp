@@ -577,6 +577,24 @@ BResult Cache::StatUnderFsDirect(const Key &key, CacheObjStat &cacheObjStat)
         return BIO_NOT_EXISTS;
     }
 
+    if (cacheObjStat.withSession) {
+        UbsioKvObjectStat info{};
+        auto ret = UfsHelper::Instance()->StatWithSession(key, info);
+        if (ret != BIO_OK) {
+            return ret;
+        }
+        cacheObjStat.size = info.size;
+        cacheObjStat.time = 0;
+        if (info.sessionLen != 0) {
+            try {
+                cacheObjStat.sessionId = std::make_shared<const std::string>(info.sessionId, info.sessionLen);
+            } catch (const std::bad_alloc &) {
+                LOG_ERROR("Allocate storage Session metadata failed.");
+                return BIO_ALLOC_FAIL;
+            }
+        }
+        return BIO_OK;
+    }
     UfsHelper::ObjStat stat;
     BIO_TRACE_START(UFS_FLOW_TRACE_STAT);
     BResult ret = UfsHelper::Instance()->Stat(key, stat);

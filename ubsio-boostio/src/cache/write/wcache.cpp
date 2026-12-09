@@ -448,7 +448,7 @@ BResult WCache::PutByPass(const Key &key, const WCacheSlicePtr &srcSlice, const 
 
         if (mUfsEnable) {
             BIO_TRACE_START(SDK_TRACE_PUT_TO_UNDERFS);
-            ret = mUnderFs->Put(key, value.get(), length);
+            ret = mUnderFs->Put(key, value.get(), length, srcSlice->GetSessionId());
             BIO_TRACE_END(SDK_TRACE_PUT_TO_UNDERFS, ret);
         }
     }
@@ -719,6 +719,7 @@ BResult WCache::Recover(RecoverCallback recoverCallback)
     }
     uint64_t dataRangeStart = diskCache->GetDataEvictOffset();
     uint64_t dataRangeEnd = dataRangeStart + diskCache->GetDataVirCapacity();
+    const bool sharedSession = mUnderFs != nullptr && mUnderFs->GetConfig().underFsType == BIO_UNDERFS_SHARED;
     for (uint64_t index = 0; index < count; index++) {
         uint64_t flowIndex = startIndex + index;
         WCacheSlicePtr metaSlice = nullptr;
@@ -729,6 +730,14 @@ BResult WCache::Recover(RecoverCallback recoverCallback)
         ChkTrueNot(ret == BIO_OK, ret);
 
         if (sliceMeta.magic != mFlowId) {
+            diskCache->MarkEvictedIndex(flowIndex);
+            continue;
+        }
+
+        const bool hasSession = sharedSession && sliceMeta.sessionMagic == WFLOW_SESSION_MAGIC;
+        if (UNLIKELY(hasSession && sliceMeta.sessionLen > UBSIO_KV_MAX_SESSION_BYTES)) {
+            LOG_WARN("Invalid recovered Session length, flowId:" << mFlowId << ", index:" << flowIndex <<
+                ", length:" << sliceMeta.sessionLen << ".");
             diskCache->MarkEvictedIndex(flowIndex);
             continue;
         }
@@ -745,6 +754,15 @@ BResult WCache::Recover(RecoverCallback recoverCallback)
         WCacheSlicePtr dataSlice = nullptr;
         ret = diskCache->GetDataSlice(sliceKey, dataSlice, true);
         ChkTrue(ret == BIO_OK, ret, "Failed to get data slice:" << ret);
+
+        if (hasSession && sliceMeta.sessionLen != 0) {
+            try {
+                dataSlice->SetSessionId(std::make_shared<const std::string>(sliceMeta.sessionId, sliceMeta.sessionLen));
+            } catch (const std::bad_alloc &) {
+                LOG_ERROR("Restore disk Session failed, flowId:" << mFlowId << ", index:" << flowIndex << ".");
+                return BIO_ALLOC_FAIL;
+            }
+        }
 
         auto sliceRef = MakeRef<WCacheSliceRef>(dataSlice,
             sliceMeta.hasEvict == 0 ? SLICE_PENDING : SLICE_INVALID);
@@ -954,6 +972,7 @@ BResult WCache::EvictFromMemToDiskImpl(WCacheSliceRefPtr sliceRef, bool isFront)
 
     BIO_TRACE_START(WCACHE_TRACE_ED_SETSLICE);
     diskMetaDataSlice.dataSlice->SetDataCrc(slice->GetDataCrc());
+    diskMetaDataSlice.dataSlice->SetSessionId(slice->GetSessionId());
     sliceRef->SetSlice(diskMetaDataSlice.dataSlice, callback);
     BIO_TRACE_END(WCACHE_TRACE_ED_SETSLICE, BIO_OK);
     BIO_TRACE_END(WCACHE_TRACE_EVICT2DISK_SUM, BIO_OK);
@@ -1144,7 +1163,8 @@ BResult WCache::EvictToUnderFS(const char *key, WCacheSlicePtr &slice, const siz
     std::vector<FlowAddr> addrVec = slice->GetAddrs();
     if (LIKELY(addrVec.size() == 1)) {
         BIO_TRACE_START(SDK_TRACE_PUT_TO_UNDERFS);
-        ret = mUnderFs->Put(key, reinterpret_cast<char *>(addrVec[0].chunkId + addrVec[0].chunkOffset), length);
+        ret = mUnderFs->Put(key, reinterpret_cast<char *>(addrVec[0].chunkId + addrVec[0].chunkOffset), length,
+            slice->GetSessionId());
         BIO_TRACE_END(SDK_TRACE_PUT_TO_UNDERFS, ret);
     } else {
         void *value = nullptr;
@@ -1159,7 +1179,7 @@ BResult WCache::EvictToUnderFS(const char *key, WCacheSlicePtr &slice, const siz
             return ret;
         }
         BIO_TRACE_START(SDK_TRACE_PUT_TO_UNDERFS);
-        ret = mUnderFs->Put(key, reinterpret_cast<char *>(value), length);
+        ret = mUnderFs->Put(key, reinterpret_cast<char *>(value), length, slice->GetSessionId());
         BIO_TRACE_END(SDK_TRACE_PUT_TO_UNDERFS, ret);
         free(value);
     }
@@ -1213,6 +1233,7 @@ BResult WCache::EvictFromDiskToUnderFsImpl(WCacheSliceRefPtr sliceRef, bool isMa
 
         // 3.2. 将数据写到underFS中, 不处理异常防止RCache出现空洞.
         BIO_TRACE_START(WCACHE_TRACE_EVICT2UNDERFS);
+        rcWriteSlice->SetSessionId(dataSlice->GetSessionId());
         ret = EvictToUnderFS(key, rcWriteSlice, sliceMeta->length);
         BIO_TRACE_END(WCACHE_TRACE_EVICT2UNDERFS, ret);
 

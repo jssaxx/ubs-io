@@ -13,6 +13,7 @@
 - `flags` 为保留字段，当前建议传 `0`。
 - 批量接口中的 `keys`、`bufs`、`lengths`、`results` 等数组长度需与 `keysCount` 一致，批量数量范围为 `1-16384`。
 - 调用读写类接口前，应先调用 `UbsioKvCacheInit` 完成初始化；进程退出前调用 `UbsioKvCacheExit` 释放资源。
+- `Put`、`BatchPut`、`BatchStat` 的 Session 参数在 C++ 中可省略，C 调用需显式传 `NULL`。调用方及配套库需使用新版头文件重新编译。
 
 ## `UbsioKvCacheInit`
 
@@ -168,7 +169,8 @@ void UbsioKvCacheExit(void);
 作用：按 key 写入单个 KV Cache 数据。
 
 ```c
-int32_t UbsioKvCachePut(const char *key, void *buf, size_t length, uint32_t flags);
+int32_t UbsioKvCachePut(const char *key, void *buf, size_t length, uint32_t flags,
+                      const char *session);
 ```
 
 | 参数 | 类型/取值范围 | 参数说明 |
@@ -177,6 +179,9 @@ int32_t UbsioKvCachePut(const char *key, void *buf, size_t length, uint32_t flag
 | `buf` | `void *`；非 `NULL` | 待写入的数据地址。 |
 | `length` | `size_t`；`> 0` | 待写入数据长度，单位为字节。 |
 | `flags` | `uint32_t`；当前建议 `0` | 保留字段。 |
+| `session` | `const char *`；可为 `NULL` | 以 `\0` 结尾的 Session ID，内容最多 128 字节；`NULL` 或空串表示不指定 Session。 |
+
+standalone 的 `shared` 后端将 Session 随 value 写入同一文件，可配置 BDM 盘。其他后端忽略写入参数。
 
 返回值：`0` 表示写入成功，非 `0` 表示失败。
 
@@ -190,7 +195,8 @@ int32_t UbsioKvCacheBatchPut(const char **keys,
                              void **bufs,
                              size_t *lengths,
                              int *results,
-                             uint32_t flags);
+                             uint32_t flags,
+                             const char *const *sessions);
 ```
 
 | 参数 | 类型/取值范围 | 参数说明 |
@@ -201,6 +207,9 @@ int32_t UbsioKvCacheBatchPut(const char **keys,
 | `lengths` | `size_t *`；数组长度为 `keysCount` | 每个 value 的长度，单位为字节，每项应 `> 0`。 |
 | `results` | `int *`；数组长度为 `keysCount` | 出参，逐项返回写入结果，`0` 表示对应 key 写入成功。 |
 | `flags` | `uint32_t`；当前建议 `0` | 保留字段。 |
+| `sessions` | `const char *const *`；可为 `NULL` | 与 keys 逐项对应的 Session ID 数组；整个数组为 `NULL`，或某项为 `NULL` / 空串时，对应 key 不指定 Session。 |
+
+每个 Session ID 的长度及部署要求同 [UbsioKvCachePut](#ubsiokvcacheput)，同一批次允许混用带 Session 和不带 Session 的 key。
 
 返回值：`0` 表示接口调用成功；单个 key 的结果以 `results` 为准。
 
@@ -374,6 +383,27 @@ int32_t UbsioKvCacheBatchGetLength(const char **keys,
 | `flags` | `uint32_t`；当前建议 `0` | 保留字段。 |
 
 返回值：`0` 表示接口调用成功；单个 key 的结果以 `results` 为准。
+
+## `UbsioKvCacheBatchStat`
+
+作用：批量查询 key 的大小和可选 Session ID，仅支持 standalone 模式。
+
+```c
+int32_t UbsioKvCacheBatchStat(const char **keys, uint32_t keysCount, UbsioKvBatchStat *stats,
+                            uint32_t flags, char *const *sessions);
+```
+
+| 参数 | 类型/取值范围 | 参数说明 |
+| --- | --- | --- |
+| `keys` | `const char **`；数组长度为 `keysCount` | key 数组，每个 key 长度 `1-255`。 |
+| `keysCount` | `uint32_t`；`1-16384` | 查询的 key 数量。 |
+| `stats` | `UbsioKvBatchStat *`；数组长度为 `keysCount` | 出参，每项返回 key、size 和 result。 |
+| `flags` | `uint32_t`；必须为 `0` | 保留字段。 |
+| `sessions` | `char *const *`；可为 `NULL` | 可选出参数组，与 keys 等长；每项指向调用方提供的至少 129 字节（`UBSIO_KV_SESSION_BUFFER_SIZE`）缓冲区。 |
+
+`sessions=NULL` 表示不查询 Session。输出字符串以 `\0` 结尾，无 Session 的对象或逐项查询失败时为空串。调用方负责缓冲区的分配和释放。非 shared 后端返回实际 value 大小和空 Session。shared 后端在请求 Session 且需要查询 UnderFS 时读取文件末尾 142 字节。
+
+返回值：`0` 表示批量请求处理成功，仍需检查 `stats[i].result`；非 `0` 表示批量请求失败。
 
 ## `UbsioKvCacheBatchFree`
 

@@ -29,9 +29,17 @@ public:
 
     BResult Stat(const char *key, ObjStat &objStat) noexcept override;
 
-protected:
-    BResult LookupFile(const char *key, std::string &filePath, uint64_t &valueSize,
-        FileReference &reference) noexcept override;
+    BResult PutWithSession(const UbsioKvObjectPut &request) noexcept override;
+
+    BResult StatWithSession(const char *key, UbsioKvObjectStat &info) noexcept override;
+
+    BResult Exist(const char *key) noexcept override;
+
+private:
+    BResult ReadValue(const char *key, char *value, size_t len, uint64_t off, size_t &realLen,
+        bool requireFullLength) noexcept override;
+
+    BResult OpenValue(const char *key, int &fd, uint64_t &valueSize) const noexcept;
 };
 }
 }

@@ -24,6 +24,7 @@
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <sys/types.h>
+#include <sys/uio.h>
 #include <unistd.h>
 #include <dlfcn.h>
 #include <dirent.h>
@@ -45,7 +46,7 @@ constexpr size_t SHA256_SIZE = 32;
 constexpr size_t SHA256_HEX_SIZE = SHA256_SIZE * 2;
 constexpr size_t LEVEL_ONE_HEX_SIZE = 2;
 constexpr size_t LEVEL_TWO_HEX_SIZE = 3;
-constexpr char LAYOUT_DIRECTORY[] = "v1";
+constexpr char SHARED_LAYOUT_DIRECTORY[] = "v1";
 constexpr char FILE_SUFFIX[] = ".kv";
 constexpr char CORRUPT_FILE_PREFIX[] = ".corrupt.";
 constexpr char LEGACY_FILE_MAGIC[] = "UBSIOKV1";
@@ -75,6 +76,31 @@ int32_t WriteAll(int32_t fd, const char *value, size_t len, off_t offset) noexce
         written += static_cast<size_t>(n);
     }
     return 0;
+}
+
+// Shared writes submit the value and its tail together without copying the value.
+int32_t WriteWithTail(int32_t fd, const char *value, size_t len, const char *tail, size_t tailSize) noexcept
+{
+    iovec parts[] = {{const_cast<char *>(value), len}, {const_cast<char *>(tail), tailSize}};
+    ssize_t n;
+    do {
+        n = pwritev(fd, parts, 2, 0);
+    } while (n < 0 && errno == EINTR);
+    if (n <= 0) {
+        return n < 0 ? errno : EIO;
+    }
+    const auto written = static_cast<size_t>(n);
+    if (written == len + tailSize) {
+        return 0;
+    }
+    if (written < len) {
+        const int32_t ret = WriteAll(fd, value + written, len - written, written);
+        if (ret != 0) {
+            return ret;
+        }
+    }
+    const size_t tailWritten = written > len ? written - len : 0;
+    return WriteAll(fd, tail + tailWritten, tailSize - tailWritten, len + tailWritten);
 }
 
 int32_t SyncFileData(int32_t fd) noexcept
@@ -177,13 +203,6 @@ uint64_t PercentBytes(uint64_t capacity, uint32_t percent) noexcept
 bool ExceedsLimit(uint64_t used, uint64_t additional, uint64_t limit) noexcept
 {
     return used > limit || additional > limit - used;
-}
-
-bool IsDirectIoAligned(const char *value, size_t len, uint64_t off) noexcept
-{
-    uintptr_t address = reinterpret_cast<uintptr_t>(value);
-    return address % LOCAL_FILE_IO_ALIGNMENT == 0 && len % LOCAL_FILE_IO_ALIGNMENT == 0 &&
-        off % LOCAL_FILE_IO_ALIGNMENT == 0;
 }
 
 BResult AddRecoveryFile(FileIndex &index, std::string &key, const std::string &firstName,
@@ -322,7 +341,7 @@ BResult LocalSystem::InitializeFileSystem() noexcept
         dataRoot = SlotDirectory(mStorageRoot, config.slotIndex);
     } else {
         dataRoot += "/";
-        dataRoot += LAYOUT_DIRECTORY;
+        dataRoot += SHARED_LAYOUT_DIRECTORY;
     }
 
     bool outOfSpace = false;
@@ -536,6 +555,13 @@ BResult LocalSystem::GetWithRealLen(const char *key, char *value, const size_t l
     return ReadValue(key, value, len, off, realLen, false);
 }
 
+bool LocalSystem::IsDirectIoAligned(const char *value, size_t len, uint64_t off) noexcept
+{
+    uintptr_t address = reinterpret_cast<uintptr_t>(value);
+    return address % LOCAL_FILE_IO_ALIGNMENT == 0 && len % LOCAL_FILE_IO_ALIGNMENT == 0 &&
+        off % LOCAL_FILE_IO_ALIGNMENT == 0;
+}
+
 BResult LocalSystem::ReadValue(const char *key, char *value, size_t len, uint64_t off, size_t &realLen,
     bool requireFullLength) noexcept
 {
@@ -552,7 +578,6 @@ BResult LocalSystem::ReadValue(const char *key, char *value, size_t len, uint64_
         return ret;
     }
     size_t readLength = len;
-    // Local index entries bound the value; shared files contain only raw value bytes.
     if (reference.IsValid()) {
         if (len != 0 && off >= valueSize) {
             return BIO_READ_EXCEED;
@@ -886,7 +911,8 @@ BResult LocalSystem::EnsureDirectory(const std::string &path, bool &outOfSpace) 
 }
 
 BResult LocalSystem::WriteTemporaryValue(const std::string &hashHex, const char *value, size_t fileSize,
-    size_t alignedSize, std::string &temporaryPath, std::string &finalPath, bool &outOfSpace) const noexcept
+    size_t alignedSize, std::string &temporaryPath, std::string &finalPath, bool &outOfSpace,
+    const char *tail, size_t tailSize) const noexcept
 {
     outOfSpace = false;
     std::string leafPath;
@@ -898,8 +924,8 @@ BResult LocalSystem::WriteTemporaryValue(const std::string &hashHex, const char 
     }
     finalPath = BuildFilePath(leafPath, hashHex);
     BIO_TRACE_START(UFS_TRACE_PUT_WRITE);
-    int32_t writeError = alignedSize == 0 ? WriteAll(fd, value, fileSize, 0) :
-        WriteAlignedFile(fd, value, fileSize, alignedSize);
+    int32_t writeError = tailSize == 0 ? WriteAlignedFile(fd, value, fileSize, alignedSize) :
+        WriteWithTail(fd, value, fileSize, tail, tailSize);
     if (writeError == 0 && alignedSize != 0) {
         // Publish the file only after its data and extent metadata are ready for XDS.
         writeError = SyncFileData(fd);

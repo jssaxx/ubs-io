@@ -70,7 +70,8 @@ protected:
     // The caller owns cleanup of a created temporary file until publication succeeds.
     // outOfSpace reports ENOSPC independently of subsequent close, trace and logging calls.
     BResult WriteTemporaryValue(const std::string &hashHex, const char *value, size_t fileSize, size_t alignedSize,
-        std::string &temporaryPath, std::string &finalPath, bool &outOfSpace) const noexcept;
+        std::string &temporaryPath, std::string &finalPath, bool &outOfSpace,
+        const char *tail = nullptr, size_t tailSize = 0) const noexcept;
 
     BResult PublishFile(const std::string &temporaryPath, const std::string &finalPath,
         bool &outOfSpace) const noexcept;
@@ -143,13 +144,15 @@ private:
 
     BResult EnsureDirectory(const std::string &path, bool &outOfSpace) const noexcept;
 
+protected:
+    static bool IsDirectIoAligned(const char *value, size_t len, uint64_t off) noexcept;
+
     BResult ReadAvailable(int32_t fd, char *value, size_t len, uint64_t off, size_t &realLen,
         bool useDirectIo) const noexcept;
 
-    BResult ReadValue(const char *key, char *value, size_t len, uint64_t off, size_t &realLen,
+    virtual BResult ReadValue(const char *key, char *value, size_t len, uint64_t off, size_t &realLen,
         bool requireFullLength) noexcept;
 
-protected:
     // Calls share the lock; initialization and shutdown wait for all calls to finish.
     ReadWriteLock mLifecycleLock;
 

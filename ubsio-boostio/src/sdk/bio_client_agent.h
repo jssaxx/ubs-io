@@ -77,7 +77,7 @@ public:
     using DeleteFuncPtr = int32_t (*)(DeleteRequest *);
     using AddDiskFuncPtr = int32_t (*)(AddDiskRequest *, AddDiskResponse *);
     using StatFuncPtr = int32_t (*)(StatRequest *, StatResponse *);
-    using BatchStatFuncPtr = int32_t (*)(const char **, ObjLocation *, uint32_t, BatchObjStat *);
+    using BatchStatFuncPtr = int32_t (*)(const char **, ObjLocation *, uint32_t, BatchObjStat *, char *const *);
     using ListFuncPtr = int32_t (*)(ListRequest *, ListResponse **);
     using LoadFuncPtr = int32_t (*)(LoadRequest *);
     using GetCacheHitLocalFuncPtr = int32_t (*)(CacheHitResponse *);
@@ -180,7 +180,8 @@ public:
 
     BResult StatLocal(StatRequest &req, ObjStat &objInfo);
 
-    BResult BatchStatLocalSync(const char **keys, ObjLocation *locations, uint32_t count, BatchObjStat *stats);
+    BResult BatchStatLocalSync(const char **keys, ObjLocation *locations, uint32_t count, BatchObjStat *stats,
+        char *const *sessions = nullptr);
 
     BResult BatchExistStandaloneLocalSync(const char **keys, ObjLocation *locations, uint32_t count, bool *results);
 

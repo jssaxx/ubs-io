@@ -119,7 +119,8 @@ int32_t List(ListRequest *req, ListResponse **rsp);
 
 int32_t Stat(StatRequest *req, StatResponse *rsp);
 
-int32_t BatchStat(const char **keys, ObjLocation *locations, uint32_t count, BatchObjStat *stats);
+int32_t BatchStat(const char **keys, ObjLocation *locations, uint32_t count, BatchObjStat *stats,
+    char *const *sessions = nullptr);
 
 int32_t Load(LoadRequest *req);
 

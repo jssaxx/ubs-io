@@ -225,7 +225,7 @@ ubsio.wcache.evict_water_level = 85
 | `hdfs` | 使用 HDFS 后端。 | 聚合模式。 |
 
 `local` 和 `shared` 复用哈希路径规则和 POSIX 读写实现，通过文件系统接口访问 `ubsio.underfs.root_path` 指定的目录。
-local 文件保存完整 key 和长度尾部，shared 文件只存原始 value。`local` 独占所属 slot 的文件并自动淘汰；
+local 文件保存完整 key 和长度尾部。shared 在 `v1/` 目录按 key 的哈希定位文件，文件保存 value、128 字节 Session 槽和 14 字节尾部。`local` 独占所属 slot 的文件并自动淘汰；
 跨 rank 共用同一批文件时选择 `shared`。
 `shared` 需要部署方确保所有参与存储查询和回温的 rank 访问同一共享存储命名空间；类型配置不会自动创建或检查共享挂载。
 

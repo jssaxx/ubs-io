@@ -13,9 +13,15 @@
 #ifndef BOOSTIO_BIO_TYPES_H
 #define BOOSTIO_BIO_TYPES_H
 
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <string>
+
 namespace ock {
 namespace bio {
 using BioNodeId = uint32_t;
+using SessionIdPtr = std::shared_ptr<const std::string>;
 
 constexpr uint32_t NO_MAX_VALUE32 = 0xFFFFFFFFUL;
 constexpr uint64_t NO_MAX_VALUE64 = 0xFFFFFFFFFFFFFFFFULL;
