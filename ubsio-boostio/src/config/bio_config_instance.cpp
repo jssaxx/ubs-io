@@ -193,13 +193,18 @@ void BioConfig::LoadDefaultConf()
     AddStrConf(CM_ZK_HOST, VIpv4PortListValidator::Create(CM_ZK_HOST.first));
 
     /* load underfs config */
-    AddStrConf(UNDERFS_FILE_SYSTEM_TYPE, VStrEnum::Create(UNDERFS_FILE_SYSTEM_TYPE.first, "ceph||hdfs||none"));
+    AddStrConf(UNDERFS_FILE_SYSTEM_TYPE, VStrEnum::Create(UNDERFS_FILE_SYSTEM_TYPE.first, "ceph||hdfs||kvu||none"));
     AddStrConf(UNDERFS_CEPH_CFG_PATH);
     AddStrConf(UNDERFS_CEPH_CLUSTER, VStrNotNull::Create(UNDERFS_CEPH_CLUSTER.first));
     AddStrConf(UNDERFS_CEPH_USER, VStrNotNull::Create(UNDERFS_CEPH_USER.first));
     AddStrConf(UNDERFS_CEPH_POOL, VStrCephPool::Create(UNDERFS_CEPH_POOL.first));
     AddStrConf(UNDERFS_HDFS_NAMENODE);
     AddStrConf(UNDERFS_HDFS_WORKING_PATH);
+
+    /* load underfs kvu config（3 项；枚举扩展为 ceph||hdfs||kvu||none） */
+    AddStrConf(UNDERFS_KVU_DEVICE, VStrNotNull::Create(UNDERFS_KVU_DEVICE.first));
+    AddStrConf(UNDERFS_KVU_LIB_PATH);
+    AddStrConf(UNDERFS_KVU_KEYSPACE, VStrNotNull::Create(UNDERFS_KVU_KEYSPACE.first));
 
     /* load net config for security */
     AddStrConf(NET_TLS_ENABLE_SWITCH, VStrBoolRange::Create(NET_TLS_ENABLE_SWITCH.first));
@@ -509,6 +514,10 @@ BResult BioConfig::AutoConfigUnderFs(const ConfigurationPtr &conf)
     mUnderFsConfig.cephConfig.user = conf->GetStr(UNDERFS_CEPH_USER.first);
     mUnderFsConfig.hdfsConfig.nameNode = conf->GetStr(UNDERFS_HDFS_NAMENODE.first);
     mUnderFsConfig.hdfsConfig.workingPath = conf->GetStr(UNDERFS_HDFS_WORKING_PATH.first);
+
+    mUnderFsConfig.kvuConfig.device = conf->GetStr(UNDERFS_KVU_DEVICE.first);
+    mUnderFsConfig.kvuConfig.libPath = conf->GetStr(UNDERFS_KVU_LIB_PATH.first);
+    mUnderFsConfig.kvuConfig.keyspace = conf->GetStr(UNDERFS_KVU_KEYSPACE.first);
 
     std::vector<std::string> idWithPoolNames;
     StrUtil::Split(conf->GetStr(UNDERFS_CEPH_POOL.first), ",", idWithPoolNames);

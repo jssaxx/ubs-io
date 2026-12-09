@@ -66,6 +66,18 @@ message(STATUS "3rdparty src dir ${PROJECT_3RDPARTY_SRC_DIR}")
 message(STATUS "3rdparty bin dir ${PROJECT_3RDPARTY_BIN_DIR}")
 message(STATUS "target install dir ${TARGET_INSTALL_DIR}")
 
+if (NOT DEFINED OPEN_ZK)
+    set(OPEN_ZK OFF)
+endif()
+
+if (NOT DEFINED OPEN_KVU_SIM)
+    set(OPEN_KVU_SIM OFF)
+endif()
+
+if ("${OPEN_ZK}" STREQUAL "ON")
+    set(PROJECT_ZOOKEEPER_INCLUDE_DIR ${PROJECT_3RDPARTY_BIN_DIR}/zookeeper/include)
+endif()
+
 include_directories(
         ${SRC_DIR}/common
         ${SRC_DIR}/net

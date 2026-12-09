@@ -470,19 +470,30 @@ void BioClientNet::RecoverRpc(uint32_t peerId)
 bool BioClientNet::CheckGetUnderFsConfigResp(GetUnderFsConfigResponse &rsp)
 {
     size_t underFsTypeLen = strnlen(rsp.underFsType, KEY_MAX_SIZE);
-    size_t nameNodeLen = strnlen(rsp.hdfsConfig.nameNode, KEY_MAX_SIZE);
-    size_t workingPathLen = strnlen(rsp.hdfsConfig.workingPath, KEY_MAX_SIZE);
-    size_t userLen = strnlen(rsp.cephConfig.user, KEY_MAX_SIZE);
-    size_t clusterLen = strnlen(rsp.cephConfig.cluster, KEY_MAX_SIZE);
-    size_t cfgPathLen = strnlen(rsp.cephConfig.cfgPath, KEY_MAX_SIZE);
-    size_t poolLen = strnlen(rsp.cephConfig.pool, KEY_MAX_SIZE);
+    if (underFsTypeLen == 0 || underFsTypeLen >= KEY_MAX_SIZE) {
+        return false;
+    }
+    /* 按后端类型校验必填字段（白名单：kvu 与 ceph/hdfs 并列） */
+    if (strcmp(rsp.underFsType, "kvu") == 0) {
+        size_t deviceLen = strnlen(rsp.kvuConfig.device, KEY_MAX_SIZE);
+        size_t keyspaceLen = strnlen(rsp.kvuConfig.keyspace, KEY_MAX_SIZE);
+        return ((deviceLen != 0 && deviceLen < KEY_MAX_SIZE) &&
+                (keyspaceLen != 0 && keyspaceLen < KEY_MAX_SIZE));
+    }
+    if ((strcmp(rsp.underFsType, "hdfs") == 0) || (strcmp(rsp.underFsType, "ceph") == 0)) {
+        size_t nameNodeLen = strnlen(rsp.hdfsConfig.nameNode, KEY_MAX_SIZE);
+        size_t workingPathLen = strnlen(rsp.hdfsConfig.workingPath, KEY_MAX_SIZE);
+        size_t userLen = strnlen(rsp.cephConfig.user, KEY_MAX_SIZE);
+        size_t clusterLen = strnlen(rsp.cephConfig.cluster, KEY_MAX_SIZE);
+        size_t cfgPathLen = strnlen(rsp.cephConfig.cfgPath, KEY_MAX_SIZE);
+        size_t poolLen = strnlen(rsp.cephConfig.pool, KEY_MAX_SIZE);
 
-    return ((underFsTypeLen != 0 && underFsTypeLen < KEY_MAX_SIZE) &&
-            (nameNodeLen != 0 && nameNodeLen < KEY_MAX_SIZE) &&
-            (workingPathLen != 0 && workingPathLen < KEY_MAX_SIZE) && (userLen != 0 && userLen < KEY_MAX_SIZE) &&
-            (clusterLen != 0 && clusterLen < KEY_MAX_SIZE) && (cfgPathLen != 0 && cfgPathLen < KEY_MAX_SIZE) &&
-            (poolLen != 0 && poolLen < KEY_MAX_SIZE) &&
-            ((strcmp(rsp.underFsType, "hdfs") == 0) || (strcmp(rsp.underFsType, "ceph") == 0)));
+        return ((nameNodeLen != 0 && nameNodeLen < KEY_MAX_SIZE) &&
+                (workingPathLen != 0 && workingPathLen < KEY_MAX_SIZE) &&
+                (userLen != 0 && userLen < KEY_MAX_SIZE) && (clusterLen != 0 && clusterLen < KEY_MAX_SIZE) &&
+                (cfgPathLen != 0 && cfgPathLen < KEY_MAX_SIZE) && (poolLen != 0 && poolLen < KEY_MAX_SIZE));
+    }
+    return false;
 }
 
 BResult BioClientNet::GetUnderFsConfig(BioConfig::UnderFsConfig &config)
@@ -511,6 +522,10 @@ BResult BioClientNet::GetUnderFsConfig(BioConfig::UnderFsConfig &config)
     config.cephConfig.cluster = rsp.cephConfig.cluster;
     config.cephConfig.cfgPath = rsp.cephConfig.cfgPath;
     config.cephConfig.pools.insert({0, rsp.cephConfig.pool});
+    /* kvu 字段 */
+    config.kvuConfig.device = rsp.kvuConfig.device;
+    config.kvuConfig.libPath = rsp.kvuConfig.libPath;
+    config.kvuConfig.keyspace = rsp.kvuConfig.keyspace;
     return BIO_OK;
 }
 

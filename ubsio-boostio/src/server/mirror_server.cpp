@@ -2841,6 +2841,28 @@ int32_t MirrorServer::MirrorServerGetUnderFsConfig(ServiceContext &ctx, GetUnder
             break;
         }
         rsp.cephConfig.pool[config.cephConfig.pools.at(0).size()] = '\0';
+
+        // kvu 字段回填（沿用 memcpy_s 加补 '\0' 模式）
+        ret = memcpy_s(rsp.kvuConfig.device, KEY_MAX_SIZE - 1, config.kvuConfig.device.c_str(),
+                       config.kvuConfig.device.size());
+        if (UNLIKELY(ret != BIO_OK)) {
+            break;
+        }
+        rsp.kvuConfig.device[config.kvuConfig.device.size()] = '\0';
+
+        ret = memcpy_s(rsp.kvuConfig.libPath, KEY_MAX_SIZE - 1, config.kvuConfig.libPath.c_str(),
+                       config.kvuConfig.libPath.size());
+        if (UNLIKELY(ret != BIO_OK)) {
+            break;
+        }
+        rsp.kvuConfig.libPath[config.kvuConfig.libPath.size()] = '\0';
+
+        ret = memcpy_s(rsp.kvuConfig.keyspace, KEY_MAX_SIZE - 1, config.kvuConfig.keyspace.c_str(),
+                       config.kvuConfig.keyspace.size());
+        if (UNLIKELY(ret != BIO_OK)) {
+            break;
+        }
+        rsp.kvuConfig.keyspace[config.kvuConfig.keyspace.size()] = '\0';
     } while (false);
     if (ret != BIO_OK) {
         BioServer::Instance()->GetNetEngine()->Reply(ctx, ret, nullptr, 0);

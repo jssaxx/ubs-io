@@ -107,6 +107,11 @@ const auto UNDERFS_CEPH_POOL = std::make_pair("bio.underfs.ceph.pool", "0:jfspoo
 const auto UNDERFS_HDFS_NAMENODE = std::make_pair("bio.underfs.hdfs.name_node", "default:0");
 const auto UNDERFS_HDFS_WORKING_PATH = std::make_pair("bio.underfs.hdfs.working_path", "/hdfs");
 
+/* Underfs-kvu 配置（3 项；OpenMPDK 模拟器对照参数经外部环境注入） */
+const auto UNDERFS_KVU_DEVICE = std::make_pair("bio.underfs.kvu.device", "/dev/kvsim");
+const auto UNDERFS_KVU_LIB_PATH = std::make_pair("bio.underfs.kvu.lib_path", "");
+const auto UNDERFS_KVU_KEYSPACE = std::make_pair("bio.underfs.kvu.keyspace", "ubsio");
+
 const auto PROMETHEUS_ENABLE = std::make_pair("bio.prometheus.enable", "false");
 const auto PROMETHEUS_LISTEN_ADDRESS = std::make_pair("bio.prometheus.exposer", "127.0.0.1:7204");
 const auto PROMETHEUS_SCRAPE_INTERVAL_SEC = std::make_pair("bio.prometheus.scrape_interval_sec", 15);
@@ -219,10 +224,19 @@ public:
         std::string workingPath;
     };
 
+    /* Underfs-kvu 配置（3 项）：lib_path 指向 libkvapi_sim.so（虚拟对象存储，
+     * 唯一交付载体）；空则按驱动默认路径搜索 */
+    struct KvuConfig {
+        std::string device = "/dev/kvsim"; /* 唯一交付载体（虚拟对象存储，device URI 仅注册键） */
+        std::string libPath;
+        std::string keyspace = "ubsio";
+    };
+
     struct UnderFsConfig {
         std::string underFsType;
         CephConfig cephConfig;
         HdfsConfig hdfsConfig;
+        KvuConfig kvuConfig;
     };
 
 public:

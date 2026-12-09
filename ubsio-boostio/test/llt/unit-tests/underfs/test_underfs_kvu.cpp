@@ -1,0 +1,392 @@
+/*
+ * Copyright (c) Huawei Technologies Co., Ltd. 2025. All rights reserved.
+
+ * ubs-io is licensed under the Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *      http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND, EITHER EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY OR FIT FOR A
+ * PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
+
+/*
+ * kvu 后端 UT（载体 kvu_mock.cpp，不依赖 libkvapi）：
+ * 单值直存/512 对齐读/键映射/对象元数据（mtime）/错误码映射，全部经 kvu_* 6 方法入口，
+ * 薄透传为产品同一份实现（kvu_store.cpp），mock 仅替换设备层；对象语义正确性由
+ * libkvapi_sim（E2E 联调）与 mock（UT）共同承载。
+ */
+
+#include "test_underfs_kvu.h"
+
+#include <cstring>
+#include <ctime>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+#include "bio_err.h"
+#include "file_system.h"
+#include "gtest/gtest.h"
+#include "kvu_mock.h"
+#include "kvu_system.h"
+#include "underfs_config.h"
+
+using namespace ock::bio;
+using namespace ock::bio::kvu;
+
+namespace {
+constexpr uint32_t LEN_4M = 4194304; /* IO_MAX_LEN：对象长度硬上限（单值直存） */
+
+kvu_params_t DefaultParams()
+{
+    kvu_params_t p;
+    p.device = "/dev/kvsim";
+    p.libPath = nullptr;
+    p.keyspace = "ubsio";
+    return p;
+}
+
+/* 生成可校验的伪随机数据（位置哈希填充） */
+void FillPattern(uint8_t *buf, uint32_t len, uint8_t seed)
+{
+    for (uint32_t i = 0; i < len; i++) {
+        buf[i] = static_cast<uint8_t>((seed + i * 31u) & 0xFF);
+    }
+}
+
+bool CheckPattern(const uint8_t *buf, uint32_t len, uint8_t seed)
+{
+    for (uint32_t i = 0; i < len; i++) {
+        if (buf[i] != static_cast<uint8_t>((seed + i * 31u) & 0xFF)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/* kvu_list 收集回调 */
+struct ListCollector {
+    std::unordered_map<std::string, std::pair<uint64_t, uint64_t>> items;
+    size_t limit = 0; /* 0 = 不限 */
+};
+int CollectCb(void *user, const char *key, uint64_t size, uint64_t mtime)
+{
+    auto *c = static_cast<ListCollector *>(user);
+    c->items.emplace(key, std::make_pair(size, mtime));
+    if (c->limit != 0 && c->items.size() >= c->limit) {
+        return 1;
+    }
+    return 0;
+}
+} // namespace
+
+void TestUnderFsKvu::SetUp()
+{
+    KvuMockResetForTest(); /* 每用例“干净盘” */
+    kvu_params_t p = DefaultParams();
+    ASSERT_EQ(kvu_init(&p, &mCtx), BIO_OK);
+    ASSERT_NE(mCtx, nullptr);
+}
+
+void TestUnderFsKvu::TearDown()
+{
+    if (mCtx != nullptr) {
+        kvu_stop(mCtx);
+        mCtx = nullptr;
+    }
+    KvuMockResetForTest();
+}
+
+/* ---- 用例 1：单值 Put/Get（len 边界 + 对象元数据） ---- */
+
+TEST_F(TestUnderFsKvu, SingleValuePutGetLenBoundaries)
+{
+    const uint32_t lens[] = {1, 512, LEN_4M}; /* 4 MiB 单值直存（无分块） */
+    uint32_t putCnt = 0;
+    for (uint32_t len : lens) {
+        std::string key = "kvu/single/len" + std::to_string(len);
+        std::vector<uint8_t> val(len);
+        FillPattern(val.data(), len, 7);
+        uint64_t before = static_cast<uint64_t>(time(nullptr));
+        ASSERT_EQ(kvu_put(mCtx, key.c_str(), val.data(), len, 1000), BIO_OK) << "len:" << len;
+        uint64_t after = static_cast<uint64_t>(time(nullptr));
+        putCnt++;
+
+        std::vector<uint8_t> out(len);
+        ASSERT_EQ(kvu_get(mCtx, key.c_str(), out.data(), len, 0), BIO_OK) << "len:" << len;
+        EXPECT_TRUE(CheckPattern(out.data(), len, 7)) << "len:" << len;
+
+        /* 对象元数据（第 17 符号路径）：size 精确，mtime 为设备侧写入时刻（入参 1000
+         * 被忽略） */
+        uint64_t size = 0;
+        uint64_t mtime = 0;
+        ASSERT_EQ(kvu_stat(mCtx, key.c_str(), &size, &mtime), BIO_OK) << "len:" << len;
+        EXPECT_EQ(size, len) << "len:" << len;
+        EXPECT_GE(mtime, before) << "len:" << len;
+        EXPECT_LE(mtime, after) << "len:" << len;
+        EXPECT_EQ(KvuMockRawCountForTest(), putCnt) << "len:" << len; /* 每对象单 KV（无续块） */
+    }
+}
+
+/* ---- 用例 2：Get 任意偏移（512 对齐透明性 + 越界交集语义） ---- */
+
+TEST_F(TestUnderFsKvu, GetOffsetVariants)
+{
+    uint32_t len = 10000;
+    std::vector<uint8_t> val(len);
+    FillPattern(val.data(), len, 9);
+    ASSERT_EQ(kvu_put(mCtx, "kvu/offs", val.data(), len, 2000), BIO_OK);
+
+    const uint64_t offs[] = {0, 1, 511, 512, 1023, 4097, 9919}; /* 含非 512 倍数 */
+    for (uint64_t off : offs) {
+        uint32_t readLen = 333; /* 非 512 倍数长度：对齐透明性 */
+        if (off + readLen > len) {
+            readLen = (uint32_t)(len - off);
+        }
+        std::vector<uint8_t> out(readLen);
+        ASSERT_EQ(kvu_get(mCtx, "kvu/offs", out.data(), readLen, off), BIO_OK) << "off:" << off;
+        EXPECT_TRUE(CheckPattern(out.data(), readLen, 9)) << "off:" << off;
+    }
+
+    /* off >= totalLen：读 0 有效字节返回 BIO_OK（越界交集语义） */
+    uint8_t dummy[16] = {0};
+    EXPECT_EQ(kvu_get(mCtx, "kvu/offs", dummy, sizeof(dummy), len), BIO_OK);
+    EXPECT_EQ(kvu_get(mCtx, "kvu/offs", dummy, sizeof(dummy), len + 1), BIO_OK);
+
+    /* 末段部分越界：截断到对象尾（有效 10 字节） */
+    uint64_t tailOff = len - 10;
+    uint8_t tail[32] = {0};
+    ASSERT_EQ(kvu_get(mCtx, "kvu/offs", tail, sizeof(tail), tailOff), BIO_OK);
+    EXPECT_TRUE(CheckPattern(tail, 10, 9));
+}
+
+/* ---- 用例 3：Stat 语义（缺键、超限拒绝） ---- */
+
+TEST_F(TestUnderFsKvu, StatSemantics)
+{
+    const char *key = "kvu/stat";
+    uint32_t len = 2048;
+    std::vector<uint8_t> val(len);
+    FillPattern(val.data(), len, 5);
+    ASSERT_EQ(kvu_put(mCtx, key, val.data(), len, 12345), BIO_OK);
+
+    uint64_t size = 0;
+    uint64_t mtime = 0;
+    ASSERT_EQ(kvu_stat(mCtx, key, &size, &mtime), BIO_OK);
+    EXPECT_EQ(size, len);
+    EXPECT_GT(mtime, 0u);
+
+    /* 缺键 */
+    EXPECT_EQ(kvu_stat(mCtx, "kvu/not/exist", &size, &mtime), BIO_NOT_EXISTS);
+    uint8_t buf[16];
+    EXPECT_EQ(kvu_get(mCtx, "kvu/not/exist", buf, sizeof(buf), 0), BIO_NOT_EXISTS);
+
+    /* 大于 4 MiB 拒绝（参数校验路径，对齐 Ceph Stat 行为） */
+    std::vector<uint8_t> big(LEN_4M + 1);
+    EXPECT_EQ(kvu_put(mCtx, "kvu/big", big.data(), LEN_4M + 1, 1), BIO_INVALID_PARAM);
+}
+
+/* ---- 用例 4：mtime 由设备侧记录（覆盖写更新） ---- */
+
+TEST_F(TestUnderFsKvu, MtimeRecordedAndUpdatedOnOverwrite)
+{
+    uint8_t v1[64] = {0};
+    uint8_t v2[64] = {0};
+    FillPattern(v1, sizeof(v1), 11);
+    FillPattern(v2, sizeof(v2), 12);
+
+    ASSERT_EQ(kvu_put(mCtx, "kvu/mtime", v1, sizeof(v1), 1), BIO_OK);
+    uint64_t size = 0;
+    uint64_t m1 = 0;
+    ASSERT_EQ(kvu_stat(mCtx, "kvu/mtime", &size, &m1), BIO_OK);
+    EXPECT_EQ(m1, static_cast<uint64_t>(time(nullptr))); /* 写入时刻（秒级） */
+
+    ASSERT_EQ(kvu_put(mCtx, "kvu/mtime", v2, sizeof(v2), 2), BIO_OK);
+    uint64_t m2 = 0;
+    ASSERT_EQ(kvu_stat(mCtx, "kvu/mtime", &size, &m2), BIO_OK);
+    EXPECT_GE(m2, m1); /* 覆盖写刷新（同秒允许相等） */
+
+    /* 覆盖后读新值 */
+    uint8_t out[64];
+    ASSERT_EQ(kvu_get(mCtx, "kvu/mtime", out, sizeof(out), 0), BIO_OK);
+    EXPECT_TRUE(CheckPattern(out, sizeof(out), 12));
+}
+
+/* ---- 用例 5：Delete（单 KV 删净、幂等、缺键） ---- */
+
+TEST_F(TestUnderFsKvu, DeleteSemantics)
+{
+    std::vector<uint8_t> val(600);
+    FillPattern(val.data(), 600, 21);
+    ASSERT_EQ(kvu_put(mCtx, "kvu/del", val.data(), 600, 1), BIO_OK);
+    EXPECT_EQ(KvuMockRawCountForTest(), 1u); /* 单 KV（无续块） */
+
+    ASSERT_EQ(kvu_delete(mCtx, "kvu/del"), BIO_OK);
+    EXPECT_EQ(KvuMockRawCountForTest(), 0u); /* 删净 */
+    uint8_t buf[16];
+    EXPECT_EQ(kvu_get(mCtx, "kvu/del", buf, sizeof(buf), 0), BIO_NOT_EXISTS);
+
+    /* 幂等/缺键：再次删除返回 BIO_NOT_EXISTS（kvs_delete_error 语义） */
+    EXPECT_EQ(kvu_delete(mCtx, "kvu/del"), BIO_NOT_EXISTS);
+    EXPECT_EQ(kvu_delete(mCtx, "kvu/never"), BIO_NOT_EXISTS);
+}
+
+/* ---- 用例 6：List（前缀匹配、元数据补齐、空前缀） ---- */
+
+TEST_F(TestUnderFsKvu, ListPrefixAndMeta)
+{
+    const char *prefix = "kvu/list/p";
+    std::vector<uint8_t> val(600);
+    FillPattern(val.data(), 600, 31);
+    for (int i = 0; i < 5; i++) {
+        std::string key = prefix + std::to_string(i);
+        ASSERT_EQ(kvu_put(mCtx, key.c_str(), val.data(), 600, 100 + i), BIO_OK);
+    }
+    /* 非匹配前缀的数据对象 */
+    ASSERT_EQ(kvu_put(mCtx, "kvu/other", val.data(), 600, 1), BIO_OK);
+
+    uint64_t before = static_cast<uint64_t>(time(nullptr));
+    ListCollector c;
+    ASSERT_EQ(kvu_list(mCtx, prefix, CollectCb, &c), BIO_OK);
+    EXPECT_EQ(c.items.size(), 5u); /* 仅前缀匹配的 5 个数据对象 */
+    for (int i = 0; i < 5; i++) {
+        auto it = c.items.find(std::string(prefix) + std::to_string(i));
+        ASSERT_NE(it, c.items.end());
+        EXPECT_EQ(it->second.first, 600u);  /* size 补齐 */
+        EXPECT_GE(it->second.second, before); /* mtime 补齐（设备侧写入时刻） */
+    }
+
+    /* 空前缀 = 全量数据对象 */
+    ListCollector all;
+    ASSERT_EQ(kvu_list(mCtx, "", CollectCb, &all), BIO_OK);
+    EXPECT_EQ(all.items.size(), 6u); /* 5 + other */
+}
+
+TEST_F(TestUnderFsKvu, ListCapAtThousand)
+{
+    std::vector<uint8_t> val(64);
+    for (int i = 0; i < 1001; i++) {
+        std::string key = "kvu/cap/k" + std::to_string(i);
+        ASSERT_EQ(kvu_put(mCtx, key.c_str(), val.data(), 64, 1), BIO_OK) << "i:" << i;
+    }
+    ListCollector c;
+    c.limit = 1000; /* 回调侧 1000 条封顶（KvuSystem::List 同款） */
+    ASSERT_EQ(kvu_list(mCtx, "kvu/cap/", CollectCb, &c), BIO_OK);
+    EXPECT_EQ(c.items.size(), 1000u);
+}
+
+/* ---- 用例 7：key 边界（1/3/4/255/256） ---- */
+
+TEST_F(TestUnderFsKvu, KeyLengthBoundaries)
+{
+    uint8_t val[32];
+    FillPattern(val, sizeof(val), 3);
+
+    /* 长度 1：设备侧 '\0' 右填充到 4（映射单射） */
+    ASSERT_EQ(kvu_put(mCtx, "a", val, sizeof(val), 1), BIO_OK);
+    /* 长度 3 */
+    ASSERT_EQ(kvu_put(mCtx, "abc", val, sizeof(val), 1), BIO_OK);
+    /* 长度 4 */
+    ASSERT_EQ(kvu_put(mCtx, "abcd", val, sizeof(val), 1), BIO_OK);
+    /* 长度 255（上限 = 设备 key 硬上限） */
+    std::string k255(255, 'x');
+    ASSERT_EQ(kvu_put(mCtx, k255.c_str(), val, sizeof(val), 1), BIO_OK);
+    /* 长度 256：拒绝（超设备 key 硬上限） */
+    std::string k256(256, 'y');
+    EXPECT_EQ(kvu_put(mCtx, k256.c_str(), val, sizeof(val), 1), BIO_INVALID_PARAM);
+    /* 空键拒绝 */
+    EXPECT_EQ(kvu_put(mCtx, "", val, sizeof(val), 1), BIO_INVALID_PARAM);
+
+    /* 填充键与原键读写互不串扰（单射验证） */
+    uint8_t out[32];
+    ASSERT_EQ(kvu_get(mCtx, "a", out, sizeof(out), 0), BIO_OK);
+    EXPECT_TRUE(CheckPattern(out, sizeof(out), 3));
+    ASSERT_EQ(kvu_get(mCtx, "abc", out, sizeof(out), 0), BIO_OK);
+    EXPECT_TRUE(CheckPattern(out, sizeof(out), 3));
+    ASSERT_EQ(kvu_get(mCtx, "abcd", out, sizeof(out), 0), BIO_OK);
+    EXPECT_TRUE(CheckPattern(out, sizeof(out), 3));
+    ASSERT_EQ(kvu_get(mCtx, k255.c_str(), out, sizeof(out), 0), BIO_OK);
+    EXPECT_TRUE(CheckPattern(out, sizeof(out), 3));
+
+    /* List 恢复用户键长（<4 的右填充键） */
+    ListCollector c;
+    ASSERT_EQ(kvu_list(mCtx, "", CollectCb, &c), BIO_OK);
+    EXPECT_NE(c.items.find("a"), c.items.end());
+    EXPECT_NE(c.items.find("abc"), c.items.end());
+    EXPECT_NE(c.items.find("abcd"), c.items.end());
+    EXPECT_NE(c.items.find(k255), c.items.end());
+}
+
+/* ---- 参数校验与错误码映射 ---- */
+
+TEST_F(TestUnderFsKvu, InitParamValidation)
+{
+    kvu_ctx_t *ctx = nullptr;
+    kvu_params_t p = DefaultParams();
+
+    p.device = nullptr;
+    EXPECT_EQ(kvu_init(&p, &ctx), BIO_INVALID_PARAM);
+    p = DefaultParams();
+    p.keyspace = "";
+    EXPECT_EQ(kvu_init(&p, &ctx), BIO_INVALID_PARAM);
+    EXPECT_EQ(kvu_init(nullptr, &ctx), BIO_INVALID_PARAM);
+}
+
+TEST_F(TestUnderFsKvu, PutGetParamValidation)
+{
+    uint8_t val[16] = {0};
+    EXPECT_EQ(kvu_put(nullptr, "k", val, 16, 1), BIO_INVALID_PARAM);
+    EXPECT_EQ(kvu_put(mCtx, "k", nullptr, 16, 1), BIO_INVALID_PARAM);
+    EXPECT_EQ(kvu_put(mCtx, "k", val, 0, 1), BIO_INVALID_PARAM);
+
+    uint8_t buf[16];
+    EXPECT_EQ(kvu_get(mCtx, nullptr, buf, 16, 0), BIO_INVALID_PARAM);
+    EXPECT_EQ(kvu_get(mCtx, "k", nullptr, 16, 0), BIO_INVALID_PARAM);
+    /* len 超对象硬上限拒绝（防 len + delta 回绕，与 kvu_put 对称）；len == 0 合法（空读语义） */
+    EXPECT_EQ(kvu_get(mCtx, "k", buf, LEN_4M + 1, 0), BIO_INVALID_PARAM);
+    EXPECT_EQ(kvu_get(mCtx, "k", buf, LEN_4M + 1, 1), BIO_INVALID_PARAM);
+    EXPECT_EQ(kvu_delete(mCtx, nullptr), BIO_INVALID_PARAM);
+    uint64_t size = 0;
+    uint64_t mtime = 0;
+    EXPECT_EQ(kvu_stat(mCtx, nullptr, &size, &mtime), BIO_INVALID_PARAM);
+    EXPECT_EQ(kvu_list(nullptr, "", CollectCb, nullptr), BIO_INVALID_PARAM);
+}
+
+/* ---- KvuSystem 适配层集成（Init/Put/Get/Delete/Stat/List 全链路） ---- */
+
+TEST_F(TestUnderFsKvu, KvuSystemIntegration)
+{
+    BioConfig::UnderFsConfig conf;
+    conf.underFsType = "kvu";
+    conf.kvuConfig.device = "/dev/kvsim";
+    conf.kvuConfig.keyspace = "ubsio";
+    UnderFsConfig::Initialize(conf); /* static 单例（与产品 server 同路径） */
+
+    KvuSystem sys;
+    ASSERT_EQ(sys.Init(), BIO_OK);
+
+    std::string key = "kvue2e/slice_000123";
+    std::vector<uint8_t> val(3000000); /* 3,000,000B：单值直存（≤ 4 MiB） */
+    FillPattern(val.data(), (uint32_t)val.size(), 61);
+    ASSERT_EQ(sys.Put(key.c_str(), reinterpret_cast<const char *>(val.data()), val.size()), BIO_OK);
+
+    std::vector<uint8_t> out(val.size());
+    ASSERT_EQ(sys.Get(key.c_str(), reinterpret_cast<char *>(out.data()), out.size(), 0), BIO_OK);
+    EXPECT_TRUE(CheckPattern(out.data(), (uint32_t)out.size(), 61));
+
+    FileSystem::ObjStat stat{};
+    ASSERT_EQ(sys.Stat(key.c_str(), stat), BIO_OK);
+    EXPECT_EQ(stat.size, val.size());
+    EXPECT_GT(stat.time, 0u);
+
+    std::unordered_map<std::string, FileSystem::ObjStat> listing;
+    ASSERT_EQ(sys.List("kvue2e/", listing), BIO_OK);
+    EXPECT_EQ(listing.size(), 1u);
+    EXPECT_EQ(listing.begin()->second.size, val.size());
+
+    ASSERT_EQ(sys.Delete(key.c_str()), BIO_OK);
+    ASSERT_EQ(sys.Stat(key.c_str(), stat), BIO_NOT_EXISTS);
+    sys.Stop();
+}
