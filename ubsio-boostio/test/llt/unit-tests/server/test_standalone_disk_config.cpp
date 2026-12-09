@@ -73,6 +73,53 @@ protected:
     std::string alias;
 };
 
+// Omitted worker counts use the standalone device count, including integer division and both bounds.
+TEST_F(TestStandaloneDiskConfig, sync_workers_follow_device_count)
+{
+    auto conf = MakeRef<BioConfig>();
+    conf->LoadDefaultConf();
+    config.SetStandaloneMode(true);
+    config.mDaemonConfig.enableQos = false;
+    const std::pair<int, uint32_t> cases[] = {
+        {0, 16}, {1, 32}, {2, 16}, {4, 16}, {5, 12}, {6, 10}, {7, 9}, {8, 8}, {16, 8}
+    };
+    for (const auto &item : cases) {
+        std::ofstream(config.mConfigPath) << "ubsio.mem.size_in_gb=0\nubsio.standalone.device_count=" << item.first;
+        ASSERT_TRUE(config.LoadConfigFile(config.mConfigPath, conf.Get()));
+        ASSERT_EQ(config.AutoConfigDaemonCache(conf.Get()), BIO_OK);
+        EXPECT_EQ(config.GetDaemonConfig().bdmSyncWorkerNum, item.second) << "device_count=" << item.first;
+    }
+}
+
+// An explicit worker count, including the previous default of 16, takes precedence and stays range checked.
+TEST_F(TestStandaloneDiskConfig, explicit_sync_workers_override_default)
+{
+    auto conf = MakeRef<BioConfig>();
+    conf->LoadDefaultConf();
+    config.SetStandaloneMode(true);
+    for (int workers : {1, 16, 64, 0, 65}) {
+        std::ofstream(config.mConfigPath) << "ubsio.bdm.sync.worker_num=" << workers
+                                         << "\nubsio.standalone.device_count=16\n";
+        ASSERT_TRUE(config.LoadConfigFile(config.mConfigPath, conf.Get()));
+        EXPECT_EQ(conf->GetInt(BDM_SYNC_WORKER_NUM.first), workers);
+        EXPECT_EQ(conf->Validate().empty(), workers >= 1 && workers <= 64) << "worker_num=" << workers;
+    }
+}
+
+// With both settings omitted, only standalone changes the single-device default.
+TEST_F(TestStandaloneDiskConfig, sync_workers_respect_standalone_mode)
+{
+    auto conf = MakeRef<BioConfig>();
+    conf->LoadDefaultConf();
+    WriteConfig(oldDisk);
+    config.SetStandaloneMode(true);
+    ASSERT_TRUE(config.LoadConfigFile(config.mConfigPath, conf.Get()));
+    EXPECT_EQ(conf->GetInt(BDM_SYNC_WORKER_NUM.first), 32);
+    config.SetStandaloneMode(false);
+    ASSERT_TRUE(config.LoadConfigFile(config.mConfigPath, conf.Get()));
+    EXPECT_EQ(conf->GetInt(BDM_SYNC_WORKER_NUM.first), 16);
+}
+
 TEST_F(TestStandaloneDiskConfig, memory_only_does_not_require_device_info)
 {
     config.mDaemonConfig.hasDiskCache = false;
