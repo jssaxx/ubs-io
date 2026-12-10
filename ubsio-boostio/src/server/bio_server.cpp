@@ -1046,6 +1046,10 @@ void BioServer::BioCacheExit()
         gMetaEventCallbackApplicable = false;
     }
     Cache::Instance().Exit();
+    /* Cache::Exit() already tore down WCacheManager and stopped its executor
+     * services. Reset the guard, otherwise the next Start()/Initialize() reuses
+     * a stopped ExecutorService and the first put hits use-after-free. */
+    mCacheInited = false;
 }
 
 BResult BioServer::BioFlowInit()
