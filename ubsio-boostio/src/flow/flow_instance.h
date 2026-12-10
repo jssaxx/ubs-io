@@ -20,6 +20,11 @@
 
 namespace ock {
 namespace bio {
+/* One response may carry at most 16 chunk addresses (SLICE_ADDR_MAX_SIZE).
+ * With the product segment size (4 MiB) that caps a single object at 64 MiB. */
+constexpr uint64_t FLOW_ALLOC_CHUNK_SIZE = 4ULL << 20;
+constexpr uint64_t FLOW_ALLOC_MAX_CHUNKS = 16;
+
 class FlowInstance;
 using FlowInstancePtr = Ref<FlowInstance>;
 class FlowInstance {
@@ -71,7 +76,16 @@ public:
         lock.Lock();
         offset = mIndex++;
         uint64_t outOffset = mOffset;
-        mOffset += len;
+        /* Packing a large object right after one whose length is not chunk
+         * aligned makes it span one extra chunk (e.g. 6 MiB + 64 MiB crosses
+         * 17 chunks) and the server rejects the slice. Move such objects to
+         * the next chunk boundary; the small gap is backed like any offset. */
+        uint64_t firstChunk = outOffset / FLOW_ALLOC_CHUNK_SIZE;
+        uint64_t lastChunk = (outOffset + len + FLOW_ALLOC_CHUNK_SIZE - 1) / FLOW_ALLOC_CHUNK_SIZE;
+        if (lastChunk - firstChunk > FLOW_ALLOC_MAX_CHUNKS) {
+            outOffset = ((outOffset + FLOW_ALLOC_CHUNK_SIZE - 1) / FLOW_ALLOC_CHUNK_SIZE) * FLOW_ALLOC_CHUNK_SIZE;
+        }
+        mOffset = outOffset + len;
         lock.UnLock();
         return outOffset;
     }
