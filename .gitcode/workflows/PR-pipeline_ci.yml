@@ -31,8 +31,7 @@ stages:
     jobs:
       pre_commit:
         name: pre-commit
-        if: ${{ inputs.target_branch == 'master' }}
-        runs-on: [self-hosted, openeuler, arm, cpu=8]
+        runs-on: [self-hosted, openeuler, arm, cpu=2]
         container:
           image: swr.cn-north-4.myhuaweicloud.com/ubscore/soe:latest
 
@@ -40,7 +39,7 @@ stages:
           - name: Checkout PR merge code
             uses: checkout
             with:
-              ref: ${{ inputs.merge_commit_sha }}
+              ref: refs/merge-requests/${{ env.PR_ID }}/merge
               allow-unsafe-pr-checkout: true
 
           - name: Install pre-commit dependencies
@@ -87,7 +86,7 @@ stages:
           - name: Checkout PR merge code
             uses: checkout
             with:
-              ref: ${{ inputs.merge_commit_sha }}
+              ref: refs/merge-requests/${{ env.PR_ID }}/merge
               allow-unsafe-pr-checkout: true
 
           - name: Install dependencies
@@ -152,7 +151,7 @@ stages:
           - name: Checkout PR merge code
             uses: checkout
             with:
-              ref: ${{ inputs.merge_commit_sha }}
+              ref: refs/merge-requests/${{ env.PR_ID }}/merge
               allow-unsafe-pr-checkout: true
 
           - name: Install dependencies
@@ -217,7 +216,7 @@ stages:
           - name: Checkout PR merge code
             uses: checkout
             with:
-              ref: ${{ inputs.merge_commit_sha }}
+              ref: refs/merge-requests/${{ env.PR_ID }}/merge
               allow-unsafe-pr-checkout: true
 
           - name: Install dependencies
