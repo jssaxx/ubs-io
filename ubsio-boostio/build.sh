@@ -317,6 +317,13 @@ fi
 
 rm -rf boostio
 mv bio boostio
+# 发布包自包含：补齐 3rdparty 运行库，避免现场 ldd not found
+if [[ -d 3rdparty/liburing/lib ]]; then
+    \cp -a 3rdparty/liburing/lib/liburing.so* boostio/lib/. 2>/dev/null || true
+fi
+if [[ -d 3rdparty/libboundscheck/lib ]]; then
+    \cp -a 3rdparty/libboundscheck/lib/libboundscheck.so boostio/lib/. 2>/dev/null || true
+fi
 if [[ "$BUILD_KV" == "ON" ]]; then
     mkdir -p ${PROJ_DIR}/dist/boostio/kv
     mkdir -p ${PROJ_DIR}/dist/boostio/kv/lib
