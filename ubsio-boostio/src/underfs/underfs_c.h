@@ -34,9 +34,16 @@ typedef struct {
 } HdfsConfig;
 
 typedef struct {
+    const char *device;
+    const char *libPath;
+    const char *keyspace;
+} KvuConfig;
+
+typedef struct {
     const char *underFsType;
     CephConfig cephConfig;
     HdfsConfig hdfsConfig;
+    KvuConfig kvuConfig;
 } UnderFsConfigInfo;
 
 int32_t UfsInit();

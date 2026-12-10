@@ -87,5 +87,8 @@ void UfsInitUnderFsConfig(UnderFsConfigInfo config)
     bioConfig.cephConfig.pools[0] = config.cephConfig.poolName;
     bioConfig.hdfsConfig.nameNode = config.hdfsConfig.nameNode;
     bioConfig.hdfsConfig.workingPath = config.hdfsConfig.workingPath;
+    bioConfig.kvuConfig.device = config.kvuConfig.device;
+    bioConfig.kvuConfig.libPath = config.kvuConfig.libPath;
+    bioConfig.kvuConfig.keyspace = config.kvuConfig.keyspace;
     UnderFs::InitUnderFsConfig(bioConfig);
 }

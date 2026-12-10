@@ -65,9 +65,14 @@ public:
         underFsConfigInfo.cephConfig.cfgPath = config.cephConfig.cfgPath.c_str();
         underFsConfigInfo.cephConfig.cluster = config.cephConfig.cluster.c_str();
         underFsConfigInfo.cephConfig.user = config.cephConfig.user.c_str();
-        underFsConfigInfo.cephConfig.poolName = config.cephConfig.pools.at(0).c_str();
+        /* 非 ceph 后端（none/kvu/hdfs）不配置 pool，避免 at(0) 抛异常 */
+        underFsConfigInfo.cephConfig.poolName =
+            config.cephConfig.pools.empty() ? "" : config.cephConfig.pools.at(0).c_str();
         underFsConfigInfo.hdfsConfig.nameNode = config.hdfsConfig.nameNode.c_str();
         underFsConfigInfo.hdfsConfig.workingPath = config.hdfsConfig.workingPath.c_str();
+        underFsConfigInfo.kvuConfig.device = config.kvuConfig.device.c_str();
+        underFsConfigInfo.kvuConfig.libPath = config.kvuConfig.libPath.c_str();
+        underFsConfigInfo.kvuConfig.keyspace = config.kvuConfig.keyspace.c_str();
         initUnderFsConfigOp(underFsConfigInfo);
         auto ret = initOp();
         if (ret != BIO_OK) {
