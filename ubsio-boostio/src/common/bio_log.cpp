@@ -131,7 +131,20 @@ int32_t Logger::Init()
 {
     std::lock_guard<std::mutex> guard(gMutex);
     if (gInited) {
-        return 0;
+        /* A preceding Exit()/Destroy() released our handle but left the global
+         * spdlog logger (and its sink) registered. Recover it, otherwise every
+         * log line after an in-process re-initialize (KVC exit + init) is
+         * silently dropped. */
+        if (mSpdLogger == nullptr) {
+            const std::string logName = std::string("ns:0").append(";log:normal");
+            mSpdLogger = spdlog::get(mOptions.logType == STDOUT_TYPE ? std::string("console") : logName);
+            if (mSpdLogger == nullptr) {
+                gInited = false;
+            }
+        }
+        if (mSpdLogger != nullptr) {
+            return 0;
+        }
     }
     try {
         if (mOptions.logType == STDOUT_TYPE) { // stdout
