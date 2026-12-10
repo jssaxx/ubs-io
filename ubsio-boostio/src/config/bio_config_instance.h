@@ -69,7 +69,7 @@ const auto SEGMENT_SIZE_MB = std::make_pair("bio.segment.size_in_mb", 4);
 
 const auto MEM_CAPACITY_SIZE_GB = std::make_pair("bio.mem.size_in_gb", 50);
 
-const auto DISK_CONF_PATH = std::make_pair("bio.disk.path", "xxx:xxx:xxx");
+const auto DISK_CONF_PATH = std::make_pair("bio.disk.path", "");
 const auto BDM_IO_ENGINE = std::make_pair("bio.bdm.io_engine", "sync");
 const auto STANDALONE_DEVICE_COUNT = std::make_pair("bio.standalone.device_count", 0);
 const auto SDK_MEM_CAPACITY_SIZE_MB = std::make_pair("bio.sdkmem.size_in_mb", 5120);
