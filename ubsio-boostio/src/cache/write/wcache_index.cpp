@@ -36,7 +36,9 @@ BResult WCacheIndex::Insert(uint16_t ptId, const Key &key, const WCacheSliceRefP
     WriteLocker<ReadWriteLock> lock(&table->sliceIndexLock[bucket]);
     auto sliceMeta = table->sliceIndex[bucket].find(key);
     if (UNLIKELY(sliceMeta != table->sliceIndex[bucket].end())) {
-        LOG_WARN("Repeat put, key:" << key);
+        LOG_WARN("Repeat put, replace old slice, key:" << key);
+        sliceMeta->second = sliceRef;
+        return BIO_OK;
     }
     table->sliceIndex[bucket].emplace(key, sliceRef);
     return BIO_OK;
