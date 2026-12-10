@@ -16,6 +16,12 @@ on:
   pr_comment:
     types: [created]
     keyword: '^/retest$'
+    branches:
+      - master
+      - openEuler*
+      - br_UnifiedBus
+      - develop_memStore
+      - develop
 
   pull_request_comment:
     types: [created]
@@ -159,6 +165,7 @@ jobs:
               - "!**/*.jpg"
               - "!.gitcode/workflows/PR-pipeline_ci.yml"
               - "!.gitcode/workflows/PR-pipeline_gate.yml"
+              - "!.gitcode/workflows/PR-pipeline_other_branches.yml"
 
   check_sca:
     name: SCA_ubsio
