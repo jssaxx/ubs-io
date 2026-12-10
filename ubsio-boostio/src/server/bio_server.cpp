@@ -1538,7 +1538,7 @@ int32_t GetSlice(GetSliceRequest *req, GetSliceResponse **rsp)
     }
     std::vector<FlowAddr> addrVec = sliceP->GetAddrs();
     if (addrVec.size() > SLICE_ADDR_MAX_SIZE) {
-        LOG_ERROR("Slice addr num " << addrVec.size() << " exceed 32.");
+        LOG_ERROR("Slice addr num " << addrVec.size() << " exceed " << SLICE_ADDR_MAX_SIZE << ".");
         return static_cast<int32_t>(BIO_INNER_ERR);
     }
 
