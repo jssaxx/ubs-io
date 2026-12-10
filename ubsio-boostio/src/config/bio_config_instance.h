@@ -101,7 +101,9 @@ const auto BDM_BATCH_READ_STANDALONE_USE_SCRATCH_POOL =
 const auto WCACHE_PARTITION_COUNT = std::make_pair("bio.wcache.partition_count", 1);
 const auto WCACHE_COMPACTION_THRESHOLD = std::make_pair("bio.wcache.compaction_threshold", 30);
 
-const auto UNDERFS_FILE_SYSTEM_TYPE = std::make_pair("bio.underfs.file_system_type", "ceph");
+/* 默认值 "auto" 为内部哨兵：表示用户未显式配置，由 AutoConfigUnderFs 按 kvu 双开关
+ * 推导载体（任一开启 → kvu，双关 → ceph）；用户显式写 auto 会被枚举校验拒绝 */
+const auto UNDERFS_FILE_SYSTEM_TYPE = std::make_pair("bio.underfs.file_system_type", "auto");
 const auto UNDERFS_CEPH_CFG_PATH = std::make_pair("bio.underfs.ceph.cfg.path", "/etc/ceph/ceph.conf");
 const auto UNDERFS_CEPH_CLUSTER = std::make_pair("bio.underfs.ceph.cluster", "ceph");
 const auto UNDERFS_CEPH_USER = std::make_pair("bio.underfs.ceph.user", "client.admin");

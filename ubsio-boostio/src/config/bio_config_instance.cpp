@@ -511,14 +511,10 @@ BResult BioConfig::AutoConfigClient(const ConfigurationPtr &conf)
 
 BResult BioConfig::AutoConfigUnderFs(const ConfigurationPtr &conf)
 {
-    mUnderFsConfig.underFsType = conf->GetStr(UNDERFS_FILE_SYSTEM_TYPE.first);
+    /* 哨兵 "auto" = 未显式配置（注册默认值），推导见下方；ceph/hdfs 关联组在推导为
+     * kvu 时不消费，免配成立（设计文档第 3.1 节） */
+    const std::string fsTypeRaw = conf->GetStr(UNDERFS_FILE_SYSTEM_TYPE.first);
     mUnderFsConfig.cephConfig.cfgPath = conf->GetStr(UNDERFS_CEPH_CFG_PATH.first);
-    if (mUnderFsConfig.underFsType == "ceph") {
-        if (!FileUtil::CanonicalPath(mUnderFsConfig.cephConfig.cfgPath)) {
-            LOG_ERROR("Ceph config path not exist, value:" << mUnderFsConfig.cephConfig.cfgPath);
-            return BIO_ERR;
-        }
-    }
     mUnderFsConfig.cephConfig.cluster = conf->GetStr(UNDERFS_CEPH_CLUSTER.first);
     mUnderFsConfig.cephConfig.user = conf->GetStr(UNDERFS_CEPH_USER.first);
     mUnderFsConfig.hdfsConfig.nameNode = conf->GetStr(UNDERFS_HDFS_NAMENODE.first);
@@ -529,12 +525,36 @@ BResult BioConfig::AutoConfigUnderFs(const ConfigurationPtr &conf)
     mUnderFsConfig.kvuConfig.keyspace = conf->GetStr(UNDERFS_KVU_KEYSPACE.first);
     mUnderFsConfig.kvuConfig.enable = conf->GetStr(BIO_KVU_KV_ENABLE.first) == "true";
 
-    /* KV 语义模式约束（设计文档第 3.1 节约束 3）：直连通道依赖 KvuSystem，
-     * 开启 kv.enable 而后端类型非 kvu 属配置错误，fail-fast */
-    if (mUnderFsConfig.kvuConfig.enable && mUnderFsConfig.underFsType != "kvu") {
-        LOG_ERROR("bio.kvu.kv.enable requires bio.underfs.file_system_type=kvu, current type: "
+    if (fsTypeRaw == "auto") {
+        /* 未显式配置 file_system_type：kvu 双开关任一开启即 kvu 载体（模式判断由
+         * 双开关承担，type 仅选实现载体）；双关保持原默认 ceph（非 kvu 部署零变化） */
+        mUnderFsConfig.underFsType =
+            (mDaemonConfig.enableKvuFile || mUnderFsConfig.kvuConfig.enable) ? "kvu" : "ceph";
+        LOG_INFO("bio.underfs.file_system_type not configured, auto select: "
             << mUnderFsConfig.underFsType << ".");
-        return BIO_INVALID_PARAM;
+    } else {
+        mUnderFsConfig.underFsType = fsTypeRaw;
+        /* KV 语义模式硬约束（第 3.1 节约束 3）：直连通道依赖 KvuSystem，显式配置
+         * 非 kvu 后端与 kv.enable 冲突 fail-fast（防数据面意外切换，不静默覆盖） */
+        if (mUnderFsConfig.kvuConfig.enable && mUnderFsConfig.underFsType != "kvu") {
+            LOG_ERROR("bio.kvu.kv.enable requires bio.underfs.file_system_type=kvu, current type: "
+                << mUnderFsConfig.underFsType << ".");
+            return BIO_INVALID_PARAM;
+        }
+        /* 对称校验：显式关闭 underfs（none）与文件块语义模式（SSU 供给）矛盾 */
+        if (mDaemonConfig.enableKvuFile && mUnderFsConfig.underFsType == "none") {
+            LOG_ERROR("bio.kvu.file.enable conflicts with file_system_type=none.");
+            return BIO_INVALID_PARAM;
+        }
+        /* 显式 ceph/hdfs + file.enable=true：尊重显式值（SSU+ceph 既有部署兼容） */
+    }
+
+    /* ceph cfg.path 存在性校验：用推导后类型判定（推导为 kvu 时不触发） */
+    if (mUnderFsConfig.underFsType == "ceph") {
+        if (!FileUtil::CanonicalPath(mUnderFsConfig.cephConfig.cfgPath)) {
+            LOG_ERROR("Ceph config path not exist, value:" << mUnderFsConfig.cephConfig.cfgPath);
+            return BIO_ERR;
+        }
     }
 
     std::vector<std::string> idWithPoolNames;
