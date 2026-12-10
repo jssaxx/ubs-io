@@ -32,8 +32,11 @@ namespace bio {
 namespace kvu {
 namespace {
 /* 迭代器 key 缓冲：单条记录 [uint32 klen][key bytes]，klen 为小端（自洽 ABI，
- * sim 与本文件共享同一约定） */
+ * sim 与本文件共享同一约定）。缓冲在记录上限外多留 1 字节终止符：255 字节满
+ * 记录恰好占满 KVU_ITER_REC_MAX 且无内嵌 NUL，回调按 C 字符串语义恢复用户键
+ * 需 '\0' 兜底。 */
 constexpr uint32_t KVU_ITER_REC_MAX = sizeof(uint32_t) + KVU_KEY_MAX;
+constexpr uint32_t KVU_ITER_BUF_MAX = KVU_ITER_REC_MAX + 1;
 
 inline uint64_t AlignDown(uint64_t v, uint64_t align)
 {
@@ -91,6 +94,12 @@ int kvu_get(kvu_ctx_t *ctx, const char *key, void *buf, uint32_t len, uint64_t o
     uint32_t devLen = EncDevKey(key, keyLen, devKey);
     uint64_t devOff = AlignDown(off, KVU_SNIA_ALIGN);
     uint32_t delta = static_cast<uint32_t>(off - devOff);
+    /* SNIA value.offset 为 uint32（蓝本 ABI）：对象 ≤ IO_MAX_LEN，devOff 超出
+     * uint32 表达域必为越界空读——按设备 clamp 语义直接返回 BIO_OK（0 有效
+     * 字节），防御 uint32 截断后的错位读 */
+    if (devOff > UINT32_MAX) {
+        return BIO_OK;
+    }
     uint32_t readCap = len + delta; /* 不回绕：len <= IO_MAX_LEN、delta < KVU_SNIA_ALIGN */
 
     uint8_t *bounce = static_cast<uint8_t *>(ctx->dev.ops->malloc(readCap != 0 ? readCap
@@ -164,7 +173,7 @@ int kvu_list(kvu_ctx_t *ctx, const char *prefix, kvu_list_cb cb, void *user)
         return BIO_UFS_IOERR;
     }
 
-    uint8_t *rec = static_cast<uint8_t *>(ctx->dev.ops->malloc(KVU_ITER_REC_MAX));
+    uint8_t *rec = static_cast<uint8_t *>(ctx->dev.ops->malloc(KVU_ITER_BUF_MAX));
     if (rec == nullptr) {
         ctx->dev.ops->iterDestroy(ctx->dev.dev, iter);
         return BIO_ALLOC_FAIL;
@@ -192,6 +201,9 @@ int kvu_list(kvu_ctx_t *ctx, const char *prefix, kvu_list_cb cb, void *user)
             break;
         }
         const uint8_t *devKey = rec + sizeof(uint32_t);
+        /* 尾随 '\0' 终止符：255 字节满记录占满记录区且无内嵌 NUL，回调按
+         * C 字符串语义恢复用户键（缓冲预留的终止符字节，KVU_ITER_BUF_MAX） */
+        rec[sizeof(uint32_t) + devKeyLen] = '\0';
 
         /* 前缀匹配（memcmp，对齐 Ceph 全量扫描 + 主机侧过滤；用户 key 为 C 字符串，
          * 右填充 '\0' 天然作为终止符，回调侧按 C 字符串语义恢复用户键） */

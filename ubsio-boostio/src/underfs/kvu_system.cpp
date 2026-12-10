@@ -82,6 +82,11 @@ BResult KvuSystem::Put(const char *key, const char *value, const size_t len)
     if (!mInited || key == nullptr || value == nullptr) {
         return BIO_INVALID_PARAM;
     }
+    /* size_t→uint32 截断先于 kvu_put 的上限校验：len 超过 uint32 表达域时
+     * 截断值可能落入合法区间，此处前置拒绝（错误码与 kvu_put 一致） */
+    if (len > IO_MAX_LEN) {
+        return BIO_INVALID_PARAM;
+    }
     /* mtime 入参被 kvu 层忽略（写入时刻由虚拟对象存储侧记录）；
      * 保留传参以稳定 kvu_put 签名（UnderFS 契约无 mtime 入参，对齐 Ceph 服务端时间语义） */
     return kvu::kvu_put(mCtx, key, value, static_cast<uint32_t>(len),
