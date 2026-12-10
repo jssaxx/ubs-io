@@ -12,10 +12,10 @@
 
 #include "standalone_memory_pool.h"
 
-#include <cerrno>
-#include <cstring>
 #include <sys/mman.h>
 #include <unistd.h>
+#include <cerrno>
+#include <cstring>
 
 #include "bio_def.h"
 #include "bio_log.h"
@@ -32,7 +32,7 @@ void TouchMemoryPages(void *address, uint64_t size)
         pages[offset] = 0;
     }
 }
-}
+} // namespace
 
 StandaloneMemoryPool::~StandaloneMemoryPool()
 {
@@ -61,8 +61,8 @@ BResult StandaloneMemoryPool::Start(uint64_t blockSize, uint64_t poolSize)
 
     void *address = mmap(nullptr, mPoolSize, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
     if (UNLIKELY(address == MAP_FAILED)) {
-        LOG_ERROR("Mmap standalone memory pool failed, size:" << mPoolSize << ", errno:" << errno <<
-            ", reason:" << strerror(errno) << ".");
+        LOG_ERROR("Mmap standalone memory pool failed, size:" << mPoolSize << ", errno:" << errno
+                                                              << ", reason:" << strerror(errno) << ".");
         mBlockSize = 0;
         mBlockCount = 0;
         mPoolSize = 0;
@@ -76,8 +76,9 @@ BResult StandaloneMemoryPool::Start(uint64_t blockSize, uint64_t poolSize)
         LOG_ERROR("Start standalone memory block pool failed, result:" << ret << ".");
         int32_t munmapRet = munmap(reinterpret_cast<void *>(mBaseAddress), mPoolSize);
         if (UNLIKELY(munmapRet != 0)) {
-            LOG_ERROR("Munmap standalone memory pool failed, address:" << mBaseAddress << ", size:" << mPoolSize <<
-                ", errno:" << errno << ", reason:" << strerror(errno) << ".");
+            LOG_ERROR("Munmap standalone memory pool failed, address:" << mBaseAddress << ", size:" << mPoolSize
+                                                                       << ", errno:" << errno
+                                                                       << ", reason:" << strerror(errno) << ".");
         }
         mBlockSize = 0;
         mBlockCount = 0;
@@ -86,8 +87,8 @@ BResult StandaloneMemoryPool::Start(uint64_t blockSize, uint64_t poolSize)
         return ret;
     }
     mIsStarted.store(true);
-    LOG_INFO("Standalone memory pool start success, blockSize:" << mBlockSize << ", blockCount:" << mBlockCount <<
-        ", poolSize:" << mPoolSize << ".");
+    LOG_INFO("Standalone memory pool start success, blockSize:" << mBlockSize << ", blockCount:" << mBlockCount
+                                                                << ", poolSize:" << mPoolSize << ".");
     return BIO_OK;
 }
 
@@ -101,8 +102,9 @@ void StandaloneMemoryPool::Stop()
     if (mBaseAddress != 0 && mPoolSize != 0) {
         int32_t ret = munmap(reinterpret_cast<void *>(mBaseAddress), mPoolSize);
         if (UNLIKELY(ret != 0)) {
-            LOG_ERROR("Munmap standalone memory pool failed, address:" << mBaseAddress << ", size:" << mPoolSize <<
-                ", errno:" << errno << ", reason:" << strerror(errno) << ".");
+            LOG_ERROR("Munmap standalone memory pool failed, address:" << mBaseAddress << ", size:" << mPoolSize
+                                                                       << ", errno:" << errno
+                                                                       << ", reason:" << strerror(errno) << ".");
         }
     }
     mBlockPool.Stop();
@@ -148,8 +150,8 @@ void StandaloneMemoryPool::Free(uint64_t address)
         return;
     }
     if (UNLIKELY(!IsValidBlockAddress(address))) {
-        LOG_ERROR("Invalid standalone memory free address:" << address << ", base:" << mBaseAddress <<
-            ", blockSize:" << mBlockSize << ", poolSize:" << mPoolSize << ".");
+        LOG_ERROR("Invalid standalone memory free address:" << address << ", base:" << mBaseAddress << ", blockSize:"
+                                                            << mBlockSize << ", poolSize:" << mPoolSize << ".");
         return;
     }
 
@@ -164,5 +166,5 @@ bool StandaloneMemoryPool::IsValidBlockAddress(uint64_t address) const
     }
     return ((address - mBaseAddress) % mBlockSize) == 0;
 }
-}
-}
+} // namespace bio
+} // namespace ock

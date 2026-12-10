@@ -60,7 +60,7 @@ TEST(TestWCacheFaultCleanup, collect_and_unregister_include_all_historical_flows
     manager.mDestroyManager.emplace(historicalFlowId, 1);
     manager.mDestroyManager.emplace(currentFlowId, 1);
     manager.mDestroyManager.emplace(healthyFlowId, 1);
-    manager.mRetryManager[WCACHE_MEMORY] = { historicalFlowId, healthyFlowId, currentFlowId };
+    manager.mRetryManager[WCACHE_MEMORY] = {historicalFlowId, healthyFlowId, currentFlowId};
     manager.mReuseFlows[3].insert(historicalFlowId);
     manager.mReuseFlows[4].insert(currentFlowId);
     manager.mReuseFlows[5].insert(healthyFlowId);
@@ -70,8 +70,8 @@ TEST(TestWCacheFaultCleanup, collect_and_unregister_include_all_historical_flows
     manager.CollectFaultedFlows(failedDiskId, faultedFlowsByPt, flowIdsByPt);
 
     ASSERT_EQ(faultedFlowsByPt.size(), 2);
-    EXPECT_EQ(flowIdsByPt[3], std::unordered_set<uint64_t>({ historicalFlowId }));
-    EXPECT_EQ(flowIdsByPt[4], std::unordered_set<uint64_t>({ currentFlowId }));
+    EXPECT_EQ(flowIdsByPt[3], std::unordered_set<uint64_t>({historicalFlowId}));
+    EXPECT_EQ(flowIdsByPt[4], std::unordered_set<uint64_t>({currentFlowId}));
     EXPECT_TRUE(historicalFlow->IsStandaloneFault());
     EXPECT_TRUE(currentFlow->IsStandaloneFault());
     EXPECT_FALSE(historicalFlow->GetState());
@@ -89,7 +89,7 @@ TEST(TestWCacheFaultCleanup, collect_and_unregister_include_all_historical_flows
     EXPECT_EQ(manager.mDestroyManager.count(healthyFlowId), 1);
     EXPECT_EQ(manager.mReuseFlows.count(3), 0);
     EXPECT_EQ(manager.mReuseFlows.count(4), 0);
-    EXPECT_EQ(manager.mReuseFlows[5], std::unordered_set<uint64_t>({ healthyFlowId }));
+    EXPECT_EQ(manager.mReuseFlows[5], std::unordered_set<uint64_t>({healthyFlowId}));
     const auto &retryFlows = manager.mRetryManager[WCACHE_MEMORY];
     EXPECT_EQ(std::find(retryFlows.begin(), retryFlows.end(), historicalFlowId), retryFlows.end());
     EXPECT_EQ(std::find(retryFlows.begin(), retryFlows.end(), currentFlowId), retryFlows.end());

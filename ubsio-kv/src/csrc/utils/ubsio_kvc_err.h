@@ -18,7 +18,8 @@
 namespace ock {
 namespace ubsio {
 
-enum KvcError : int32_t {
+enum KvcError : int32_t
+{
     UBSIO_KVC_OK = 0,
     UBSIO_KVC_ERR = 1,
     UBSIO_KVC_INNER_ERR = 2,
@@ -30,6 +31,6 @@ enum KvcError : int32_t {
     UBSIO_KVC_MAX = 8,
 };
 
-}
-}
+} // namespace ubsio
+} // namespace ock
 #endif // UBSIO_KVC_ERR_H

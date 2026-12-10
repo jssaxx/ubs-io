@@ -1,9 +1,9 @@
 /* Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
  * ubs-io is licensed under the Mulan PSL v2. */
 #include <cstdlib>
-#include "ubsio_kvc_err.h"
-#include "ubsio_kvc.h"
 #include "bio_c.h"
+#include "ubsio_kvc.h"
+#include "ubsio_kvc_err.h"
 
 extern "C" void FakeBioSetUnderFsType(BioUnderFsType type);
 #include "stub_control.h"
@@ -11,10 +11,10 @@ extern "C" void FakeBioSetUnderFsType(BioUnderFsType type);
 int main()
 {
     if (std::atexit([] {
-        if (FakeNdsGetCallCount("nds_io_destroy_ctx") != 1 || FakeNdsGetCallCount("nds_exit") != 1) {
-            std::_Exit(1);
-        }
-    }) != 0) {
+            if (FakeNdsGetCallCount("nds_io_destroy_ctx") != 1 || FakeNdsGetCallCount("nds_exit") != 1) {
+                std::_Exit(1);
+            }
+        }) != 0) {
         return 1;
     }
     FakeNdsReset();

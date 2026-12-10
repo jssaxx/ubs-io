@@ -13,16 +13,16 @@
 #ifndef NET_ENGINE_H
 #define NET_ENGINE_H
 
-#include <cstdint>
 #include <arpa/inet.h>
-#include "bio_trace.h"
-#include "bio_tracepoint_helper.h"
+#include <cstdint>
 #include "bio_monotonic.h"
 #include "bio_tls_util.h"
-#include "net_common.h"
-#include "net_channel_mgr.h"
-#include "net_connector.h"
+#include "bio_trace.h"
+#include "bio_tracepoint_helper.h"
 #include "net_block_pool.h"
+#include "net_channel_mgr.h"
+#include "net_common.h"
+#include "net_connector.h"
 #include "net_executor_pool.h"
 
 #ifdef DEBUG_UT
@@ -179,7 +179,7 @@ public:
 
     BResult UpdateChannelTimeOut(const BioNodeId &targetNodeId)
     {
-        ChannelPtr ch{ nullptr };
+        ChannelPtr ch{nullptr};
 
         auto ret = GetCtrlChanel(targetNodeId, ch);
         if (UNLIKELY(ret != BIO_OK || ch == nullptr)) {
@@ -192,10 +192,8 @@ public:
 
     uint8_t *GetShmAddress(uint64_t offset, uint64_t len)
     {
-        if (UNLIKELY(offset < mShareOffset ||
-                    offset >= mShareOffset + mShmSize ||
-                    len >= mShareOffset + mShmSize ||
-                    offset > mShareOffset + mShmSize - len)) {
+        if (UNLIKELY(offset < mShareOffset || offset >= mShareOffset + mShmSize || len >= mShareOffset + mShmSize ||
+                     offset > mShareOffset + mShmSize - len)) {
             NET_LOG_ERROR("Shm info, offset:" << mShareOffset << ", size:" << mShmSize << ".");
             return nullptr;
         }
@@ -259,7 +257,7 @@ public:
 
     BResult ReceiveFds(const BioNodeId &targetNodeId, int32_t fds[], uint32_t count)
     {
-        ChannelPtr ch{ nullptr };
+        ChannelPtr ch{nullptr};
         auto ret = GetCtrlChanel(targetNodeId, ch);
         if (UNLIKELY(ret != BIO_OK || ch == nullptr)) {
             NET_LOG_ERROR("Failed to get channel by target node id " << targetNodeId << ", result " << ret);
@@ -287,7 +285,7 @@ public:
             return BIO_INVALID_PARAM;
         }
 
-        ChannelPtr ch{ nullptr };
+        ChannelPtr ch{nullptr};
         BResult ret = BIO_INNER_ERR;
         BIO_TP_START(SYNCCALL_CHANNEL_FAIL, &ret, BIO_ERR);
         ret = GetCtrlChanel(targetNodeId, ch);
@@ -313,7 +311,7 @@ public:
             return BIO_INVALID_PARAM;
         }
 
-        ChannelPtr ch{ nullptr };
+        ChannelPtr ch{nullptr};
         auto ret = GetCtrlChanel(targetNodeId, ch);
         if (UNLIKELY(ret != BIO_OK || ch == nullptr)) {
             NET_LOG_ERROR("Failed to get channel by target node id " << targetNodeId << ", result " << ret);
@@ -336,7 +334,7 @@ public:
             return BIO_INVALID_PARAM;
         }
 
-        ChannelPtr ch{ nullptr };
+        ChannelPtr ch{nullptr};
         auto ret = GetCtrlChanel(targetNodeId, ch);
         if (UNLIKELY(ret != BIO_OK || ch == nullptr)) {
             NET_LOG_ERROR("Failed to get channel by target node id " << targetNodeId << ", result " << ret);
@@ -351,7 +349,7 @@ public:
 
     template <typename TResp>
     BResult SyncCallBuff(const BioNodeId &targetNodeId, uint16_t opCode, void *req, uint32_t reqLen, TResp **resp,
-                              uint64_t &respLen)
+                         uint64_t &respLen)
     {
         BIO_TRACE_START(NET_TRACE_SYNC_CALL_BUFF);
         if (UNLIKELY(opCode >= MAX_NEW_REQ_HANDLER)) {
@@ -360,7 +358,7 @@ public:
             return BIO_INVALID_PARAM;
         }
 
-        ChannelPtr ch{ nullptr };
+        ChannelPtr ch{nullptr};
         auto ret = GetCtrlChanel(targetNodeId, ch);
         if (UNLIKELY(ret != BIO_OK || ch == nullptr)) {
             NET_LOG_ERROR("Failed to get channel by target node id " << targetNodeId << ", result " << ret);
@@ -373,14 +371,15 @@ public:
         return ret;
     }
 
-    template <typename TReq> BResult AsyncCallWithoutResponse(const BioNodeId &targetNodeId, uint16_t opCode, TReq &req)
+    template <typename TReq>
+    BResult AsyncCallWithoutResponse(const BioNodeId &targetNodeId, uint16_t opCode, TReq &req)
     {
         if (UNLIKELY(opCode >= MAX_NEW_REQ_HANDLER)) {
             NET_LOG_ERROR("Invalid opCode " << opCode << " which should be less than " << MAX_NEW_REQ_HANDLER);
             return BIO_INVALID_PARAM;
         }
 
-        ChannelPtr ch{ nullptr };
+        ChannelPtr ch{nullptr};
         auto ret = GetCtrlChanel(targetNodeId, ch);
         if (UNLIKELY(ret != BIO_OK || ch == nullptr)) {
             NET_LOG_ERROR("Failed to get channel by target node id " << targetNodeId << ", result " << ret);
@@ -399,7 +398,7 @@ public:
             return;
         }
 
-        ChannelPtr ch{ nullptr };
+        ChannelPtr ch{nullptr};
         auto ret = GetCtrlChanel(targetNodeId, ch);
         if (UNLIKELY(ret != BIO_OK || ch == nullptr)) {
             NET_LOG_ERROR("Failed to get channel by target node id " << targetNodeId << ", result " << ret);
@@ -418,7 +417,7 @@ public:
             return;
         }
 
-        ChannelPtr ch{ nullptr };
+        ChannelPtr ch{nullptr};
         auto ret = GetCtrlChanel(targetNodeId, ch);
         if (UNLIKELY(ret != BIO_OK || ch == nullptr)) {
             NET_LOG_ERROR("Failed to get channel by target node id " << targetNodeId << ", result " << ret);
@@ -431,7 +430,7 @@ public:
 
     BResult SyncRead(const BioNodeId &targetNodeId, uint32_t pid, const NetRequest &req)
     {
-        ChannelPtr ch{ nullptr };
+        ChannelPtr ch{nullptr};
         auto ret = GetDataChanel(targetNodeId, pid, ch);
         if (UNLIKELY(ret != BIO_OK || ch == nullptr)) {
             NET_LOG_ERROR("Failed to get channel for read by target node id " << targetNodeId << ", result " << ret);
@@ -449,7 +448,7 @@ public:
 
     BResult SyncRead(const BioNodeId &targetNodeId, const NetRequest &req)
     {
-        ChannelPtr ch{ nullptr };
+        ChannelPtr ch{nullptr};
         auto ret = GetDataChanel(targetNodeId, ch);
         if (UNLIKELY(ret != BIO_OK || ch == nullptr)) {
             NET_LOG_ERROR("Failed to get channel for read by target node id " << targetNodeId << ", result " << ret);
@@ -484,11 +483,11 @@ public:
 
     BResult SyncWrite(const BioNodeId &targetNodeId, uint32_t pid, const NetRequest &req)
     {
-        ChannelPtr ch{ nullptr };
+        ChannelPtr ch{nullptr};
         auto ret = GetDataChanel(targetNodeId, pid, ch);
         if (UNLIKELY(ret != BIO_OK || ch == nullptr)) {
-            NET_LOG_ERROR("Failed to get channel for read by target node id " << targetNodeId << ", pid:" <<
-                pid << ", result " << ret);
+            NET_LOG_ERROR("Failed to get channel for read by target node id " << targetNodeId << ", pid:" << pid
+                                                                              << ", result " << ret);
             return BIO_NET_RETRY;
         }
         BIO_TP_START(SERVER_NET_RDMA_WRITE_FAIL, &ret, BIO_NET_RETRY);
@@ -503,11 +502,11 @@ public:
 
     BResult SyncWrite(const BioNodeId &targetNodeId, const NetRequest &req)
     {
-        ChannelPtr ch{ nullptr };
+        ChannelPtr ch{nullptr};
         auto ret = GetDataChanel(targetNodeId, ch);
         if (UNLIKELY(ret != BIO_OK || ch == nullptr)) {
-            NET_LOG_ERROR("Failed to get channel for read by target node id " << targetNodeId <<
-                ", pid:0, result " << ret);
+            NET_LOG_ERROR("Failed to get channel for read by target node id " << targetNodeId << ", pid:0, result "
+                                                                              << ret);
             return BIO_NET_RETRY;
         }
         BIO_TRACE_START(NET_TRACE_SYNC_WRITE_V1);
@@ -551,7 +550,7 @@ public:
         uint64_t ts = Monotonic::TimeNs();
         NetCallback callback = [this, ts](ServiceContext &context) {
             ReplyDone(context.Result(), ts);
-            };
+        };
 
         BIO_TRACE_START(NET_TRACE_REPLY_SYNC);
         ubs_hcom_channel_reply_context replyCtx{};
@@ -701,9 +700,9 @@ private:
     static int CompletedOneSide(ubs_hcom_service_context context, uint64_t ctx);
     static int TlsCertificate(const char *name, char **path);
     static int TlsCa(const char *name, char **path, char **crl, ubs_hcom_peer_cert_verify_type *type,
-        ubs_hcom_tls_cert_verify *verify);
+                     ubs_hcom_tls_cert_verify *verify);
     static int TlsPrivateKey(const char *name, char **path, char **password, int *length,
-        ubs_hcom_tls_keypass_erase *erase);
+                             ubs_hcom_tls_keypass_erase *erase);
     static void ErasePassword(char *password, int length);
     BResult PrepareTlsDecrypter(const NetOptions &config);
     void StopInner();
@@ -718,7 +717,8 @@ private:
         return ret == BIO_OK ? BIO_OK : BIO_NET_RETRY;
     }
 
-    template <typename TReq, typename TResp> BResult SyncCall(uint16_t opCode, TReq &req, TResp &resp, ChannelPtr &ch)
+    template <typename TReq, typename TResp>
+    BResult SyncCall(uint16_t opCode, TReq &req, TResp &resp, ChannelPtr &ch)
     {
         NetCallRequest reqMsg(static_cast<void *>(&req), sizeof(TReq), opCode);
         NetCallResponse respMsg(static_cast<void *>(&resp), sizeof(TResp));
@@ -728,7 +728,8 @@ private:
         auto result = NetStub::Call(reqMsg, respMsg);
 #endif
         if (UNLIKELY(result != BIO_OK)) {
-            NET_LOG_ERROR("Failed to call peer resp with op " << opCode << ", result " << HcomApi::Instance().ubs_hcom_err_str(result));
+            NET_LOG_ERROR("Failed to call peer resp with op " << opCode << ", result "
+                                                              << HcomApi::Instance().ubs_hcom_err_str(result));
             return NetResult(result);
         }
 
@@ -751,7 +752,8 @@ private:
         auto result = NetStub::Call(reqMsg, respMsg);
 #endif
         if (UNLIKELY(result != BIO_OK)) {
-            NET_LOG_ERROR("Failed to call peer resp with op " << opCode << ", result " << HcomApi::Instance().ubs_hcom_err_str(result));
+            NET_LOG_ERROR("Failed to call peer resp with op " << opCode << ", result "
+                                                              << HcomApi::Instance().ubs_hcom_err_str(result));
             return NetResult(result);
         }
 
@@ -764,8 +766,8 @@ private:
     }
 
     template <typename TResp>
-    BResult SyncCallBuffInner(uint16_t opCode, void *req, uint32_t reqLen, TResp **resp,
-                              uint64_t &respLen, ChannelPtr &ch)
+    BResult SyncCallBuffInner(uint16_t opCode, void *req, uint32_t reqLen, TResp **resp, uint64_t &respLen,
+                              ChannelPtr &ch)
     {
         NetCallRequest reqMsg(req, reqLen, opCode);
         NetCallResponse respMsg{};
@@ -775,7 +777,8 @@ private:
         auto result = NetStub::Call(reqMsg, respMsg);
 #endif
         if (UNLIKELY(result != BIO_OK)) {
-            NET_LOG_ERROR("Failed to call peer resp with op " << opCode << ", result " << HcomApi::Instance().ubs_hcom_err_str(result));
+            NET_LOG_ERROR("Failed to call peer resp with op " << opCode << ", result "
+                                                              << HcomApi::Instance().ubs_hcom_err_str(result));
             return NetResult(result);
         }
 
@@ -804,14 +807,14 @@ private:
 #endif
         BIO_TP_END;
         if (UNLIKELY(result != BIO_OK)) {
-            NET_LOG_ERROR("Failed to call peer unfixed-length resp with op " << opCode << ", result " <<
-                HcomApi::Instance().ubs_hcom_err_str(result));
+            NET_LOG_ERROR("Failed to call peer unfixed-length resp with op "
+                          << opCode << ", result " << HcomApi::Instance().ubs_hcom_err_str(result));
             return NetResult(result);
         }
 
         if (UNLIKELY(respMsg.errorCode != BIO_OK)) {
-            NET_LOG_ERROR("Failed to call peer unfixed-length resp with op " << opCode << ", error code " <<
-                respMsg.errorCode);
+            NET_LOG_ERROR("Failed to call peer unfixed-length resp with op " << opCode << ", error code "
+                                                                             << respMsg.errorCode);
             return respMsg.errorCode;
         }
 
@@ -820,14 +823,17 @@ private:
         return BIO_OK;
     }
 
-    template <typename TReq> BResult AsyncCallWithoutResponse(uint16_t opCode, TReq &req, ChannelPtr &ch)
+    template <typename TReq>
+    BResult AsyncCallWithoutResponse(uint16_t opCode, TReq &req, ChannelPtr &ch)
     {
         int32_t result = BIO_ERR;
         NetCallRequest reqMsg(static_cast<void *>(&req), sizeof(TReq), opCode);
         NetCallResponse respMsg{};
 
 #ifndef DEBUG_UT
-        NetCallback netCallback = [](ServiceContext &context) { return; };
+        NetCallback netCallback = [](ServiceContext &context) {
+            return;
+        };
         result = ch->Call(reqMsg, respMsg, netCallback);
 #else
         CbFunc cbFunc = [](void *ctx, void *resp, uint32_t len, int32_t result) {
@@ -837,7 +843,8 @@ private:
         result = NetStub::AsyncCall(reqMsg, respMsg, cb);
 #endif
         if (UNLIKELY(result != BIO_OK)) {
-            NET_LOG_ERROR("Failed async call with op " << opCode << ", result " << HcomApi::Instance().ubs_hcom_err_str(result));
+            NET_LOG_ERROR("Failed async call with op " << opCode << ", result "
+                                                       << HcomApi::Instance().ubs_hcom_err_str(result));
             return NetResult(result);
         }
         return BIO_OK;
@@ -848,7 +855,8 @@ private:
         BIO_TRACE_ASYNC_END(NET_TRACE_ASYNC_CALL, result, ts);
     }
 
-    template <typename TReq> void AsyncCall(uint16_t opCode, TReq &req, ChannelPtr &ch, Callback callback)
+    template <typename TReq>
+    void AsyncCall(uint16_t opCode, TReq &req, ChannelPtr &ch, Callback callback)
     {
         int32_t result = BIO_ERR;
         NetCallRequest reqMsg(static_cast<void *>(&req), sizeof(TReq), opCode);
@@ -858,29 +866,23 @@ private:
         BIO_TRACE_ASYNC_BEGIN(NET_TRACE_ASYNC_CALL);
         BIO_TP_START(SERVER_NET_ASYNC_CALL_FAIL, &result, BIO_NET_RETRY);
 #ifndef DEBUG_UT
-        NetCallback netCallback =
-            [this, ts, callback](ServiceContext &context) {
-                if (context.Result() != BIO_OK) {
-                    AsyncCallDone(context.Result(), ts);
-                    callback.cb(callback.cbCtx,
-                                nullptr,
-                                0,
-                                NetResult(context.Result()));
-                } else {
-                    AsyncCallDone(context.ErrorCode(), ts);
-                    callback.cb(callback.cbCtx,
-                                context.MessageData(),
-                                context.MessageDataLen(),
-                                context.ErrorCode());
-                }
-            };
+        NetCallback netCallback = [this, ts, callback](ServiceContext &context) {
+            if (context.Result() != BIO_OK) {
+                AsyncCallDone(context.Result(), ts);
+                callback.cb(callback.cbCtx, nullptr, 0, NetResult(context.Result()));
+            } else {
+                AsyncCallDone(context.ErrorCode(), ts);
+                callback.cb(callback.cbCtx, context.MessageData(), context.MessageDataLen(), context.ErrorCode());
+            }
+        };
         result = ch->Call(reqMsg, respMsg, netCallback);
 #else
         result = NetStub::AsyncCall(reqMsg, respMsg, callback);
 #endif
         BIO_TP_END;
         if (UNLIKELY(result != BIO_OK)) {
-            NET_LOG_ERROR("Failed async call with op " << opCode << ", result " << HcomApi::Instance().ubs_hcom_err_str(result));
+            NET_LOG_ERROR("Failed async call with op " << opCode << ", result "
+                                                       << HcomApi::Instance().ubs_hcom_err_str(result));
             BIO_TRACE_ASYNC_END(NET_TRACE_ASYNC_CALL, result, ts);
             callback.cb(callback.cbCtx, nullptr, 0, NetResult(result));
         }
@@ -900,28 +902,22 @@ private:
 
         BIO_TRACE_ASYNC_BEGIN(NET_TRACE_ASYNC_CALL_BUFF);
 #ifndef DEBUG_UT
-        NetCallback netCallback =
-            [this, ts, callback](ServiceContext &context) {
-                if (context.Result() != BIO_OK) {
-                    AsyncCallBuffDone(context.Result(), ts);
-                    callback.cb(callback.cbCtx,
-                                nullptr,
-                                0,
-                                NetResult(context.Result()));
-                } else {
-                    AsyncCallBuffDone(context.ErrorCode(), ts);
-                    callback.cb(callback.cbCtx,
-                                context.MessageData(),
-                                context.MessageDataLen(),
-                                context.ErrorCode());
-                }
+        NetCallback netCallback = [this, ts, callback](ServiceContext &context) {
+            if (context.Result() != BIO_OK) {
+                AsyncCallBuffDone(context.Result(), ts);
+                callback.cb(callback.cbCtx, nullptr, 0, NetResult(context.Result()));
+            } else {
+                AsyncCallBuffDone(context.ErrorCode(), ts);
+                callback.cb(callback.cbCtx, context.MessageData(), context.MessageDataLen(), context.ErrorCode());
+            }
         };
         result = ch->Call(reqMsg, respMsg, netCallback);
 #else
         result = NetStub::AsyncCall(reqMsg, respMsg, callback);
 #endif
         if (UNLIKELY(result != BIO_OK)) {
-            NET_LOG_ERROR("Failed async call with op " << opCode << ", result " << HcomApi::Instance().ubs_hcom_err_str(result));
+            NET_LOG_ERROR("Failed async call with op " << opCode << ", result "
+                                                       << HcomApi::Instance().ubs_hcom_err_str(result));
             BIO_TRACE_ASYNC_END(NET_TRACE_ASYNC_CALL_BUFF, result, ts);
             callback.cb(callback.cbCtx, nullptr, 0, NetResult(result));
         }
@@ -938,7 +934,7 @@ private:
     NetChannelMgrPtr mDataChannelMgr = nullptr;
     MemoryRegion mLocalMr;
     NetBlockPoolPtr mMrBlockPool = nullptr;
-    std::atomic<uint64_t> mUsedBlock {0};
+    std::atomic<uint64_t> mUsedBlock{0};
     NewRequestHandler mHandlers[MAX_NEW_REQ_HANDLER]{};
     NetConnectorPtr mConnector = nullptr;
     DEFINE_REF_COUNT_VARIABLE
@@ -958,7 +954,6 @@ private:
 };
 
 using NetEnginePtr = Ref<NetEngine>;
-}
-}
+} // namespace bio
+} // namespace ock
 #endif // NET_ENGINE_H
-

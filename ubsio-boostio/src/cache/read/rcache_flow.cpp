@@ -10,12 +10,12 @@
  * See the Mulan PSL v2 for more details.
  */
 
-#include "cm.h"
+#include "rcache_flow.h"
 #include "bio_log.h"
 #include "cache_flow.h"
+#include "cm.h"
 #include "flow_id_allocator.h"
 #include "flow_manager.h"
-#include "rcache_flow.h"
 
 using namespace ock::bio;
 
@@ -54,15 +54,19 @@ class RCacheSlot final : public WCacheSlice {
 public:
     RCacheSlot(RCacheFlow *owner, uint64_t offset, uint64_t index, uint32_t length, std::vector<FlowAddr> &addrs)
         : WCacheSlice(owner->GetDataFlow()->GetFlowId(), offset, index, length, addrs,
-              owner->GetDataFlow()->GetFlowType()), mOwner(owner) {}
+                      owner->GetDataFlow()->GetFlowType()),
+          mOwner(owner)
+    {
+    }
     ~RCacheSlot() override
     {
         mOwner->AbandonSlot(GetOffsetInFlow(), GetLength());
     }
+
 private:
     RCacheFlowPtr mOwner;
 };
-}
+} // namespace
 
 BResult RCacheFlow::AllocateSlot(uint64_t len, WCacheSlicePtr &slice)
 {

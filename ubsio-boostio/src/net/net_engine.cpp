@@ -10,24 +10,24 @@
  * See the Mulan PSL v2 for more details.
  */
 
-#include <iostream>
 #include <arpa/inet.h>
 #include <ifaddrs.h>
-#include <unistd.h>
-#include <sys/stat.h>
-#include <sys/mman.h>
-#include <cerrno>
-#include <sys/syscall.h>
 #include <linux/version.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
+#include <sys/syscall.h>
+#include <unistd.h>
+#include <cerrno>
+#include <iostream>
 
-#include "securec.h"
 #include "bio_file_util.h"
 #include "bio_ip_util.h"
 #include "bio_trace.h"
 #include "bio_tracepoint_helper.h"
-#include "net_log.h"
-#include "net_executor_pool.h"
 #include "net_engine.h"
+#include "net_executor_pool.h"
+#include "net_log.h"
+#include "securec.h"
 
 namespace ock {
 namespace bio {
@@ -40,10 +40,9 @@ NetEngine *TlsEngine(const char *name)
     if (name == nullptr) {
         return nullptr;
     }
-    return name == IPC_SERVICE_NAME ? gIpcEngine.load() :
-        (name == RPC_SERVICE_NAME ? gRpcEngine.load() : nullptr);
+    return name == IPC_SERVICE_NAME ? gIpcEngine.load() : (name == RPC_SERVICE_NAME ? gRpcEngine.load() : nullptr);
 }
-}
+} // namespace
 
 constexpr uint16_t WKR_GRP_INDEX_CTRL = 0L;
 constexpr uint16_t WKR_GRP_INDEX_DATA = 1L;
@@ -202,7 +201,7 @@ BResult NetEngine::CreateShmFdWithName(int32_t &shmFd, uint64_t size, std::strin
     if (ret < 0) {
         NET_LOG_ERROR("truncate file " << name << " with size " << size << " failed, error:" << strerror(errno));
 #if LINUX_VERSION_CODE < KERNEL_VERSION(3, 17, 0)
-    shm_unlink(name.c_str());
+        shm_unlink(name.c_str());
 #endif
         close(fd);
         return BIO_INNER_ERR;
@@ -247,11 +246,10 @@ BResult NetEngine::InitCommMemAllocator()
     if (result != BIO_OK) {
         NET_LOG_ERROR("Failed to start block pool " << mOptions.memorySize << ".");
     } else {
-        NET_LOG_INFO("Succeed to start comm memory pool success, size:" << mOptions.memorySize << ", key:" <<
-            mLocalMr.GetKey() << ".");
+        NET_LOG_INFO("Succeed to start comm memory pool success, size:" << mOptions.memorySize
+                                                                        << ", key:" << mLocalMr.GetKey() << ".");
     }
-    LOG_INFO("Register common memory success, size:" << mOptions.memorySize << ", Key:"
-        << mLocalMr.GetKey());
+    LOG_INFO("Register common memory success, size:" << mOptions.memorySize << ", Key:" << mLocalMr.GetKey());
     return result;
 }
 
@@ -274,8 +272,8 @@ BResult NetEngine::InitShmMemAllocator()
     address = mmap(nullptr, mOptions.memorySize, PROT_READ | PROT_WRITE, MAP_SHARED, mShmFd, offset);
     BIO_TP_END;
     if (address == MAP_FAILED) {
-        NET_LOG_ERROR("Mmap bio_shm size " << mOptions.memorySize << " offset " << offset << " failed, error:" <<
-            strerror(errno));
+        NET_LOG_ERROR("Mmap bio_shm size " << mOptions.memorySize << " offset " << offset
+                                           << " failed, error:" << strerror(errno));
         close(mShmFd);
         mShmFd = -1;
         return BIO_ERR;
@@ -303,8 +301,8 @@ BResult NetEngine::InitShmMemAllocator()
         close(mShmFd);
         mShmFd = -1;
     } else {
-        NET_LOG_INFO("Succeed to start share memory pool success, size:" << mOptions.memorySize << ", shmOffset:" <<
-            mShareOffset << ", key:" << mLocalMr.GetKey() << ".");
+        NET_LOG_INFO("Succeed to start share memory pool success, size:"
+                     << mOptions.memorySize << ", shmOffset:" << mShareOffset << ", key:" << mLocalMr.GetKey() << ".");
     }
     return result;
 }
@@ -351,7 +349,7 @@ BResult NetEngine::RegisterMemoryRegionInner(uintptr_t address, uint64_t size, M
         return BIO_INVALID_PARAM;
     }
     int ret = address == 0 ? api.ubs_hcom_service_register_memory_region(mRpcService, size, &mr.handle) :
-        api.ubs_hcom_service_register_assign_memory_region(mRpcService, address, size, &mr.handle);
+                             api.ubs_hcom_service_register_assign_memory_region(mRpcService, address, size, &mr.handle);
     if (ret != BIO_OK) {
         return ret;
     }
@@ -418,15 +416,14 @@ int NetEngine::TlsCertificate(const char *name, char **path)
 }
 
 int NetEngine::TlsCa(const char *name, char **path, char **crl, ubs_hcom_peer_cert_verify_type *type,
-    ubs_hcom_tls_cert_verify *verify)
+                     ubs_hcom_tls_cert_verify *verify)
 {
     auto *engine = TlsEngine(name);
     if (engine == nullptr || path == nullptr || crl == nullptr || type == nullptr || verify == nullptr) {
         return BIO_ERR;
     }
     *path = const_cast<char *>(engine->mOptions.caCerPath.c_str());
-    *crl = engine->mOptions.caCrlPath.empty() ? nullptr :
-        const_cast<char *>(engine->mOptions.caCrlPath.c_str());
+    *crl = engine->mOptions.caCrlPath.empty() ? nullptr : const_cast<char *>(engine->mOptions.caCrlPath.c_str());
     *type = C_VERIFY_BY_DEFAULT;
     *verify = nullptr;
     return BIO_OK;
@@ -443,7 +440,7 @@ void NetEngine::ErasePassword(char *password, int length)
 }
 
 int NetEngine::TlsPrivateKey(const char *name, char **path, char **password, int *length,
-    ubs_hcom_tls_keypass_erase *erase)
+                             ubs_hcom_tls_keypass_erase *erase)
 {
     auto *engine = TlsEngine(name);
     if (engine == nullptr || path == nullptr || password == nullptr || length == nullptr || erase == nullptr) {
@@ -495,15 +492,16 @@ BResult NetEngine::ConfigureTls(ubs_hcom_service service, const NetOptions &opti
     if (options.enableTls && ValidateTlsCert(options) != BIO_OK) {
         return BIO_ERR;
     }
-    HcomApi::Instance().ubs_hcom_service_set_tls_opt(service, options.enableTls,
-        C_SERVICE_TLS_1_3, C_SERVICE_AES_GCM_128, TlsCertificate, TlsPrivateKey, TlsCa, nullptr, nullptr);
+    HcomApi::Instance().ubs_hcom_service_set_tls_opt(service, options.enableTls, C_SERVICE_TLS_1_3,
+                                                     C_SERVICE_AES_GCM_128, TlsCertificate, TlsPrivateKey, TlsCa,
+                                                     nullptr, nullptr);
     return BIO_OK;
 }
 
 BResult NetEngine::AssignIpcServiceOptions(const NetOptions &opt, bool isOobSvr)
 {
-    HcomApi::Instance().ubs_hcom_service_add_workergroup(mIpcService, 0, WKR_GRP_INDEX_DATA,
-        opt.handlerCount, UNBOUND_CPU_RANGE, 0);
+    HcomApi::Instance().ubs_hcom_service_add_workergroup(mIpcService, 0, WKR_GRP_INDEX_DATA, opt.handlerCount,
+                                                         UNBOUND_CPU_RANGE, 0);
 
     constexpr uint16_t IPC_HEARTBEAT_PROBES = 7;
     HcomApi::Instance().ubs_hcom_service_set_heartbeat_opt(mIpcService, NO_5, IPC_HEARTBEAT_PROBES, NO_1);
@@ -529,7 +527,8 @@ BResult NetEngine::AssignIpcServiceOptions(const NetOptions &opt, bool isOobSvr)
     auto &api = HcomApi::Instance();
     auto owner = reinterpret_cast<uint64_t>(this);
     api.ubs_hcom_service_register_broken_handler(mIpcService, BrokenChannel, C_CHANNEL_BROKEN_ALL, owner);
-    api.ubs_hcom_service_register_handler(mIpcService, C_SERVICE_REQUEST_RECEIVED, (reqExecutorNum > NO_32 ? ReceiveRequest : ReceiveIpcRequest), owner);
+    api.ubs_hcom_service_register_handler(mIpcService, C_SERVICE_REQUEST_RECEIVED,
+                                          (reqExecutorNum > NO_32 ? ReceiveRequest : ReceiveIpcRequest), owner);
     api.ubs_hcom_service_register_handler(mIpcService, C_SERVICE_REQUEST_POSTED, PostedRequest, owner);
     api.ubs_hcom_service_register_handler(mIpcService, C_SERVICE_READWRITE_DONE, CompletedOneSide, owner);
     return BIO_OK;
@@ -553,10 +552,9 @@ BResult NetEngine::StartIpcService(const NetOptions &opt)
     options.workerGroupId = 0;
     options.workerGroupThreadCount = opt.handlerCount;
     options.workerThreadPriority = 0;
-    options.workerGroupMode = opt.isBusyLoop ? C_SERVICE_BUSY_POLLING :
-                              C_SERVICE_EVENT_POLLING;
+    options.workerGroupMode = opt.isBusyLoop ? C_SERVICE_BUSY_POLLING : C_SERVICE_EVENT_POLLING;
     result = HcomApi::Instance().ubs_hcom_service_create(static_cast<ubs_hcom_service_type>(opt.protocol),
-        IPC_SERVICE_NAME.c_str(), options, &mIpcService);
+                                                         IPC_SERVICE_NAME.c_str(), options, &mIpcService);
     if (result != BIO_OK || mIpcService == 0) {
         NET_LOG_ERROR("Failed to create ipc service instance, protocol:" << opt.protocol << ".");
         return BIO_ERR;
@@ -573,7 +571,8 @@ BResult NetEngine::StartIpcService(const NetOptions &opt)
 
     result = AssignIpcServiceOptions(opt, isOobSvr);
     if (result != BIO_OK) {
-        NET_LOG_ERROR("Failed to assign ipc service options, result:" << HcomApi::Instance().ubs_hcom_err_str(result) << ".");
+        NET_LOG_ERROR("Failed to assign ipc service options, result:" << HcomApi::Instance().ubs_hcom_err_str(result)
+                                                                      << ".");
         return result;
     }
 
@@ -583,8 +582,8 @@ BResult NetEngine::StartIpcService(const NetOptions &opt)
         return BIO_ERR;
     }
 
-    NET_LOG_INFO("Bio server Start ipc service success, protocol:" << opt.protocol <<
-        ",net segment size:" << options.maxSendRecvDataSize);
+    NET_LOG_INFO("Bio server Start ipc service success, protocol:" << opt.protocol << ",net segment size:"
+                                                                   << options.maxSendRecvDataSize);
     return BIO_OK;
 }
 
@@ -598,8 +597,8 @@ BResult NetEngine::AssignRpcServiceOptions(const NetOptions &opt, bool isOobSvr)
         return BIO_ERR;
     }
 
-    HcomApi::Instance().ubs_hcom_service_add_workergroup(mRpcService, 0, WKR_GRP_INDEX_DATA,
-        opt.handlerCount, UNBOUND_CPU_RANGE, 0);
+    HcomApi::Instance().ubs_hcom_service_add_workergroup(mRpcService, 0, WKR_GRP_INDEX_DATA, opt.handlerCount,
+                                                         UNBOUND_CPU_RANGE, 0);
 
     HcomApi::Instance().ubs_hcom_service_set_heartbeat_opt(mRpcService, NO_1, NO_1, NO_1);
     HcomApi::Instance().ubs_hcom_service_set_max_send_recv_data_cnt(mRpcService, NO_1024);
@@ -647,10 +646,9 @@ BResult NetEngine::StartRpcService(const NetOptions &opt)
     options.workerGroupId = 0;
     options.workerGroupThreadCount = opt.handlerCount;
     options.workerThreadPriority = 0;
-    options.workerGroupMode = opt.isBusyLoop ? C_SERVICE_BUSY_POLLING :
-                              C_SERVICE_EVENT_POLLING;
+    options.workerGroupMode = opt.isBusyLoop ? C_SERVICE_BUSY_POLLING : C_SERVICE_EVENT_POLLING;
     result = HcomApi::Instance().ubs_hcom_service_create(static_cast<ubs_hcom_service_type>(opt.protocol),
-        RPC_SERVICE_NAME.c_str(), options, &mRpcService);
+                                                         RPC_SERVICE_NAME.c_str(), options, &mRpcService);
     if (result != BIO_OK || mRpcService == 0) {
         NET_LOG_ERROR("Failed to create rpc service instance, protocol:" << opt.protocol << ".");
         return BIO_ERR;
@@ -667,7 +665,8 @@ BResult NetEngine::StartRpcService(const NetOptions &opt)
 
     result = AssignRpcServiceOptions(opt, isOobSvr);
     if (result != BIO_OK) {
-        NET_LOG_ERROR("Failed to assign rpc service options, result:" << HcomApi::Instance().ubs_hcom_err_str(result) << ".");
+        NET_LOG_ERROR("Failed to assign rpc service options, result:" << HcomApi::Instance().ubs_hcom_err_str(result)
+                                                                      << ".");
         return BIO_ERR;
     }
 
@@ -683,8 +682,8 @@ BResult NetEngine::StartRpcService(const NetOptions &opt)
         return BIO_ERR;
     }
 
-    NET_LOG_INFO("Bio server start rpc service success, protocol:" << opt.protocol <<
-        ", net segment Size:" << options.maxSendRecvDataSize);
+    NET_LOG_INFO("Bio server start rpc service success, protocol:" << opt.protocol << ", net segment Size:"
+                                                                   << options.maxSendRecvDataSize);
     return BIO_OK;
 }
 
@@ -708,9 +707,9 @@ int32_t NetEngine::NewChannel(const std::string &ipPort, const ChannelPtr &newCh
     newChannel->SetChannelTimeOut(mTimeout, mTimeout);
 #endif
     if (netPayload.srcNodeId.pid == 0) {
-        NET_LOG_INFO("Receive new channel, not needed add, channel: " << newChannel->GetId() << ", peer connected nid: "
-            << netPayload.srcNodeId.nid << " pid: " << netPayload.srcNodeId.pid << ", ip: " << ipPort << ", payload " <<
-            payload << ".");
+        NET_LOG_INFO("Receive new channel, not needed add, channel: "
+                     << newChannel->GetId() << ", peer connected nid: " << netPayload.srcNodeId.nid
+                     << " pid: " << netPayload.srcNodeId.pid << ", ip: " << ipPort << ", payload " << payload << ".");
         return BIO_OK;
     }
 
@@ -719,8 +718,9 @@ int32_t NetEngine::NewChannel(const std::string &ipPort, const ChannelPtr &newCh
     } else {
         mDataChannelMgr->AddChannel(netPayload.srcNodeId, const_cast<ChannelPtr &>(newChannel), 1);
     }
-    NET_LOG_INFO("Receive new channel " << newChannel->GetId() << ", nodeId:" << netPayload.srcNodeId.nid << ", pid:" <<
-        netPayload.srcNodeId.pid << ", ip:" << ipPort << ", payload " << payload << ".");
+    NET_LOG_INFO("Receive new channel " << newChannel->GetId() << ", nodeId:" << netPayload.srcNodeId.nid
+                                        << ", pid:" << netPayload.srcNodeId.pid << ", ip:" << ipPort << ", payload "
+                                        << payload << ".");
     return BIO_OK;
 }
 
@@ -733,8 +733,8 @@ void NetEngine::ChannelBroken(const ChannelPtr &ch)
 
     NetChannelUpCtx ctx(ch->GetUpCtx());
     NetNode dstNid(static_cast<uint32_t>(ctx.peerId), ctx.procId);
-    NET_LOG_WARN("Receive broken channel: " << ch->GetId() << ", nodeId: " << dstNid.nid << ", pid: " << dstNid.pid <<
-        ", panel: " << ctx.IsCtrlPanel() << ".");
+    NET_LOG_WARN("Receive broken channel: " << ch->GetId() << ", nodeId: " << dstNid.nid << ", pid: " << dstNid.pid
+                                            << ", panel: " << ctx.IsCtrlPanel() << ".");
 
     NetChannelMgrPtr mgr = ctx.IsCtrlPanel() ? mCtrlChannelMgr : mDataChannelMgr;
     if (mgr != nullptr) {
@@ -758,8 +758,8 @@ int32_t NetEngine::RequestReceived(ServiceContext &ctx)
     }
     auto &handler = mHandlers[ctx.OpCode()];
     if (UNLIKELY(handler == nullptr)) {
-        NET_LOG_ERROR("Net engine received a message with invalid opCode " << ctx.OpCode() <<
-            " as no handler registered");
+        NET_LOG_ERROR("Net engine received a message with invalid opCode " << ctx.OpCode()
+                                                                           << " as no handler registered");
         return BIO_ERR;
     }
     BIO_TRACE_START(NET_TRACE_SHEDULE);
@@ -798,7 +798,8 @@ int32_t NetEngine::OneSideDone(const ServiceContext &ctx)
     return BIO_OK;
 }
 
-void NetEngine::FillConnectOption(ConnectInfo &info, bool isCtrl, std::string &prefix, ubs_hcom_service_connect_options &op)
+void NetEngine::FillConnectOption(ConnectInfo &info, bool isCtrl, std::string &prefix,
+                                  ubs_hcom_service_connect_options &op)
 {
     op.linkCount = mOptions.connCount;
     if (isCtrl) {
@@ -855,14 +856,15 @@ BResult NetEngine::ConnectToPeer(ConnectMode mode, ConnectInfo &info, bool isCtr
 #endif
         }
         if (result == 0) {
-            NET_LOG_INFO("Connect to peer success, ip " << info.ip << ", port " << info.port << ", dstNid " <<
-                info.peerId.nid << ", payload " << options.payLoad << ".");
+            NET_LOG_INFO("Connect to peer success, ip " << info.ip << ", port " << info.port << ", dstNid "
+                                                        << info.peerId.nid << ", payload " << options.payLoad << ".");
             break;
         }
     }
     if (result != 0) {
-        NET_LOG_ERROR("Connect to peer failed, ret:" << HcomApi::Instance().ubs_hcom_err_str(result) << ", ip " << info.ip << ", port " <<
-            info.port << ", nid " << info.peerId.nid << ", pid " << info.peerId.pid << ".");
+        NET_LOG_ERROR("Connect to peer failed, ret:" << HcomApi::Instance().ubs_hcom_err_str(result) << ", ip "
+                                                     << info.ip << ", port " << info.port << ", nid " << info.peerId.nid
+                                                     << ", pid " << info.peerId.pid << ".");
         return result;
     }
 
@@ -892,5 +894,5 @@ BResult NetEngine::PrepareTlsDecrypter(const NetOptions &config)
     return BIO_OK;
 }
 
-}
-}
+} // namespace bio
+} // namespace ock

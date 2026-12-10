@@ -10,20 +10,20 @@
  * See the Mulan PSL v2 for more details.
  */
 
+#include "ubsio_kvc_instance.h"
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
 #include <algorithm>
 #include <array>
 #include <cerrno>
 #include <climits>
 #include <cstring>
 #include <memory>
-#include <fcntl.h>
-#include <sys/stat.h>
-#include <unistd.h>
 #include "bio_err.h"
 #include "dl_acl_api.h"
 #include "dl_biosdk_api.h"
 #include "ubsio_nds_manager.h"
-#include "ubsio_kvc_instance.h"
 
 namespace ock {
 namespace ubsio {
@@ -101,7 +101,10 @@ struct FileWindow {
     std::array<uint64_t, FILE_READ_WINDOW> devices{};
     std::array<int, FILE_READ_WINDOW> direct{};
 
-    FileWindow() { fds.fill(-1); }
+    FileWindow()
+    {
+        fds.fill(-1);
+    }
 
     ~FileWindow()
     {
@@ -136,7 +139,8 @@ void ReadFileWindow(UfsResolveFilePathFunc resolve, const char *const *keys, con
             results[i] = errno == ENOENT ? RET_CACHE_NOT_FOUND : RET_CACHE_ERROR;
             continue;
         }
-        struct stat status{};
+        struct stat status {
+        };
         if (fstat(fd, &status) != 0 || !S_ISREG(status.st_mode)) {
             close(fd);
             results[i] = RET_CACHE_ERROR;
@@ -145,8 +149,8 @@ void ReadFileWindow(UfsResolveFilePathFunc resolve, const char *const *keys, con
         window.fds[i] = fd;
         window.devices[i] = status.st_dev;
     }
-    nds::NdsManager::Instance().ReadLocalFiles(window.items.data(), window.fds.data(), window.devices.data(),
-                                               count, window.direct.data());
+    nds::NdsManager::Instance().ReadLocalFiles(window.items.data(), window.fds.data(), window.devices.data(), count,
+                                               window.direct.data());
     for (uint32_t i = 0; i < count; ++i) {
         if (window.fds[i] < 0) {
             continue;
@@ -181,8 +185,8 @@ int32_t KvcInstance::GetInitInfo(UbsioInitInfo &info)
 }
 
 KvcError KvcInstance::ReadLocalFiles(const char *const *keys, uint32_t count, const uint8_t *ownerSlots,
-                                       void *const *const *buffers, const size_t *const *lengths,
-                                       const uint32_t *iovCounts, int *results)
+                                     void *const *const *buffers, const size_t *const *lengths,
+                                     const uint32_t *iovCounts, int *results)
 {
     const auto resolve = DlBioSdkApi::GetFilePathResolver();
     if (resolve == nullptr) {

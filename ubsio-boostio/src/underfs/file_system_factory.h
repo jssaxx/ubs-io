@@ -14,13 +14,13 @@
 #define BOOSTIO_FILESYSTEMFACTORY_H
 
 #include <memory>
+#include "bio_ref.h"
 #include "bio_underfs_type.h"
-#include "file_system.h"
 #include "dl_ceph_system.h"
+#include "file_system.h"
 #include "hdfs_system.h"
 #include "local_system.h"
 #include "shared_system.h"
-#include "bio_ref.h"
 
 namespace ock {
 namespace bio {
@@ -42,8 +42,7 @@ public:
         }
     }
 };
-}
-}
-
+} // namespace bio
+} // namespace ock
 
 #endif // BOOSTIO_FILESYSTEMFACTORY_H

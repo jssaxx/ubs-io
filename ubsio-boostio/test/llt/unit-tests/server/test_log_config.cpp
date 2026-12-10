@@ -10,15 +10,15 @@
  * See the Mulan PSL v2 for more details.
  */
 
+#include <sys/stat.h>
+#include <unistd.h>
 #include <algorithm>
 #include <cstdlib>
 #include <fstream>
 #include <string>
-#include <sys/stat.h>
-#include <unistd.h>
 
-#include "gtest/gtest.h"
 #include "bio_file_util.h"
+#include "gtest/gtest.h"
 
 #define private public
 #include "bio_config_instance.h"
@@ -29,7 +29,8 @@
 using namespace ock::bio;
 
 namespace {
-class UnderFsFileConfig : public BioConfig {};
+class UnderFsFileConfig : public BioConfig {
+};
 
 ConfigurationPtr MakeLogConfiguration()
 {
@@ -37,7 +38,7 @@ ConfigurationPtr MakeLogConfiguration()
     static_cast<BioConfig *>(conf.Get())->LoadDefaultConf();
     return conf;
 }
-}
+} // namespace
 
 TEST(TestLogConfig, default_log_path_is_backward_compatible)
 {
@@ -127,7 +128,8 @@ TEST(TestLogConfig, log_directories_are_prepared_by_config)
     auto result = config->PrepareLogDirectories();
     EXPECT_EQ(result, BIO_OK);
     if (result == BIO_OK) {
-        struct stat pathStat {};
+        struct stat pathStat {
+        };
         EXPECT_EQ(stat(config->GetDaemonConfig().logPath.c_str(), &pathStat), 0);
         EXPECT_TRUE(S_ISDIR(pathStat.st_mode));
 
@@ -143,9 +145,8 @@ TEST(TestLogConfig, log_directories_are_prepared_by_config)
 
 TEST(TestLogConfig, local_and_shared_underfs_use_file_backend_and_validate_root)
 {
-    const std::pair<const char *, BioUnderFsType> cases[] = {
-        {"local", BIO_UNDERFS_LOCAL}, {"shared", BIO_UNDERFS_SHARED}
-    };
+    const std::pair<const char *, BioUnderFsType> cases[] = {{"local", BIO_UNDERFS_LOCAL},
+                                                             {"shared", BIO_UNDERFS_SHARED}};
     for (const auto &item : cases) {
         SCOPED_TRACE(item.first);
         EXPECT_NE(std::dynamic_pointer_cast<LocalSystem>(FileSystemFactory::CreateFileSystem(item.second)), nullptr);
@@ -193,10 +194,11 @@ TEST(TestLogConfig, underfs_config_strings_map_to_enum_before_cache_defaults)
     conf->Set(WCACHE_EVICT_WATER_LEVEL.first, int32_t{0});
     conf->Set(UNDERFS_ROOT_PATH.first, std::string(directory));
     conf->Set(UNDERFS_CEPH_CFG_PATH.first, cephPath);
-    const std::pair<const char *, BioUnderFsType> cases[] = {
-        {"none", BIO_UNDERFS_NONE}, {"ceph", BIO_UNDERFS_CEPH}, {"hdfs", BIO_UNDERFS_HDFS},
-        {"local", BIO_UNDERFS_LOCAL}, {"shared", BIO_UNDERFS_SHARED}
-    };
+    const std::pair<const char *, BioUnderFsType> cases[] = {{"none", BIO_UNDERFS_NONE},
+                                                             {"ceph", BIO_UNDERFS_CEPH},
+                                                             {"hdfs", BIO_UNDERFS_HDFS},
+                                                             {"local", BIO_UNDERFS_LOCAL},
+                                                             {"shared", BIO_UNDERFS_SHARED}};
     for (const auto &item : cases) {
         SCOPED_TRACE(item.first);
         conf->Set(UNDERFS_FILE_SYSTEM_TYPE.first, std::string(item.first));
@@ -228,9 +230,8 @@ TEST(TestLogConfig, common_underfs_options_are_loaded_and_validated_from_config_
     const std::string path = std::string(directory) + "/ubsio.conf";
     std::string canonicalRoot(directory);
     ASSERT_TRUE(FileUtil::CanonicalPath(canonicalRoot));
-    const std::pair<const char *, BioUnderFsType> cases[] = {
-        {"local", BIO_UNDERFS_LOCAL}, {"shared", BIO_UNDERFS_SHARED}
-    };
+    const std::pair<const char *, BioUnderFsType> cases[] = {{"local", BIO_UNDERFS_LOCAL},
+                                                             {"shared", BIO_UNDERFS_SHARED}};
     for (const auto &item : cases) {
         SCOPED_TRACE(item.first);
         {
@@ -322,7 +323,10 @@ TEST(TestLogConfig, shared_config_uses_common_root_and_validates_path)
     ASSERT_NE(mkdtemp(path), nullptr);
     struct Cleanup {
         const char *path;
-        ~Cleanup() { rmdir(path); }
+        ~Cleanup()
+        {
+            rmdir(path);
+        }
     } cleanup{path};
     auto conf = MakeLogConfiguration();
     auto *config = static_cast<BioConfig *>(conf.Get());
@@ -332,7 +336,7 @@ TEST(TestLogConfig, shared_config_uses_common_root_and_validates_path)
     EXPECT_EQ(config->GetUnderFsConfig().underFsType, BIO_UNDERFS_SHARED);
     EXPECT_EQ(config->GetUnderFsConfig().localConfig.rootPath, path);
     EXPECT_NE(std::dynamic_pointer_cast<SharedSystem>(FileSystemFactory::CreateFileSystem(BIO_UNDERFS_SHARED)),
-        nullptr);
+              nullptr);
     conf->Set(UNDERFS_ROOT_PATH.first, std::string("/ubsio-missing-shared-root"));
     EXPECT_EQ(config->AutoConfigUnderFs(conf), BIO_ERR);
     conf->Set(UNDERFS_ROOT_PATH.first, std::string());

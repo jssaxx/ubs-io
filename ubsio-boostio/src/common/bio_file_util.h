@@ -13,22 +13,21 @@
 #ifndef HDAGGER_DAGGER_FILE_H
 #define HDAGGER_DAGGER_FILE_H
 
-#include <cerrno>
-#include <iostream>
-#include <fstream>
-#include <sstream>
-#include <string>
-#include <cstring>
+#include <bio_log.h>
+#include <bio_str_util.h>
 #include <dirent.h>
+#include <fcntl.h>
 #include <limits.h>
-#include <string>
 #include <sys/stat.h>
 #include <sys/sysmacros.h>
 #include <unistd.h>
-#include <fcntl.h>
+#include <cerrno>
+#include <cstring>
+#include <fstream>
+#include <iostream>
+#include <sstream>
+#include <string>
 #include <vector>
-#include <bio_log.h>
-#include <bio_str_util.h>
 
 namespace ock {
 namespace bio {
@@ -101,41 +100,40 @@ public:
     static bool GetPhysicalDiskKey(const std::string &diskPath, std::string &diskKey);
 
     static int64_t GetDiskCapacityWithDiagnostics(std::string &diskPath, std::string &failedOperation,
-        int32_t &errorCode);
+                                                  int32_t &errorCode);
 
     static bool CheckNoPartitions(const std::string &sysDevPath, std::string &reason);
 
-    static bool CheckNotMounted(const std::string &mountInfoPath, const std::string &deviceNumber,
-        std::string &reason);
+    static bool CheckNotMounted(const std::string &mountInfoPath, const std::string &deviceNumber, std::string &reason);
 
     static bool ValidateRawDisk(const std::string &diskPath, std::string &reason);
 
-    static bool AppendConfigToLine(std::vector<std::string>& lines, const std::string& key,
-                                   const std::string& newConfig);
+    static bool AppendConfigToLine(std::vector<std::string> &lines, const std::string &key,
+                                   const std::string &newConfig);
 
-    static bool ParseConfigLine(const std::string& line, std::string& key, std::string& value);
+    static bool ParseConfigLine(const std::string &line, std::string &key, std::string &value);
 
-    static int64_t FindTargetLine(const std::vector<std::string>& lines, const std::string& key);
+    static int64_t FindTargetLine(const std::vector<std::string> &lines, const std::string &key);
 
-    static bool WriteFile(const std::string& filename, const std::vector<std::string>& lines);
+    static bool WriteFile(const std::string &filename, const std::vector<std::string> &lines);
 
-    static bool ReadFile(const std::string& filename, std::vector<std::string>& lines);
+    static bool ReadFile(const std::string &filename, std::vector<std::string> &lines);
 
-    static bool BackUpFile(const std::string& srcPath, const std::string& destPath);
+    static bool BackUpFile(const std::string &srcPath, const std::string &destPath);
 
-    static bool RenameFile(const std::string& oldPath, const std::string& newPath);
+    static bool RenameFile(const std::string &oldPath, const std::string &newPath);
 
-    static bool RemoveFile(const std::string& filePath);
+    static bool RemoveFile(const std::string &filePath);
 
     /*
      * @brief fsync a regular file to make its content durable
      */
-    static bool SyncFile(const std::string& filePath);
+    static bool SyncFile(const std::string &filePath);
 
     /*
      * @brief fsync a directory to make name operations (create/rename/remove) durable
      */
-    static bool SyncDir(const std::string& dirPath);
+    static bool SyncDir(const std::string &dirPath);
 };
 
 inline bool FileUtil::Exist(const std::string &path)
@@ -164,7 +162,8 @@ inline bool FileUtil::IsAbsoluteRegularFile(const std::string &path)
         return false;
     }
 
-    struct stat pathStat {};
+    struct stat pathStat {
+    };
     return stat(path.c_str(), &pathStat) == 0 && S_ISREG(pathStat.st_mode);
 }
 
@@ -226,7 +225,8 @@ inline bool FileUtil::PrepareDirectory(std::string &path, uint32_t mode)
         return false;
     }
 
-    struct stat pathStat {};
+    struct stat pathStat {
+    };
     return stat(path.c_str(), &pathStat) == 0 && S_ISDIR(pathStat.st_mode);
 }
 
@@ -266,7 +266,8 @@ inline bool FileUtil::RemoveDirRecursive(const std::string &path)
             continue;
         }
 
-        struct stat statBuf {};
+        struct stat statBuf {
+        };
         std::string absPath = realPath + "/" + entry->d_name;
         if (!stat(absPath.c_str(), &statBuf) && S_ISDIR(statBuf.st_mode)) {
             RemoveDirRecursive(absPath);
@@ -306,7 +307,7 @@ inline int64_t FileUtil::GetDiskCapacity(std::string &diskPath)
 }
 
 inline int64_t FileUtil::GetDiskCapacityWithDiagnostics(std::string &diskPath, std::string &failedOperation,
-    int32_t &errorCode)
+                                                        int32_t &errorCode)
 {
     failedOperation.clear();
     errorCode = 0;
@@ -342,7 +343,8 @@ inline bool FileUtil::GetBlockDeviceSysPath(const std::string &diskPath, std::st
         return false;
     }
 
-    struct stat statBuf {};
+    struct stat statBuf {
+    };
     if (stat(realDiskPath.c_str(), &statBuf) != 0) {
         return false;
     }
@@ -352,8 +354,8 @@ inline bool FileUtil::GetBlockDeviceSysPath(const std::string &diskPath, std::st
         return true;
     }
 
-    std::string sysDevPath = "/sys/dev/block/" + std::to_string(major(statBuf.st_rdev)) + ":" +
-        std::to_string(minor(statBuf.st_rdev));
+    std::string sysDevPath =
+        "/sys/dev/block/" + std::to_string(major(statBuf.st_rdev)) + ":" + std::to_string(minor(statBuf.st_rdev));
     char realSysDevPath[PATH_MAX] = {};
     if (realpath(sysDevPath.c_str(), realSysDevPath) == nullptr) {
         diskSysPath = sysDevPath;
@@ -421,7 +423,7 @@ inline bool FileUtil::CheckNoPartitions(const std::string &sysDevPath, std::stri
 }
 
 inline bool FileUtil::CheckNotMounted(const std::string &mountInfoPath, const std::string &deviceNumber,
-    std::string &reason)
+                                      std::string &reason)
 {
     std::ifstream mountInfo(mountInfoPath);
     if (!mountInfo.is_open()) {
@@ -456,7 +458,8 @@ inline bool FileUtil::CheckNotMounted(const std::string &mountInfoPath, const st
 inline bool FileUtil::ValidateRawDisk(const std::string &diskPath, std::string &reason)
 {
     reason.clear();
-    struct stat statBuf {};
+    struct stat statBuf {
+    };
     if (stat(diskPath.c_str(), &statBuf) != 0) {
         reason = "failed to get device status";
         return false;
@@ -466,8 +469,7 @@ inline bool FileUtil::ValidateRawDisk(const std::string &diskPath, std::string &
         return false;
     }
 
-    std::string deviceNumber = std::to_string(major(statBuf.st_rdev)) + ":" +
-        std::to_string(minor(statBuf.st_rdev));
+    std::string deviceNumber = std::to_string(major(statBuf.st_rdev)) + ":" + std::to_string(minor(statBuf.st_rdev));
     std::string sysDevPath = "/sys/dev/block/" + deviceNumber;
     char realSysDevPath[PATH_MAX] = {};
     if (realpath(sysDevPath.c_str(), realSysDevPath) == nullptr) {
@@ -481,14 +483,14 @@ inline bool FileUtil::ValidateRawDisk(const std::string &diskPath, std::string &
     return CheckNotMounted("/proc/self/mountinfo", deviceNumber, reason);
 }
 
-inline bool FileUtil::WriteFile(const std::string& filename, const std::vector<std::string>& lines)
+inline bool FileUtil::WriteFile(const std::string &filename, const std::vector<std::string> &lines)
 {
     std::ofstream file(filename);
     if (!file.is_open()) {
         return false;
     }
 
-    for (const auto& line : lines) {
+    for (const auto &line : lines) {
         file << line << std::endl;
     }
     file.flush();
@@ -504,7 +506,7 @@ inline bool FileUtil::WriteFile(const std::string& filename, const std::vector<s
     return SyncFile(filename);
 }
 
-inline bool FileUtil::ParseConfigLine(const std::string& line, std::string& key, std::string& value)
+inline bool FileUtil::ParseConfigLine(const std::string &line, std::string &key, std::string &value)
 {
     std::string parsedLine = line;
     StrUtil::StrTrim(parsedLine);
@@ -524,7 +526,7 @@ inline bool FileUtil::ParseConfigLine(const std::string& line, std::string& key,
     return !key.empty();
 }
 
-inline int64_t FileUtil::FindTargetLine(const std::vector<std::string>& lines, const std::string& key)
+inline int64_t FileUtil::FindTargetLine(const std::vector<std::string> &lines, const std::string &key)
 {
     int64_t target = -1;
     for (size_t i = 0; i < lines.size(); ++i) {
@@ -539,8 +541,8 @@ inline int64_t FileUtil::FindTargetLine(const std::vector<std::string>& lines, c
     return target;
 }
 
-inline bool FileUtil::AppendConfigToLine(std::vector<std::string>& lines, const std::string& key,
-                                         const std::string& newConfig)
+inline bool FileUtil::AppendConfigToLine(std::vector<std::string> &lines, const std::string &key,
+                                         const std::string &newConfig)
 {
     int index = FindTargetLine(lines, key);
     if (index == -1) {
@@ -564,7 +566,7 @@ inline bool FileUtil::AppendConfigToLine(std::vector<std::string>& lines, const 
     return true;
 }
 
-inline bool FileUtil::ReadFile(const std::string& filename, std::vector<std::string>& lines)
+inline bool FileUtil::ReadFile(const std::string &filename, std::vector<std::string> &lines)
 {
     std::ifstream file(filename);
     if (!file.is_open()) {
@@ -579,7 +581,7 @@ inline bool FileUtil::ReadFile(const std::string& filename, std::vector<std::str
     return true;
 }
 
-inline bool FileUtil::BackUpFile(const std::string& srcPath, const std::string& destPath)
+inline bool FileUtil::BackUpFile(const std::string &srcPath, const std::string &destPath)
 {
     // 打开源文件
     std::ifstream src(srcPath, std::ios::binary);
@@ -610,55 +612,55 @@ inline bool FileUtil::BackUpFile(const std::string& srcPath, const std::string& 
     return SyncFile(destPath);
 }
 
-inline bool FileUtil::SyncFile(const std::string& filePath)
+inline bool FileUtil::SyncFile(const std::string &filePath)
 {
     int32_t fd = open(filePath.c_str(), O_RDWR | O_CLOEXEC);
     if (fd < 0) {
-        LOG_ERROR("SyncFile: failed to open file '" << filePath << "', errno=" << errno << " ("
-                  << std::strerror(errno) << ")");
+        LOG_ERROR("SyncFile: failed to open file '" << filePath << "', errno=" << errno << " (" << std::strerror(errno)
+                                                    << ")");
         return false;
     }
 
     bool ret = fsync(fd) == 0;
     if (!ret) {
-        LOG_ERROR("SyncFile: fsync failed on '" << filePath << "', errno=" << errno << " ("
-                  << std::strerror(errno) << ")");
+        LOG_ERROR("SyncFile: fsync failed on '" << filePath << "', errno=" << errno << " (" << std::strerror(errno)
+                                                << ")");
     }
 
     int32_t closeRet = close(fd);
     if (closeRet != 0 && ret) {
-        LOG_ERROR("SyncFile: failed to close file '" << filePath << "', errno=" << errno << " ("
-                  << std::strerror(errno) << ")");
+        LOG_ERROR("SyncFile: failed to close file '" << filePath << "', errno=" << errno << " (" << std::strerror(errno)
+                                                     << ")");
         ret = false;
     }
     return ret;
 }
 
-inline bool FileUtil::SyncDir(const std::string& dirPath)
+inline bool FileUtil::SyncDir(const std::string &dirPath)
 {
     int32_t fd = open(dirPath.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
     if (fd < 0) {
         LOG_ERROR("SyncDir: failed to open directory '" << dirPath << "', errno=" << errno << " ("
-                  << std::strerror(errno) << ")");
+                                                        << std::strerror(errno) << ")");
         return false;
     }
 
     bool ret = fsync(fd) == 0;
     if (!ret) {
-        LOG_ERROR("SyncDir: fsync failed on '" << dirPath << "', errno=" << errno << " ("
-                  << std::strerror(errno) << ")");
+        LOG_ERROR("SyncDir: fsync failed on '" << dirPath << "', errno=" << errno << " (" << std::strerror(errno)
+                                               << ")");
     }
 
     int32_t closeRet = close(fd);
     if (closeRet != 0 && ret) {
         LOG_ERROR("SyncDir: failed to close directory '" << dirPath << "', errno=" << errno << " ("
-                  << std::strerror(errno) << ")");
+                                                         << std::strerror(errno) << ")");
         ret = false;
     }
     return ret;
 }
 
-inline bool FileUtil::RenameFile(const std::string& oldPath, const std::string& newPath)
+inline bool FileUtil::RenameFile(const std::string &oldPath, const std::string &newPath)
 {
     if (oldPath == newPath) {
         LOG_DEBUG("RenameFile: oldPath and newPath are identical, nothing to do.");
@@ -667,18 +669,18 @@ inline bool FileUtil::RenameFile(const std::string& oldPath, const std::string& 
 
     if (std::rename(oldPath.c_str(), newPath.c_str()) != 0) {
         int err = errno;
-        LOG_ERROR("RenameFile: failed to rename from '" << oldPath << "' to '"
-                  << newPath << "', errno=" << err << " (" << std::strerror(err) << ")");
+        LOG_ERROR("RenameFile: failed to rename from '" << oldPath << "' to '" << newPath << "', errno=" << err << " ("
+                                                        << std::strerror(err) << ")");
         return false;
     }
 
     return true;
 }
 
-inline bool FileUtil::RemoveFile(const std::string& filePath)
+inline bool FileUtil::RemoveFile(const std::string &filePath)
 {
     return std::remove(filePath.c_str()) == 0;
 }
-}
-}
+} // namespace bio
+} // namespace ock
 #endif // HDAGGER_DAGGER_FILE_H

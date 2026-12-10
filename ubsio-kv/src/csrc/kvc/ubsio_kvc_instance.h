@@ -24,8 +24,8 @@ public:
     static int32_t GetInitInfo(UbsioInitInfo &info);
 
     static KvcError ReadLocalFiles(const char *const *keys, uint32_t count, const uint8_t *ownerSlots,
-                                   void *const *const *buffers, const size_t *const *lengths,
-                                   const uint32_t *iovCounts, int *results);
+                                   void *const *const *buffers, const size_t *const *lengths, const uint32_t *iovCounts,
+                                   int *results);
 };
 } // namespace ubsio
 } // namespace ock

@@ -14,8 +14,8 @@
 #define DL_ACL_API_H
 
 #include <dlfcn.h>
-#include <cstdint>
 #include <cstddef>
+#include <cstdint>
 #include <mutex>
 #include <string>
 #include "ubsio_kvc_err.h"
@@ -23,15 +23,16 @@
 namespace ock {
 namespace ubsio {
 
-enum class AclrtMemLocationType {
-    ACL_MEM_LOCATION_TYPE_HOST = 0,   // Host内存
-    ACL_MEM_LOCATION_TYPE_DEVICE,     // Device内存
+enum class AclrtMemLocationType
+{
+    ACL_MEM_LOCATION_TYPE_HOST = 0, // Host内存
+    ACL_MEM_LOCATION_TYPE_DEVICE,   // Device内存
 };
 
 using AclrtMemLocation = struct AclrtMemLocation;
 struct AclrtMemLocation {
     uint32_t id;
-    AclrtMemLocationType type;    // 内存所在位置
+    AclrtMemLocationType type; // 内存所在位置
 };
 using AclrtMemcpyBatchAttr = struct AclrtMemcpyBatchAttr;
 struct AclrtMemcpyBatchAttr {
@@ -62,8 +63,8 @@ using AclrtMemcpy2dAsyncFunc = int32_t (*)(void *, size_t, const void *, size_t,
 using AclrtMemsetFunc = int32_t (*)(void *, size_t, int32_t, size_t);
 using RtDeviceGetBareTgidFunc = int32_t (*)(uint32_t *);
 using RtGetDeviceInfoFunc = int32_t (*)(uint32_t, int32_t, int32_t, int64_t *val);
-using AclrtMemcpyBatchFunc = int32_t (*)(void **, size_t *, void **, size_t *, size_t,
-                                         AclrtMemcpyBatchAttr *, size_t *, size_t, size_t *);
+using AclrtMemcpyBatchFunc = int32_t (*)(void **, size_t *, void **, size_t *, size_t, AclrtMemcpyBatchAttr *, size_t *,
+                                         size_t, size_t *);
 
 class ACLApi {
 public:
@@ -168,7 +169,7 @@ public:
     }
 
     static inline int32_t AclrtMemcpyAsync(void *dst, size_t destMax, const void *src, size_t count, uint32_t kind,
-                                          void *stream)
+                                           void *stream)
     {
         if (pAclrtMemcpyAsync == nullptr) {
             return UBSIO_KVC_ERR;
@@ -176,10 +177,9 @@ public:
         return pAclrtMemcpyAsync(dst, destMax, src, count, kind, stream);
     }
 
-    static inline int32_t AclrtMemcpyBatch(void **dsts, size_t *destMax,
-                                          void **srcs, size_t *sizes, size_t numBatches,
-                                          AclrtMemcpyBatchAttr *attrs, size_t *attrsIndexes,
-                                          size_t numAttrs, size_t *failIndex)
+    static inline int32_t AclrtMemcpyBatch(void **dsts, size_t *destMax, void **srcs, size_t *sizes, size_t numBatches,
+                                           AclrtMemcpyBatchAttr *attrs, size_t *attrsIndexes, size_t numAttrs,
+                                           size_t *failIndex)
     {
         if (pAclrtMemcpyBatch == nullptr) {
             return UBSIO_KVC_ERR;
@@ -187,8 +187,8 @@ public:
         return pAclrtMemcpyBatch(dsts, destMax, srcs, sizes, numBatches, attrs, attrsIndexes, numAttrs, failIndex);
     }
 
-    static inline int32_t AclrtMemcpy2d(void *dst, size_t dpitch, const void *src, size_t spitch,
-                                       size_t width, size_t height, uint32_t kind)
+    static inline int32_t AclrtMemcpy2d(void *dst, size_t dpitch, const void *src, size_t spitch, size_t width,
+                                        size_t height, uint32_t kind)
     {
         if (pAclrtMemcpy2d == nullptr) {
             return UBSIO_KVC_ERR;
@@ -196,8 +196,8 @@ public:
         return pAclrtMemcpy2d(dst, dpitch, src, spitch, width, height, kind);
     }
 
-    static inline int32_t AclrtMemcpy2dAsync(void *dst, size_t dpitch, const void *src, size_t spitch,
-                                            size_t width, size_t height, uint32_t kind, void *stream)
+    static inline int32_t AclrtMemcpy2dAsync(void *dst, size_t dpitch, const void *src, size_t spitch, size_t width,
+                                             size_t height, uint32_t kind, void *stream)
     {
         if (pAclrtMemcpy2dAsync == nullptr) {
             return UBSIO_KVC_ERR;
@@ -244,6 +244,6 @@ private:
     static RtGetDeviceInfoFunc pRtGetDeviceInfo;
 };
 
-}  // namespace ubsio
-}  // namespace ock
-#endif  // DL_ACL_API_H
+} // namespace ubsio
+} // namespace ock
+#endif // DL_ACL_API_H

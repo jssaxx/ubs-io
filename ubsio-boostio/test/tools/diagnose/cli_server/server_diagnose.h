@@ -47,9 +47,9 @@ private:
     static CliPrintBufFuncPtr mPrintOp;
     static CliSendBufFuncPtr mSendOp;
 };
-}
-}
-}
+} // namespace diagnose
+} // namespace bio
+} // namespace ock
 
 #ifdef __cplusplus
 extern "C" {

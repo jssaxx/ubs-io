@@ -10,14 +10,14 @@
  * See the Mulan PSL v2 for more details.
  */
 
-#include <cstring>
+#include "dl_ceph_system.h"
 #include <dlfcn.h>
+#include <cstring>
 #include "bio_config_instance.h"
 #include "bio_log.h"
 #include "bio_trace.h"
 #include "bio_tracepoint_helper.h"
 #include "underfs_config.h"
-#include "dl_ceph_system.h"
 
 namespace ock {
 namespace bio {
@@ -69,16 +69,16 @@ BResult DlCephSystem::InitOperations()
     if ((mRadosStat = reinterpret_cast<RadosStatFn>(LoadFunction("rados_stat"))) == nullptr) {
         return BIO_INNER_ERR;
     }
-    if ((mRadosNobjectsListOpen = reinterpret_cast<RadosNobjectsListOpenFn>(
-            LoadFunction("rados_nobjects_list_open"))) == nullptr) {
+    if ((mRadosNobjectsListOpen =
+             reinterpret_cast<RadosNobjectsListOpenFn>(LoadFunction("rados_nobjects_list_open"))) == nullptr) {
         return BIO_INNER_ERR;
     }
-    if ((mRadosNobjectsListNext = reinterpret_cast<RadosNobjectsListNextFn>(
-            LoadFunction("rados_nobjects_list_next"))) == nullptr) {
+    if ((mRadosNobjectsListNext =
+             reinterpret_cast<RadosNobjectsListNextFn>(LoadFunction("rados_nobjects_list_next"))) == nullptr) {
         return BIO_INNER_ERR;
     }
-    if ((mRadosNobjectsListClose = reinterpret_cast<RadosNobjectsListCloseFn>(
-            LoadFunction("rados_nobjects_list_close"))) == nullptr) {
+    if ((mRadosNobjectsListClose =
+             reinterpret_cast<RadosNobjectsListCloseFn>(LoadFunction("rados_nobjects_list_close"))) == nullptr) {
         return BIO_INNER_ERR;
     }
 
@@ -93,8 +93,8 @@ BResult DlCephSystem::LoadCephLibrary()
 
     mLibHandle = dlopen("librados.so.2", RTLD_NOW);
     if (mLibHandle == nullptr) {
-        LOG_ERROR("Failed to load librados.so.2: " << dlerror() <<
-            ". Please install ceph-common or librados2 package.");
+        LOG_ERROR("Failed to load librados.so.2: " << dlerror()
+                                                   << ". Please install ceph-common or librados2 package.");
         return BIO_UFS_IOERR;
     }
 
@@ -163,8 +163,7 @@ BResult DlCephSystem::Init()
         return BIO_UFS_IOERR;
     }
 
-    LOG_INFO("UnderFS initialize succeed, cluster:" << mCluster << ", user:" << mUser <<
-        ", pool:" << mPool << ".");
+    LOG_INFO("UnderFS initialize succeed, cluster:" << mCluster << ", user:" << mUser << ", pool:" << mPool << ".");
     mInited = true;
     return BIO_OK;
 }
@@ -296,7 +295,7 @@ BResult DlCephSystem::List(const char *prefix, std::unordered_map<std::string, D
                 LOG_ERROR("Fail to stat object " << entry << ", ret: " << ret << ".");
                 continue;
             }
-            objStat.insert({ entry, objectStat });
+            objStat.insert({entry, objectStat});
         }
     }
     mRadosNobjectsListClose(listCtx);
@@ -316,5 +315,5 @@ void DlCephSystem::LoadCephConfig()
     mPool = config.cephConfig.pools.at(0);
 }
 
-}
-}
+} // namespace bio
+} // namespace ock

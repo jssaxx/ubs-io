@@ -10,6 +10,8 @@
  * See the Mulan PSL v2 for more details.
  */
 
+#include <gtest/gtest.h>
+#include <mockcpp/mockcpp.hpp>
 #include "bdm_core.h"
 #include "bio_server.h"
 #include "bio_server_c.h"
@@ -26,8 +28,6 @@
 #include "test_wcache.h"
 #include "ut_common.h"
 #include "wcache_manager.h"
-#include <gtest/gtest.h>
-#include <mockcpp/mockcpp.hpp>
 
 using namespace ock::bio;
 using namespace ock::htracer;
@@ -72,7 +72,7 @@ int main(int argc, char *argv[])
     (void)system("sed -i 's/ubsio.cm.zk_host =.*/ubsio.cm.zk_host = 127.0.0.1:2181/g' ./ubsio_old.conf");
     (void)system("sed -i 's#ubsio.log.path = .*#ubsio.log.path = .#g' ./ubsio_old.conf");
     (void)system("sed -i 's#ubsio.underfs.root_path = .*"
-        "#ubsio.underfs.root_path = ./underfs#g' ./ubsio_old.conf");
+                 "#ubsio.underfs.root_path = ./underfs#g' ./ubsio_old.conf");
     if (DiskPathInvalid()) {
         TestDisk::Stub();
         (void)system("sed -i 's/ubsio.disk.path = .*/ubsio.disk.path = test1:test2/g' ./ubsio_old.conf");
@@ -81,7 +81,7 @@ int main(int argc, char *argv[])
     }
     (void)system("sed -i 's#ubsio.log.level = info#ubsio.log.level = debug#g' ./ubsio_old.conf");
     (void)system("sed -i 's#ubsio.underfs.ceph.cfg.path = /etc/ceph/ceph.conf"
-        "#ubsio.underfs.ceph.cfg.path = ./ceph.conf#g' ./ubsio_old.conf");
+                 "#ubsio.underfs.ceph.cfg.path = ./ceph.conf#g' ./ubsio_old.conf");
     (void)system("sed -i 's#ubsio.net.tls.enable.switch = true"
                  "#ubsio.net.tls.enable.switch = false#g' ./ubsio_old.conf");
     (void)system("touch ceph.conf");

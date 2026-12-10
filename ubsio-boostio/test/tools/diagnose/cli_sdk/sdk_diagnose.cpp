@@ -10,6 +10,9 @@
  * See the Mulan PSL v2 for more details.
  */
 
+#include "sdk_diagnose.h"
+#include <semaphore.h>
+#include <sys/resource.h>
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -19,16 +22,13 @@
 #include <cstring>
 #include <iostream>
 #include <memory>
-#include <sys/resource.h>
-#include <semaphore.h>
 #include <thread>
 #include <vector>
-#include "htracer.h"
 #include "bio_client.h"
 #include "bio_config_instance.h"
-#include "bio_lock.h"
 #include "bio_crc_util.h"
-#include "sdk_diagnose.h"
+#include "bio_lock.h"
+#include "htracer.h"
 #include "securec.h"
 
 #ifdef __cplusplus
@@ -61,7 +61,7 @@ bool IsUnsignedInteger(const std::string &value)
     }
     return true;
 }
-}
+} // namespace
 
 struct PerfTestParam {
     bool done;
@@ -73,7 +73,7 @@ struct PerfTestParam {
 };
 static std::unordered_map<std::string, ObjLocation> gLocation;
 static ReadWriteLock gLocationLock;
-static std::atomic<uint64_t> gBatchGetRunId{ 0 };
+static std::atomic<uint64_t> gBatchGetRunId{0};
 
 struct BatchGetAlignedDeleter {
     void operator()(char *ptr) const
@@ -100,8 +100,7 @@ static void FillBatchGetValue(char *value, uint32_t length, uint64_t runId, uint
     }
 }
 
-static CResult PutBatchGetPerfValue(const char *key, const char *value, uint32_t length,
-                                    const ObjLocation &location)
+static CResult PutBatchGetPerfValue(const char *key, const char *value, uint32_t length, const ObjLocation &location)
 {
     constexpr uint32_t maxRetries = 1000;
     CResult ret = RET_CACHE_ERROR;
@@ -338,7 +337,7 @@ static CResult RunBatchGetMixOnce(const std::vector<BatchGetMixKey> &keys, uint3
 
     auto getStart = std::chrono::steady_clock::now();
     auto ret = BioBatchGet(gTenantId, rawKeys.data(), batchNum, offsets.data(), lengths.data(), locations.data(),
-        valueAddrs.data(), realLengths.data(), results.data());
+                           valueAddrs.data(), realLengths.data(), results.data());
     auto getEnd = std::chrono::steady_clock::now();
     if (ret != RET_CACHE_OK) {
         (void)BioBatchGetFree(gTenantId, valueAddrs.data(), batchNum);
@@ -436,7 +435,7 @@ static void SpreadBatchGetMixKeys(std::vector<BatchGetMixKey> &keys)
 }
 
 bool ock::bio::diagnose::BioSdkCommand::mInited = false;
-void* ock::bio::diagnose::BioSdkCommand::mHandler = nullptr;
+void *ock::bio::diagnose::BioSdkCommand::mHandler = nullptr;
 CliRegCmdFuncPtr ock::bio::diagnose::BioSdkCommand::mRegOp = nullptr;
 CliUnRegCmdFuncPtr ock::bio::diagnose::BioSdkCommand::mUnRegOp = nullptr;
 CliPrintBufFuncPtr ock::bio::diagnose::BioSdkCommand::mPrintOp = nullptr;
@@ -444,7 +443,7 @@ CliSendBufFuncPtr ock::bio::diagnose::BioSdkCommand::mSendOp = nullptr;
 
 int32_t diagnose::BioSdkCommand::LoadSymbols()
 {
-    const char* soFileName = "libcli_agent.so";
+    const char *soFileName = "libcli_agent.so";
     mHandler = dlopen(soFileName, RTLD_NOW);
     if (mHandler == nullptr) {
         CLIENT_LOG_ERROR("Failed to open library() " << soFileName << " dlopen, error " << dlerror());
@@ -544,8 +543,7 @@ void diagnose::BioSdkCommand::HandleCreate(const std::vector<std::string> &cmds)
         mPrintOp("Invalid input.\n");
         return;
     }
-    CacheDescriptor desc = { tenantId, static_cast<AffinityStrategy>(affinity),
-                             static_cast<WriteStrategy>(strategy)};
+    CacheDescriptor desc = {tenantId, static_cast<AffinityStrategy>(affinity), static_cast<WriteStrategy>(strategy)};
     auto ret = BioCreateCache(desc);
     if (ret != RET_CACHE_OK) {
         mPrintOp("Create cache failed, result:%d.\n", ret);
@@ -679,14 +677,14 @@ void diagnose::BioSdkCommand::HandleGet(const std::vector<std::string> &cmds)
         return;
     }
     char *value = new char[length];
-    ObjLocation locationInfo{ location, 0 };
+    ObjLocation locationInfo{location, 0};
     uint64_t realLen = length;
     auto ret = BioGet(gTenantId, key, offset, length, locationInfo, value, &realLen);
     if (ret != RET_CACHE_OK) {
         mPrintOp("Failed to get a value, result:%d.\n", ret);
     } else {
-        mPrintOp("Get value success, key:%s, offset:%llu, length:%llu, realLen:%llu, location:%llu.\n",
-            key, offset, length, realLen, locationInfo.location[0]);
+        mPrintOp("Get value success, key:%s, offset:%llu, length:%llu, realLen:%llu, location:%llu.\n", key, offset,
+                 length, realLen, locationInfo.location[0]);
         if (fwrite(value, sizeof(char), realLen, fp) != realLen) {
             mPrintOp("fwrite value to file failed, errno:%d.\n", errno);
         }
@@ -707,8 +705,7 @@ void diagnose::BioSdkCommand::HandleList(const std::vector<std::string> &cmds)
     } else {
         mPrintOp("List all success, obj num: %lu.\n", objNum);
         for (uint32_t idx = 0; idx < objNum; idx++) {
-            mPrintOp("Object#%u: key:%s, size:%u, time:%s",
-                         idx, objs[idx].key, objs[idx].size, ctime(&objs[idx].time));
+            mPrintOp("Object#%u: key:%s, size:%u, time:%s", idx, objs[idx].key, objs[idx].size, ctime(&objs[idx].time));
         }
         BioFreeListResources(&objs, objNum);
     }
@@ -717,7 +714,7 @@ void diagnose::BioSdkCommand::HandleList(const std::vector<std::string> &cmds)
 void diagnose::BioSdkCommand::HandleNotifyUpdatePrepare(const std::vector<std::string> &cmds)
 {
     uint32_t tenantId = 0;
-        try {
+    try {
         tenantId = std::stoul(cmds[1]);
     } catch (std::exception e) {
         mPrintOp("Invalid input.\n");
@@ -734,7 +731,7 @@ void diagnose::BioSdkCommand::HandleNotifyUpdatePrepare(const std::vector<std::s
 void diagnose::BioSdkCommand::HandleNotifyUpdateFinish(const std::vector<std::string> &cmds)
 {
     uint32_t tenantId = 0;
-        try {
+    try {
         tenantId = std::stoul(cmds[1]);
     } catch (std::exception e) {
         mPrintOp("Invalid input.\n");
@@ -779,15 +776,15 @@ void diagnose::BioSdkCommand::HandleStat(const std::vector<std::string> &cmds)
         mPrintOp("Invalid input.\n");
         return;
     }
-    ObjLocation locationInfo{ location, 0 };
+    ObjLocation locationInfo{location, 0};
     ObjStat keyStat;
     auto ret = BioStat(gTenantId, key, locationInfo, &keyStat);
     if (ret != RET_CACHE_OK) {
         mPrintOp("Failed to get key stat, result:%d.\n", ret);
     } else {
         mPrintOp("Get key stat success.\n");
-        mPrintOp("key:%s, location:%lu, size:%u, time:%s\n", key, locationInfo.location[0],
-                     keyStat.size, ctime(&keyStat.time));
+        mPrintOp("key:%s, location:%lu, size:%u, time:%s\n", key, locationInfo.location[0], keyStat.size,
+                 ctime(&keyStat.time));
     }
 }
 
@@ -805,16 +802,16 @@ void diagnose::BioSdkCommand::HandleExist(const std::vector<std::string> &cmds)
         mPrintOp("Invalid input.\n");
         return;
     }
-    const char *keys[1] = { key };
-    ObjLocation locationInfo{ location, 0 };
-    ObjLocation locations[1] = { locationInfo };
-    bool existFlags[1] = { false };
+    const char *keys[1] = {key};
+    ObjLocation locationInfo{location, 0};
+    ObjLocation locations[1] = {locationInfo};
+    bool existFlags[1] = {false};
     auto ret = BioBatchExist(gTenantId, keys, locations, 1, existFlags);
     if (ret != RET_CACHE_OK) {
         mPrintOp("Failed to exist key, result:%d.\n", ret);
     } else {
         mPrintOp("Exist key success, key:%s, location:%lu, exist:%s.\n", key, locations[0].location[0],
-            existFlags[0] ? "true" : "false");
+                 existFlags[0] ? "true" : "false");
     }
 }
 
@@ -825,7 +822,7 @@ typedef struct {
 
 static void TestCallback(void *context, int32_t result)
 {
-    LoadContext* loadCtx = reinterpret_cast<LoadContext*>(context);
+    LoadContext *loadCtx = reinterpret_cast<LoadContext *>(context);
     loadCtx->result = static_cast<CResult>(result);
     sem_post(&(loadCtx->sem));
 }
@@ -851,7 +848,7 @@ void diagnose::BioSdkCommand::HandleLoad(const std::vector<std::string> &cmds)
         return;
     }
 
-    ObjLocation locationInfo{ location, 0 };
+    ObjLocation locationInfo{location, 0};
     LoadContext loadCtx;
     sem_init(&(loadCtx.sem), 0, 0);
     loadCtx.result = RET_CACHE_OK;
@@ -884,7 +881,7 @@ void diagnose::BioSdkCommand::HandleDelete(const std::vector<std::string> &cmds)
         mPrintOp("Invalid input.\n");
         return;
     }
-    ObjLocation locationInfo{ location, 0 };
+    ObjLocation locationInfo{location, 0};
     auto ret = BioDelete(gTenantId, key, locationInfo);
     if (ret != RET_CACHE_OK) {
         mPrintOp("Failed to delete, key%s, result:%d.\n", key, ret);
@@ -981,20 +978,20 @@ void diagnose::BioSdkCommand::HandleShowCacheHit(const std::vector<std::string> 
         return;
     }
 
-    double rCacheHitMemRatio = desc.wCacheTotalCount != 0 ?
-                               (double)desc.rCacheHitMemCount / (double)desc.wCacheTotalCount : 0;
-    double rCacheHitDiskRatio = desc.wCacheTotalCount != 0 ?
-                               (double)desc.rCacheHitDiskCount / (double)desc.wCacheTotalCount : 0;
-    double rCacheHitRatio = desc.wCacheTotalCount != 0 ?
-                            (double)desc.rCacheHitCount / (double)desc.wCacheTotalCount : 0;
-    double wCacheHitMemRatio = desc.wCacheHitMemCount != 0 ?
-                               (double)desc.wCacheHitMemCount / (double)desc.wCacheTotalCount : 0;
-    double wCacheHitDiskRatio = desc.wCacheHitDiskCount != 0 ?
-                               (double)desc.wCacheHitDiskCount / (double)desc.wCacheTotalCount : 0;
-    double wCacheHitRatio = desc.wCacheTotalCount != 0 ?
-                            (double)desc.wCacheHitCount / (double)desc.wCacheTotalCount : 0;
-    double backendHitRatio = desc.wCacheTotalCount != 0 ?
-                          (double)desc.backendHitCount / (double)desc.wCacheTotalCount : 0;
+    double rCacheHitMemRatio =
+        desc.wCacheTotalCount != 0 ? (double)desc.rCacheHitMemCount / (double)desc.wCacheTotalCount : 0;
+    double rCacheHitDiskRatio =
+        desc.wCacheTotalCount != 0 ? (double)desc.rCacheHitDiskCount / (double)desc.wCacheTotalCount : 0;
+    double rCacheHitRatio = desc.wCacheTotalCount != 0 ? (double)desc.rCacheHitCount / (double)desc.wCacheTotalCount :
+                                                         0;
+    double wCacheHitMemRatio =
+        desc.wCacheHitMemCount != 0 ? (double)desc.wCacheHitMemCount / (double)desc.wCacheTotalCount : 0;
+    double wCacheHitDiskRatio =
+        desc.wCacheHitDiskCount != 0 ? (double)desc.wCacheHitDiskCount / (double)desc.wCacheTotalCount : 0;
+    double wCacheHitRatio = desc.wCacheTotalCount != 0 ? (double)desc.wCacheHitCount / (double)desc.wCacheTotalCount :
+                                                         0;
+    double backendHitRatio = desc.wCacheTotalCount != 0 ? (double)desc.backendHitCount / (double)desc.wCacheTotalCount :
+                                                          0;
     double totalCacheHitRatio = rCacheHitRatio + wCacheHitRatio;
     mPrintOp("--------------------------------\n");
     mPrintOp("all node totalCacheHitRatio :%.2f%%.\n", totalCacheHitRatio * 100);
@@ -1008,20 +1005,27 @@ void diagnose::BioSdkCommand::HandleShowCacheHit(const std::vector<std::string> 
     mPrintOp("----------------------------------\n");
     for (int i = 0; i < nodeNum; i++) {
         uint16_t nodeId = nodeDesc[i].nodeId;
-        double nodeRCacheHitMemRatio = nodeDesc[i].wCacheTotalCount != 0 ?
-                                   (double)nodeDesc[i].rCacheHitMemCount / (double)nodeDesc[i].wCacheTotalCount : 0;
-        double nodeRCacheHitDiskRatio = nodeDesc[i].wCacheTotalCount != 0 ?
-                                       (double)nodeDesc[i].rCacheHitDiskCount / (double)nodeDesc[i].wCacheTotalCount : 0;
+        double nodeRCacheHitMemRatio = nodeDesc[i].wCacheTotalCount != 0 ? (double)nodeDesc[i].rCacheHitMemCount /
+                                                                               (double)nodeDesc[i].wCacheTotalCount :
+                                                                           0;
+        double nodeRCacheHitDiskRatio = nodeDesc[i].wCacheTotalCount != 0 ? (double)nodeDesc[i].rCacheHitDiskCount /
+                                                                                (double)nodeDesc[i].wCacheTotalCount :
+                                                                            0;
         double nodeRCacheHitRatio = nodeDesc[i].wCacheTotalCount != 0 ?
-                                    (double)nodeDesc[i].rCacheHitCount / (double)nodeDesc[i].wCacheTotalCount : 0;
-        double nodeWCacheHitMemRatio = nodeDesc[i].wCacheTotalCount != 0 ?
-                                       (double)nodeDesc[i].wCacheHitMemCount / (double)nodeDesc[i].wCacheTotalCount : 0;
-        double nodeWCacheHitDiskRatio = nodeDesc[i].wCacheTotalCount != 0 ?
-                                        (double)nodeDesc[i].wCacheHitDiskCount / (double)nodeDesc[i].wCacheTotalCount : 0;
+                                        (double)nodeDesc[i].rCacheHitCount / (double)nodeDesc[i].wCacheTotalCount :
+                                        0;
+        double nodeWCacheHitMemRatio = nodeDesc[i].wCacheTotalCount != 0 ? (double)nodeDesc[i].wCacheHitMemCount /
+                                                                               (double)nodeDesc[i].wCacheTotalCount :
+                                                                           0;
+        double nodeWCacheHitDiskRatio = nodeDesc[i].wCacheTotalCount != 0 ? (double)nodeDesc[i].wCacheHitDiskCount /
+                                                                                (double)nodeDesc[i].wCacheTotalCount :
+                                                                            0;
         double nodeWCacheHitRatio = nodeDesc[i].wCacheTotalCount != 0 ?
-                                    (double)nodeDesc[i].wCacheHitCount / (double)nodeDesc[i].wCacheTotalCount : 0;
+                                        (double)nodeDesc[i].wCacheHitCount / (double)nodeDesc[i].wCacheTotalCount :
+                                        0;
         double nodeBackendHitRatio = nodeDesc[i].wCacheTotalCount != 0 ?
-                                    (double)nodeDesc[i].backendHitCount / (double)nodeDesc[i].wCacheTotalCount : 0;
+                                         (double)nodeDesc[i].backendHitCount / (double)nodeDesc[i].wCacheTotalCount :
+                                         0;
         double nodeTotalCacheHitRatio = nodeRCacheHitRatio + nodeWCacheHitRatio;
         mPrintOp("node: %d totalHitCacheRatio :%.2f%%.\n", nodeId, nodeTotalCacheHitRatio * 100);
         mPrintOp("node: %d rCacheHitMemRatio :%.2f%%.\n", nodeId, nodeRCacheHitMemRatio * 100);
@@ -1049,13 +1053,12 @@ void diagnose::BioSdkCommand::HandleShowCacheResource(const std::vector<std::str
     mPrintOp("--------------------------------\n");
     for (int i = 0; i < nodeNum; i++) {
         uint16_t nodeId = nodeDesc[i].nodeId;
-        if (nodeDesc[i].rCacheMemCapacity == 0 || nodeDesc[i].rCacheDiskCapacity == 0
-            || nodeDesc[i].wCacheMemCapacity == 0 || nodeDesc[i].wCacheDiskCapacity == 0) {
+        if (nodeDesc[i].rCacheMemCapacity == 0 || nodeDesc[i].rCacheDiskCapacity == 0 ||
+            nodeDesc[i].wCacheMemCapacity == 0 || nodeDesc[i].wCacheDiskCapacity == 0) {
             mPrintOp("node Capacity is zero, nodeId:%d  rCacheMemCapacity(MB):%llu  rCacheDiskCapacity(MB):%llu \n",
-                         nodeId, nodeDesc[i].rCacheMemCapacity / NO_1048576,
-                         nodeDesc[i].rCacheDiskCapacity / NO_1048576);
+                     nodeId, nodeDesc[i].rCacheMemCapacity / NO_1048576, nodeDesc[i].rCacheDiskCapacity / NO_1048576);
             mPrintOp("wCacheMemCapacity(MB):%llu  wCacheDiskCapacity(MB):%llu \n",
-                         nodeDesc[i].wCacheMemCapacity / NO_1048576, nodeDesc[i].wCacheDiskCapacity / NO_1048576);
+                     nodeDesc[i].wCacheMemCapacity / NO_1048576, nodeDesc[i].wCacheDiskCapacity / NO_1048576);
             continue;
         }
         mPrintOp("node: %d cache resources information(MB): \n", nodeId);
@@ -1063,18 +1066,18 @@ void diagnose::BioSdkCommand::HandleShowCacheResource(const std::vector<std::str
         double rCacheMemWaterLever = (double)nodeDesc[i].rCacheMemUsedSize / (double)nodeDesc[i].rCacheMemCapacity;
         double wCacheDiskWaterLever = (double)nodeDesc[i].wCacheDiskUsedSize / (double)nodeDesc[i].wCacheDiskCapacity;
         double rCacheDiskWaterLever = (double)nodeDesc[i].rCacheDiskUsedSize / (double)nodeDesc[i].rCacheDiskCapacity;
-        mPrintOp("wCacheMemCapacity %llu   wCacheDiskCapacity %llu \n",
-                     nodeDesc[i].wCacheMemCapacity / NO_1048576, nodeDesc[i].wCacheDiskCapacity / NO_1048576);
-        mPrintOp("rCacheMemCapacity %llu   rCacheDiskCapacity %llu \n",
-                     nodeDesc[i].rCacheMemCapacity / NO_1048576, nodeDesc[i].rCacheDiskCapacity / NO_1048576);
-        mPrintOp("wCacheMemUsedSize %llu   wCacheDiskUsedSize %llu \n",
-                     nodeDesc[i].wCacheMemUsedSize / NO_1048576, nodeDesc[i].wCacheDiskUsedSize / NO_1048576);
-        mPrintOp("wCacheMemWaterLever %.4f%%   wCacheDiskWaterLever %.4f%% \n",
-                     wCacheMemWaterLever * 100, wCacheDiskWaterLever * 100);
-        mPrintOp("rCacheMemUsedSize %llu   rCacheDiskUsedSize %llu \n",
-                     nodeDesc[i].rCacheMemUsedSize / NO_1048576, nodeDesc[i].rCacheDiskUsedSize / NO_1048576);
-        mPrintOp("rCacheMemWaterLever %.4f%%   rCacheDiskWaterLever %.4f%% \n",
-                     rCacheMemWaterLever * 100, rCacheDiskWaterLever * 100);
+        mPrintOp("wCacheMemCapacity %llu   wCacheDiskCapacity %llu \n", nodeDesc[i].wCacheMemCapacity / NO_1048576,
+                 nodeDesc[i].wCacheDiskCapacity / NO_1048576);
+        mPrintOp("rCacheMemCapacity %llu   rCacheDiskCapacity %llu \n", nodeDesc[i].rCacheMemCapacity / NO_1048576,
+                 nodeDesc[i].rCacheDiskCapacity / NO_1048576);
+        mPrintOp("wCacheMemUsedSize %llu   wCacheDiskUsedSize %llu \n", nodeDesc[i].wCacheMemUsedSize / NO_1048576,
+                 nodeDesc[i].wCacheDiskUsedSize / NO_1048576);
+        mPrintOp("wCacheMemWaterLever %.4f%%   wCacheDiskWaterLever %.4f%% \n", wCacheMemWaterLever * 100,
+                 wCacheDiskWaterLever * 100);
+        mPrintOp("rCacheMemUsedSize %llu   rCacheDiskUsedSize %llu \n", nodeDesc[i].rCacheMemUsedSize / NO_1048576,
+                 nodeDesc[i].rCacheDiskUsedSize / NO_1048576);
+        mPrintOp("rCacheMemWaterLever %.4f%%   rCacheDiskWaterLever %.4f%% \n", rCacheMemWaterLever * 100,
+                 rCacheDiskWaterLever * 100);
         mPrintOp("--------------------------------\n");
     }
     BioFreeCacheResourcePtr(&nodeDesc, nodeNum);
@@ -1099,7 +1102,7 @@ void diagnose::BioSdkCommand::HandleSdkTrace(const std::vector<std::string> &cmd
     }
 }
 
-void* diagnose::BioSdkCommand::PerfTestPutImpl(void *param)
+void *diagnose::BioSdkCommand::PerfTestPutImpl(void *param)
 {
     auto *getParam = (PerfTestParam *)param;
     static std::atomic<uint32_t> sliceId(0);
@@ -1137,7 +1140,7 @@ void* diagnose::BioSdkCommand::PerfTestPutImpl(void *param)
     return nullptr;
 }
 
-void* diagnose::BioSdkCommand::PerfTestGetImpl(void *param)
+void *diagnose::BioSdkCommand::PerfTestGetImpl(void *param)
 {
     auto *getParam = (PerfTestParam *)param;
     char *value = new char[getParam->length];
@@ -1181,7 +1184,7 @@ void diagnose::BioSdkCommand::HandleBatchGet(const std::vector<std::string> &cmd
     uint32_t keyIndex = 0;
     for (uint32_t idx = 0; idx < batchNum; idx++) {
         int retKey = snprintf_s(key, sizeof(key), sizeof(key) - 1, "file_%u_%llu_%u", getpid(),
-            static_cast<unsigned long long>(runId), keyIndex);
+                                static_cast<unsigned long long>(runId), keyIndex);
         if (retKey <= 0 || static_cast<size_t>(retKey) >= sizeof(key)) {
             mPrintOp("Generate key failed, index:%u.\n", keyIndex);
             return;
@@ -1261,8 +1264,8 @@ void diagnose::BioSdkCommand::HandleBatchGet(const std::vector<std::string> &cmd
             (void)BioBatchGetFree(gTenantId, valueAddrs.data(), batchNum);
             return;
         }
-        if (BioCrcUtil::Crc32(reinterpret_cast<void*>(values[i].get()), bs) !=
-            BioCrcUtil::Crc32(reinterpret_cast<void*>(valueAddrs[i]), bs)) {
+        if (BioCrcUtil::Crc32(reinterpret_cast<void *>(values[i].get()), bs) !=
+            BioCrcUtil::Crc32(reinterpret_cast<void *>(valueAddrs[i]), bs)) {
             mPrintOp("Bio batch get fail, key:%s, crc check fail.\n", keys[i]);
             (void)BioBatchGetFree(gTenantId, valueAddrs.data(), batchNum);
             return;
@@ -1328,7 +1331,7 @@ void diagnose::BioSdkCommand::HandleBatchGetPerf(const std::vector<std::string> 
     mPrintOp("BatchGet perf prepare targets, bs:%u, batchNum:%u.\n", bs, batchNum);
     for (uint32_t i = 0; i < batchNum; ++i) {
         int keyLen = snprintf_s(key, sizeof(key), sizeof(key) - 1, "batchget_perf_%u_%llu_target_%u", getpid(),
-            static_cast<unsigned long long>(runId), i);
+                                static_cast<unsigned long long>(runId), i);
         if (keyLen <= 0 || static_cast<size_t>(keyLen) >= sizeof(key)) {
             mPrintOp("Generate target key failed, index:%u.\n", i);
             return;
@@ -1351,7 +1354,7 @@ void diagnose::BioSdkCommand::HandleBatchGetPerf(const std::vector<std::string> 
     mPrintOp("BatchGet perf write filler, size:%llu MB.\n", static_cast<unsigned long long>(fillMb));
     for (uint64_t i = 0; i < fillMb; ++i) {
         int keyLen = snprintf_s(key, sizeof(key), sizeof(key) - 1, "batchget_perf_%u_%llu_filler_%llu", getpid(),
-            static_cast<unsigned long long>(runId), static_cast<unsigned long long>(i));
+                                static_cast<unsigned long long>(runId), static_cast<unsigned long long>(i));
         if (keyLen <= 0 || static_cast<size_t>(keyLen) >= sizeof(key)) {
             mPrintOp("Generate filler key failed, index:%llu.\n", static_cast<unsigned long long>(i));
             return;
@@ -1382,7 +1385,7 @@ void diagnose::BioSdkCommand::HandleBatchGetPerf(const std::vector<std::string> 
     for (uint32_t i = 0; i < batchNum; ++i) {
         if (diskInfos[i].result != RET_CACHE_OK || diskInfos[i].count == 0 || diskInfos[i].path[0] == '\0') {
             mPrintOp("Target is not on disk, index:%u, ret:%d, count:%u.\n", i, diskInfos[i].result,
-                diskInfos[i].count);
+                     diskInfos[i].count);
             return;
         }
     }
@@ -1403,7 +1406,7 @@ void diagnose::BioSdkCommand::HandleBatchGetPerf(const std::vector<std::string> 
         std::fill(results.begin(), results.end(), 0);
         auto getStart = std::chrono::steady_clock::now();
         ret = BioBatchGet(gTenantId, keys.data(), batchNum, offsets.data(), lengths.data(), locations.data(),
-            valueAddrs.data(), realLengths.data(), results.data());
+                          valueAddrs.data(), realLengths.data(), results.data());
         auto getEnd = std::chrono::steady_clock::now();
         if (ret != RET_CACHE_OK) {
             mPrintOp("BatchGet failed, round:%u, ret:%d.\n", round, ret);
@@ -1412,7 +1415,7 @@ void diagnose::BioSdkCommand::HandleBatchGetPerf(const std::vector<std::string> 
         for (uint32_t i = 0; i < batchNum; ++i) {
             if (results[i] != RET_CACHE_OK || realLengths[i] != bs) {
                 mPrintOp("BatchGet item failed, round:%u, index:%u, ret:%d, length:%llu.\n", round, i, results[i],
-                    static_cast<unsigned long long>(realLengths[i]));
+                         static_cast<unsigned long long>(realLengths[i]));
                 (void)BioBatchGetFree(gTenantId, valueAddrs.data(), batchNum);
                 return;
             }
@@ -1438,8 +1441,8 @@ void diagnose::BioSdkCommand::HandleBatchGetPerf(const std::vector<std::string> 
         getUs.emplace_back(oneGetUs);
         freeUs.emplace_back(oneFreeUs);
         double dataMb = static_cast<double>(bs) * batchNum / bytesPerMb;
-        mPrintOp("BatchGet perf round:%u get_us:%.2f free_us:%.2f e2e_us:%.2f e2e_bw_MBps:%.2f.\n", round,
-            oneGetUs, oneFreeUs, oneGetUs + oneFreeUs, dataMb * 1000000.0 / (oneGetUs + oneFreeUs));
+        mPrintOp("BatchGet perf round:%u get_us:%.2f free_us:%.2f e2e_us:%.2f e2e_bw_MBps:%.2f.\n", round, oneGetUs,
+                 oneFreeUs, oneGetUs + oneFreeUs, dataMb * 1000000.0 / (oneGetUs + oneFreeUs));
     }
 
     double totalGetUs = 0;
@@ -1453,10 +1456,10 @@ void diagnose::BioSdkCommand::HandleBatchGetPerf(const std::vector<std::string> 
     double avgE2eUs = avgGetUs + avgFreeUs;
     double dataMb = static_cast<double>(bs) * batchNum / bytesPerMb;
     mPrintOp("BatchGet perf result bs:%u batch:%u rounds:%u fill_MB:%llu get_us:%.2f free_us:%.2f e2e_us:%.2f "
-        "get_bw_MBps:%.2f e2e_bw_MBps:%.2f key_IOPS:%.2f disk:%s.\n",
-        bs, batchNum, rounds, static_cast<unsigned long long>(fillMb), avgGetUs, avgFreeUs, avgE2eUs,
-        dataMb * 1000000.0 / avgGetUs, dataMb * 1000000.0 / avgE2eUs,
-        batchNum * 1000000.0 / avgE2eUs, diskInfos[0].path);
+             "get_bw_MBps:%.2f e2e_bw_MBps:%.2f key_IOPS:%.2f disk:%s.\n",
+             bs, batchNum, rounds, static_cast<unsigned long long>(fillMb), avgGetUs, avgFreeUs, avgE2eUs,
+             dataMb * 1000000.0 / avgGetUs, dataMb * 1000000.0 / avgE2eUs, batchNum * 1000000.0 / avgE2eUs,
+             diskInfos[0].path);
 }
 
 void diagnose::BioSdkCommand::HandleBatchGetMixPerf(const std::vector<std::string> &cmds)
@@ -1498,8 +1501,8 @@ void diagnose::BioSdkCommand::HandleBatchGetMixPerf(const std::vector<std::strin
     }
     if (bs == 0 || batchNum == 0 || batchNum > maxBatchCount || concurrency == 0 || concurrency > 64 ||
         hitPercent > 100 || rounds == 0 || fillMb == 0) {
-        mPrintOp("Invalid param, bs:%u, batch:%u, concurrency:%u, hit_percent:%u, rounds:%u, fill_MB:%llu.\n",
-            bs, batchNum, concurrency, hitPercent, rounds, static_cast<unsigned long long>(fillMb));
+        mPrintOp("Invalid param, bs:%u, batch:%u, concurrency:%u, hit_percent:%u, rounds:%u, fill_MB:%llu.\n", bs,
+                 batchNum, concurrency, hitPercent, rounds, static_cast<unsigned long long>(fillMb));
         return;
     }
 
@@ -1526,12 +1529,12 @@ void diagnose::BioSdkCommand::HandleBatchGetMixPerf(const std::vector<std::strin
     char key[MAX_KEY_SIZE];
     mPrintOp("BatchGet mix perf prepare disk targets, bs:%u, batch:%u, concurrency:%u, hit_percent:%u, "
              "cache_per_batch:%u, disk_per_batch:%u.\n",
-        bs, batchNum, concurrency, hitPercent, cacheKeysPerBatch, diskKeysPerBatch);
+             bs, batchNum, concurrency, hitPercent, cacheKeysPerBatch, diskKeysPerBatch);
     auto prepareDiskStart = std::chrono::steady_clock::now();
     for (uint32_t worker = 0; worker < concurrency; ++worker) {
         for (uint32_t i = 0; i < diskKeysPerBatch; ++i) {
-            int keyLen = snprintf_s(key, sizeof(key), sizeof(key) - 1,
-                "batchget_mix_%u_%llu_w%u_disk_%u", getpid(), static_cast<unsigned long long>(runId), worker, i);
+            int keyLen = snprintf_s(key, sizeof(key), sizeof(key) - 1, "batchget_mix_%u_%llu_w%u_disk_%u", getpid(),
+                                    static_cast<unsigned long long>(runId), worker, i);
             if (keyLen <= 0 || static_cast<size_t>(keyLen) >= sizeof(key)) {
                 mPrintOp("Generate disk key failed, worker:%u, index:%u.\n", worker, i);
                 return;
@@ -1561,7 +1564,7 @@ void diagnose::BioSdkCommand::HandleBatchGetMixPerf(const std::vector<std::strin
     auto fillerStart = std::chrono::steady_clock::now();
     for (uint64_t i = 0; i < fillMb; ++i) {
         int keyLen = snprintf_s(key, sizeof(key), sizeof(key) - 1, "batchget_mix_%u_%llu_filler_%llu", getpid(),
-            static_cast<unsigned long long>(runId), static_cast<unsigned long long>(i));
+                                static_cast<unsigned long long>(runId), static_cast<unsigned long long>(i));
         if (keyLen <= 0 || static_cast<size_t>(keyLen) >= sizeof(key)) {
             mPrintOp("Generate filler key failed, index:%llu.\n", static_cast<unsigned long long>(i));
             return;
@@ -1587,8 +1590,7 @@ void diagnose::BioSdkCommand::HandleBatchGetMixPerf(const std::vector<std::strin
     uint32_t verifiedDiskKeys = 0;
     bool diskVerifySkipped = false;
     if (!VerifyBatchGetDiskKeys(diskKeys, verifiedDiskKeys, diskVerifySkipped)) {
-        mPrintOp("BatchGet mix disk verification failed, expected:%u, verified:%u.\n", totalDiskKeys,
-            verifiedDiskKeys);
+        mPrintOp("BatchGet mix disk verification failed, expected:%u, verified:%u.\n", totalDiskKeys, verifiedDiskKeys);
         return;
     }
     if (diskVerifySkipped) {
@@ -1597,12 +1599,12 @@ void diagnose::BioSdkCommand::HandleBatchGetMixPerf(const std::vector<std::strin
 
     BatchGetMixWaterLevelGuard memHitGuard(100);
     mPrintOp("BatchGet mix perf prepare cache targets, raise wcache mem water level:%llu => 100.\n",
-        static_cast<unsigned long long>(memHitGuard.OldLevel()));
+             static_cast<unsigned long long>(memHitGuard.OldLevel()));
     auto prepareCacheStart = std::chrono::steady_clock::now();
     for (uint32_t worker = 0; worker < concurrency; ++worker) {
         for (uint32_t i = 0; i < cacheKeysPerBatch; ++i) {
-            int keyLen = snprintf_s(key, sizeof(key), sizeof(key) - 1,
-                "batchget_mix_%u_%llu_w%u_cache_%u", getpid(), static_cast<unsigned long long>(runId), worker, i);
+            int keyLen = snprintf_s(key, sizeof(key), sizeof(key) - 1, "batchget_mix_%u_%llu_w%u_cache_%u", getpid(),
+                                    static_cast<unsigned long long>(runId), worker, i);
             if (keyLen <= 0 || static_cast<size_t>(keyLen) >= sizeof(key)) {
                 mPrintOp("Generate cache key failed, worker:%u, index:%u.\n", worker, i);
                 return;
@@ -1641,14 +1643,14 @@ void diagnose::BioSdkCommand::HandleBatchGetMixPerf(const std::vector<std::strin
         if (ret != RET_CACHE_OK) {
             mPrintOp("BatchGet mix warmup failed, worker:%u, ret:%d, failed_items:%llu, first_item_ret:%d, "
                      "short_reads:%llu.\n",
-                worker, ret, static_cast<unsigned long long>(warmupStats.failedItems), warmupStats.firstItemRet,
-                static_cast<unsigned long long>(warmupStats.shortReads));
+                     worker, ret, static_cast<unsigned long long>(warmupStats.failedItems), warmupStats.firstItemRet,
+                     static_cast<unsigned long long>(warmupStats.shortReads));
             return;
         }
     }
     auto warmupEnd = std::chrono::steady_clock::now();
     mPrintOp("BatchGet mix perf warmup success, disk_verified:%u, disk_verify:%s, cache_disk_check:skipped.\n",
-        verifiedDiskKeys, diskVerifySkipped ? "skipped" : "verified");
+             verifiedDiskKeys, diskVerifySkipped ? "skipped" : "verified");
 
     sem_t startSem;
     if (sem_init(&startSem, 0, 0) != 0) {
@@ -1684,9 +1686,9 @@ void diagnose::BioSdkCommand::HandleBatchGetMixPerf(const std::vector<std::strin
         if (results[worker].ret != RET_CACHE_OK) {
             mPrintOp("BatchGet mix worker failed, worker:%u, ret:%d, finished_batches:%u, failed_items:%llu, "
                      "first_item_ret:%d, short_reads:%llu.\n",
-                worker, results[worker].ret, results[worker].batches,
-                static_cast<unsigned long long>(results[worker].failedItems), results[worker].firstItemRet,
-                static_cast<unsigned long long>(results[worker].shortReads));
+                     worker, results[worker].ret, results[worker].batches,
+                     static_cast<unsigned long long>(results[worker].failedItems), results[worker].firstItemRet,
+                     static_cast<unsigned long long>(results[worker].shortReads));
             return;
         }
         totalGetUs += results[worker].totalGetUs;
@@ -1715,35 +1717,34 @@ void diagnose::BioSdkCommand::HandleBatchGetMixPerf(const std::vector<std::strin
              "total_data_MB:%.2f disk_verified:%u disk_verify:%s cache_disk_check:skipped avg_get_us:%.2f "
              "avg_free_us:%.2f "
              "avg_e2e_us:%.2f wall_us:%.2f e2e_bw_MBps:%.2f key_IOPS:%.2f.\n",
-        bs, batchNum, concurrency, hitPercent, actualHitPercent, cacheKeysPerBatch, diskKeysPerBatch, rounds,
-        static_cast<unsigned long long>(fillMb), totalBatches, totalDataMb, verifiedDiskKeys,
-        diskVerifySkipped ? "skipped" : "verified", avgGetUs, avgFreeUs, avgE2eUs, wallUs,
-        totalDataMb * 1000000.0 / wallUs,
-        static_cast<double>(batchNum) * totalBatches * 1000000.0 / wallUs);
+             bs, batchNum, concurrency, hitPercent, actualHitPercent, cacheKeysPerBatch, diskKeysPerBatch, rounds,
+             static_cast<unsigned long long>(fillMb), totalBatches, totalDataMb, verifiedDiskKeys,
+             diskVerifySkipped ? "skipped" : "verified", avgGetUs, avgFreeUs, avgE2eUs, wallUs,
+             totalDataMb * 1000000.0 / wallUs, static_cast<double>(batchNum) * totalBatches * 1000000.0 / wallUs);
     mPrintOp("BatchGet mix result_detail failed_items:%llu first_item_ret:%d short_reads:%llu.\n",
-        static_cast<unsigned long long>(failedItems), firstItemRet, static_cast<unsigned long long>(shortReads));
+             static_cast<unsigned long long>(failedItems), firstItemRet, static_cast<unsigned long long>(shortReads));
     mPrintOp("BatchGet mix phase_us prepare_disk:%.2f filler:%.2f evict_wait:%.2f prepare_cache:%.2f "
              "warmup:%.2f run_wall:%.2f.\n",
-        prepareDiskUs, fillerUs, evictWaitUs, prepareCacheUs, warmupUs, wallUs);
+             prepareDiskUs, fillerUs, evictWaitUs, prepareCacheUs, warmupUs, wallUs);
     if (hitDelta.valid) {
         mPrintOp("BatchGet mix observed_hit query_total:%llu wcache_total:%llu wcache_hit:%llu wcache_mem:%llu "
                  "wcache_disk:%llu rcache_total:%llu rcache_hit:%llu rcache_mem:%llu rcache_disk:%llu "
                  "backend:%llu mem_hit_percent:%.2f disk_hit_percent:%.2f wcache_hit_percent:%.2f "
                  "backend_percent:%.2f.\n",
-            static_cast<unsigned long long>(hitDelta.wCacheTotalCount),
-            static_cast<unsigned long long>(hitDelta.wCacheTotalCount),
-            static_cast<unsigned long long>(hitDelta.wCacheHitCount),
-            static_cast<unsigned long long>(hitDelta.wCacheHitMemCount),
-            static_cast<unsigned long long>(hitDelta.wCacheHitDiskCount),
-            static_cast<unsigned long long>(hitDelta.rCacheTotalCount),
-            static_cast<unsigned long long>(hitDelta.rCacheHitCount),
-            static_cast<unsigned long long>(hitDelta.rCacheHitMemCount),
-            static_cast<unsigned long long>(hitDelta.rCacheHitDiskCount),
-            static_cast<unsigned long long>(hitDelta.backendHitCount),
-            BatchGetMixRatio(hitDelta.wCacheHitMemCount, hitDelta.wCacheTotalCount),
-            BatchGetMixRatio(hitDelta.wCacheHitDiskCount, hitDelta.wCacheTotalCount),
-            BatchGetMixRatio(hitDelta.wCacheHitCount, hitDelta.wCacheTotalCount),
-            BatchGetMixRatio(hitDelta.backendHitCount, hitDelta.wCacheTotalCount));
+                 static_cast<unsigned long long>(hitDelta.wCacheTotalCount),
+                 static_cast<unsigned long long>(hitDelta.wCacheTotalCount),
+                 static_cast<unsigned long long>(hitDelta.wCacheHitCount),
+                 static_cast<unsigned long long>(hitDelta.wCacheHitMemCount),
+                 static_cast<unsigned long long>(hitDelta.wCacheHitDiskCount),
+                 static_cast<unsigned long long>(hitDelta.rCacheTotalCount),
+                 static_cast<unsigned long long>(hitDelta.rCacheHitCount),
+                 static_cast<unsigned long long>(hitDelta.rCacheHitMemCount),
+                 static_cast<unsigned long long>(hitDelta.rCacheHitDiskCount),
+                 static_cast<unsigned long long>(hitDelta.backendHitCount),
+                 BatchGetMixRatio(hitDelta.wCacheHitMemCount, hitDelta.wCacheTotalCount),
+                 BatchGetMixRatio(hitDelta.wCacheHitDiskCount, hitDelta.wCacheTotalCount),
+                 BatchGetMixRatio(hitDelta.wCacheHitCount, hitDelta.wCacheTotalCount),
+                 BatchGetMixRatio(hitDelta.backendHitCount, hitDelta.wCacheTotalCount));
     } else {
         mPrintOp("BatchGet mix observed_hit unavailable.\n");
     }
@@ -1838,7 +1839,7 @@ void diagnose::BioSdkCommand::HandlePerf(const std::vector<std::string> &cmds)
     float cost_sec = stopT.tv_sec - startT.tv_sec;
     float cost_usec = stopT.tv_usec - startT.tv_usec;
     float time_use = cost_sec * 1000000U + cost_usec;
-    auto totalCount = static_cast<double>(count * ioDepth) ;
+    auto totalCount = static_cast<double>(count * ioDepth);
     auto totalSize = static_cast<double>(count * bs);
     double dataPerf = static_cast<double>(((totalSize / 1048576U) * 1000000U / time_use) * ioDepth);
     double iops = static_cast<double>(totalCount * 1000000U) / time_use;
@@ -1846,7 +1847,8 @@ void diagnose::BioSdkCommand::HandlePerf(const std::vector<std::string> &cmds)
 
     time_t rawtime;
     struct tm *timeinfo = nullptr;
-    struct tm timebuf{};
+    struct tm timebuf {
+    };
     rawtime = time(nullptr);
     timeinfo = localtime_r(&rawtime, &timebuf);
     mPrintOp("Perf Test Result: @ %s\n", asctime(timeinfo));
@@ -1909,7 +1911,7 @@ void diagnose::BioSdkCommand::BioSdkDebugProcess(int argc, char *argv[]) noexcep
     std::string cmdType = cmds[0];
     if (cmdType == "list") {
         HandleListCache();
-    }  else if (cmdType == "create") {
+    } else if (cmdType == "create") {
         if (cmds.size() != 4) {
             mPrintOp("Input parameters failed!, num:%u.\n", cmds.size());
             return;
@@ -1967,7 +1969,7 @@ void diagnose::BioSdkCommand::BioSdkDebugProcess(int argc, char *argv[]) noexcep
             return;
         }
         HandleExist(cmds);
-    }  else if (cmdType == "listall") {
+    } else if (cmdType == "listall") {
         if (gTenantId == UINT64_MAX) {
             mPrintOp("Create and open a cache first!\n");
             return;

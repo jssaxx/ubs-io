@@ -223,7 +223,8 @@ TEST_F(TestLocalEviction, recovery_cleans_only_owned_regular_temporary_files)
     system.Stop();
     Start();
     EXPECT_NE(access(orphan.c_str(), F_OK), 0);
-    struct stat status{};
+    struct stat status {
+    };
     ASSERT_EQ(lstat(link.c_str(), &status), 0);
     EXPECT_TRUE(S_ISLNK(status.st_mode));
     ASSERT_EQ(lstat(directory.c_str(), &status), 0);
@@ -497,7 +498,8 @@ TEST_F(TestLocalEviction, recovery_quarantines_truncated_value_and_key_path_mism
     ASSERT_EQ(system.Init(), BIO_OK);
     EXPECT_EQ(system.Exist("key"), BIO_NOT_EXISTS);
     EXPECT_EQ(Usage().usedBytes, 0U);
-    struct stat first{};
+    struct stat first {
+    };
     const std::string quarantined = QuarantinedPath(path);
     ASSERT_EQ(stat(quarantined.c_str(), &first), 0);
     EXPECT_EQ(static_cast<uint64_t>(first.st_size), FileBytes("key") - 1);
@@ -516,7 +518,8 @@ TEST_F(TestLocalEviction, recovery_quarantines_truncated_value_and_key_path_mism
     EXPECT_EQ(system.Exist("key"), BIO_NOT_EXISTS);
     EXPECT_EQ(system.Exist("different-key"), BIO_NOT_EXISTS);
     EXPECT_EQ(Usage().files, 0U);
-    struct stat copy{};
+    struct stat copy {
+    };
     ASSERT_EQ(stat(quarantined.c_str(), &copy), 0);
     EXPECT_EQ(copy.st_ino, first.st_ino);
     EXPECT_EQ(access((quarantined + ".1").c_str(), F_OK), 0);
@@ -563,7 +566,8 @@ TEST_F(TestLocalEviction, recovery_rejects_header_based_files_without_modifying_
     EXPECT_EQ(system.Init(), BIO_UFS_IOERR);
     EXPECT_TRUE(events.empty());
     EXPECT_EQ(Usage().files, 0U);
-    struct stat status{};
+    struct stat status {
+    };
     ASSERT_EQ(stat(path.c_str(), &status), 0);
     EXPECT_EQ(status.st_size, header.size() + value.size());
     std::ifstream file(path, std::ios::binary);
@@ -644,7 +648,8 @@ TEST(LocalFilePack, validates_key_bounds_magic_and_footer_lengths)
     EXPECT_EQ(LocalFilePack::Serialize((key + "x").c_str(), 1, metadata, metadataSize), BIO_INVALID_PARAM);
     EXPECT_EQ(LocalFilePack::Serialize("", 1, metadata, metadataSize), BIO_INVALID_PARAM);
     EXPECT_EQ(LocalFilePack::Serialize(nullptr, 1, metadata, metadataSize), BIO_INVALID_PARAM);
-    EXPECT_EQ(LocalFilePack::Serialize("key", LOCAL_FILE_MAX_VALUE_SIZE + 1, metadata, metadataSize), BIO_INVALID_PARAM);
+    EXPECT_EQ(LocalFilePack::Serialize("key", LOCAL_FILE_MAX_VALUE_SIZE + 1, metadata, metadataSize),
+              BIO_INVALID_PARAM);
     EXPECT_EQ(metadataSize, 0U);
     EXPECT_EQ(LocalFilePack::Serialize("key", 1, nullptr, metadataSize), BIO_INVALID_PARAM);
     EXPECT_EQ(LocalFilePack::Deserialize(nullptr, LOCAL_FILE_FOOTER_SIZE, decoded, size), BIO_UFS_IOERR);
@@ -759,4 +764,4 @@ TEST(LocalFileMetadataEvents, startup_deletions_are_reported_once_in_key_order)
     EXPECT_EQ(helper.mPendingLocalMetaEvents.capacity(), 0U);
 }
 
-}
+} // namespace

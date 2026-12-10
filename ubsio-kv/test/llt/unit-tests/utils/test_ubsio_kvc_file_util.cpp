@@ -27,4 +27,4 @@ TEST_F(KvTest, FileUtilityCoversManagedPaths)
     std::string oversizedPath(4097, 'x');
     EXPECT_FALSE(FileUtil::CanonicalPath(oversizedPath));
 }
-}
+} // namespace

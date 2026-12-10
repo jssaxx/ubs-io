@@ -37,11 +37,11 @@ public:
 
 private:
     BResult ReadValue(const char *key, char *value, size_t len, uint64_t off, size_t &realLen,
-        bool requireFullLength) noexcept override;
+                      bool requireFullLength) noexcept override;
 
     BResult OpenValue(const char *key, int &fd, uint64_t &valueSize) const noexcept;
 };
-}
-}
+} // namespace bio
+} // namespace ock
 
 #endif // BOOSTIO_SHAREDSYSTEM_H

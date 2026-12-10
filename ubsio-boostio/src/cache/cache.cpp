@@ -12,16 +12,16 @@
 
 #include "cache.h"
 #include <utility>
-#include "cache_flow.h"
-#include "cache_slice_operator.h"
-#include "ufs_helper.h"
-#include "flow_manager.h"
 #include "bio.h"
+#include "bio_server.h"
 #include "bio_trace.h"
 #include "bio_tracepoint_helper.h"
-#include "bio_server.h"
-#include "cm.h"
+#include "cache_flow.h"
 #include "cache_overload_ctrl.h"
+#include "cache_slice_operator.h"
+#include "cm.h"
+#include "flow_manager.h"
+#include "ufs_helper.h"
 
 namespace ock {
 namespace bio {
@@ -83,7 +83,7 @@ BResult Cache::Recover()
             ret = mWCacheManager->RecoverCache(elem.second);
             ChkTrue(ret == BIO_OK, ret, "Recover cache failed, ret:" << ret << ".");
         } else if (static_cast<uint16_t>(type) == READ_CACHE &&
-            static_cast<uint32_t>(innerType) == RCACHE_FLOW_DISK_DATA_PREFIX) {
+                   static_cast<uint32_t>(innerType) == RCACHE_FLOW_DISK_DATA_PREFIX) {
             if (!mEnableRCache) {
                 continue;
             }
@@ -129,7 +129,7 @@ BResult Cache::CreateWCache(uint64_t procId, uint16_t ptId, uint64_t ptv, uint64
     ret = mWCacheManager->CreateWCache(procId, flowId, ptId, ptv, diskId, mixDegrade);
     BIO_TRACE_END(WCACHE_TRACE_CREATE_OBJ, ret);
     ChkTrue(ret == BIO_OK, ret,
-        "Failed to create WCache, procId:" << procId << ", ptId:" << ptId << ", flowId:" << flowId << ".");
+            "Failed to create WCache, procId:" << procId << ", ptId:" << ptId << ", flowId:" << flowId << ".");
 
     return BIO_OK;
 }
@@ -140,8 +140,8 @@ BResult Cache::DestroyWCache(uint64_t procId, uint16_t ptId, uint64_t ptv, uint6
     BIO_TRACE_START(WCACHE_TRACE_DESTROY_OBJ);
     ret = mWCacheManager->DestroyWCache(procId, flowId, ptId, ptv);
     BIO_TRACE_END(WCACHE_TRACE_DESTROY_OBJ, ret);
-    LOG_TRACE("Destroy wcache finish, ret:" << ret << ", cacheId:" << procId << ", ptId:" << ptId << ", flowId:" <<
-        flowId << ".");
+    LOG_TRACE("Destroy wcache finish, ret:" << ret << ", cacheId:" << procId << ", ptId:" << ptId
+                                            << ", flowId:" << flowId << ".");
     return ret;
 }
 
@@ -215,7 +215,7 @@ BResult Cache::GetFromUnderFS(const Key &key, WCacheSlicePtr &slice, const size_
     if (LIKELY(addrVec.size() == NO_1)) {
         BIO_TRACE_START(SDK_TRACE_GET_TO_UNDERFS);
         ret = UfsHelper::Instance()->Get(key, reinterpret_cast<char *>(addrVec[0].chunkId + addrVec[0].chunkOffset),
-            length, offset);
+                                         length, offset);
         BIO_TRACE_END(SDK_TRACE_GET_TO_UNDERFS, ret);
         if (ret != BIO_OK) {
             LOG_ERROR("Failed to get from underFs failed, ret:" << ret << ", key:" << key << ", len:" << length << ".");
@@ -241,7 +241,7 @@ BResult Cache::GetFromUnderFS(const Key &key, WCacheSlicePtr &slice, const size_
 }
 
 BResult Cache::GetValueLengthFromUnderFS(const Key &key, uint64_t readLen, uint64_t offset, uint64_t &totalLen,
-    uint64_t &realLen)
+                                         uint64_t &realLen)
 {
     UfsHelper::ObjStat stat;
     BIO_TRACE_START(UFS_FLOW_TRACE_STAT);
@@ -277,7 +277,7 @@ BResult Cache::CalculateDataCrc(const SlicePtr &value, SlicePtr slice)
 }
 
 inline BResult Cache::WriteToDesSlice(const SliceWriter &sliceWriter, SlicePtr fromSlice, SlicePtr destSlice,
-    bool crcFlag, const Key &key)
+                                      bool crcFlag, const Key &key)
 {
     auto ret = sliceWriter(fromSlice, destSlice);
     if (ret != BIO_OK) {
@@ -294,7 +294,7 @@ inline BResult Cache::WriteToDesSlice(const SliceWriter &sliceWriter, SlicePtr f
 }
 
 BResult Cache::GetExternal(const Key &key, uint64_t offset, const RCacheSlicePtr &slice, const SliceWriter &sliceWriter,
-    uint64_t &realLen)
+                           uint64_t &realLen)
 {
     if (!mUfsEnable) {
         return BIO_NOT_EXISTS;
@@ -315,9 +315,9 @@ BResult Cache::GetExternal(const Key &key, uint64_t offset, const RCacheSlicePtr
         }
         BIO_TP_END;
     }
-    BIO_TP_START(GET_UNDERFS_MODIFY_REALLENGTH, &realLen, NO_60*NO_100);
+    BIO_TP_START(GET_UNDERFS_MODIFY_REALLENGTH, &realLen, NO_60 * NO_100);
     BIO_TP_END;
-    BIO_TP_START(GET_UNDERFS_MODIFY_TOTALLENGTH, &totalLen, NO_60*NO_100);
+    BIO_TP_START(GET_UNDERFS_MODIFY_TOTALLENGTH, &totalLen, NO_60 * NO_100);
     BIO_TP_END;
 
     // 2. 申请内存资源, 首先尝试从RCache中申请, 若失败则申请临时系统内存.
@@ -335,16 +335,16 @@ BResult Cache::GetExternal(const Key &key, uint64_t offset, const RCacheSlicePtr
             memAddr = aligned_alloc(NO_4096, realLen);
             ChkTrue(memAddr != nullptr, BIO_ALLOC_FAIL, "Alloc aligned memory failed, size:" << realLen << ".");
             isFromRCache = false;
-            MrInfo mrInfo = { reinterpret_cast<uint64_t>(memAddr), static_cast<uint32_t>(realLen) };
-            std::vector<FlowAddr> addrVec = { FlowAddr(mrInfo) };
+            MrInfo mrInfo = {reinterpret_cast<uint64_t>(memAddr), static_cast<uint32_t>(realLen)};
+            std::vector<FlowAddr> addrVec = {FlowAddr(mrInfo)};
             wcSlicePtr = MakeRef<WCacheSlice>(0, 0, 0, realLen, addrVec, FLOW_MEMORY);
         }
     } else {
         memAddr = aligned_alloc(NO_4096, realLen);
         ChkTrue(memAddr != nullptr, BIO_ALLOC_FAIL, "Alloc aligned memory failed, size:" << realLen << ".");
         isFromRCache = false;
-        MrInfo mrInfo = { reinterpret_cast<uint64_t>(memAddr), static_cast<uint32_t>(realLen) };
-        std::vector<FlowAddr> addrVec = { FlowAddr(mrInfo) };
+        MrInfo mrInfo = {reinterpret_cast<uint64_t>(memAddr), static_cast<uint32_t>(realLen)};
+        std::vector<FlowAddr> addrVec = {FlowAddr(mrInfo)};
         wcSlicePtr = MakeRef<WCacheSlice>(0, 0, 0, realLen, addrVec, FLOW_MEMORY);
     }
     if (wcSlicePtr == nullptr) {
@@ -365,8 +365,8 @@ BResult Cache::GetExternal(const Key &key, uint64_t offset, const RCacheSlicePtr
         if (directUnderFsRead) {
             size_t readLen = 0;
             BIO_TRACE_START(SDK_TRACE_GET_TO_UNDERFS);
-            ret = UfsHelper::Instance()->GetWithRealLen(key, reinterpret_cast<char *>(memAddr),
-                slice->GetLength(), offset, readLen);
+            ret = UfsHelper::Instance()->GetWithRealLen(key, reinterpret_cast<char *>(memAddr), slice->GetLength(),
+                                                        offset, readLen);
             BIO_TRACE_END(SDK_TRACE_GET_TO_UNDERFS, ret);
             realLen = static_cast<uint64_t>(readLen);
         } else if (isFromRCache) {
@@ -398,8 +398,8 @@ BResult Cache::GetExternal(const Key &key, uint64_t offset, const RCacheSlicePtr
                 ret = mSliceOperator.GetSliceFromSliceIO(targetSlice, slice.Get(), 0, realLen);
             }
             if (ret != BIO_OK) {
-                LOG_ERROR("Get standalone underfs read slice failed, ret:" << ret << ", key:" << key <<
-                    ", realLength:" << realLen << ".");
+                LOG_ERROR("Get standalone underfs read slice failed, ret:" << ret << ", key:" << key
+                                                                           << ", realLength:" << realLen << ".");
                 break;
             }
             ret = WriteToDesSlice(sliceWriter, sourceSlice, targetSlice, crcFlag, key);
@@ -439,7 +439,7 @@ BResult Cache::ParseKeyAddr(const Key &key, uint16_t ptId, BatchKeyAddrInfo *inf
 }
 
 BResult Cache::Get(const Key &key, uint64_t offset, const RCacheSlicePtr &slice, const SliceWriter &sliceWriter,
-    uint64_t &realLen)
+                   uint64_t &realLen)
 {
     BResult ret = BIO_INNER_ERR;
     // 1. 首先从WCache中读取数据, 对象不存在则执行步骤2.
@@ -451,15 +451,15 @@ BResult Cache::Get(const Key &key, uint64_t offset, const RCacheSlicePtr &slice,
     BIO_TP_END;
     BIO_TP_END;
     if (UNLIKELY(ret != BIO_OK && ret != BIO_NOT_EXISTS)) {
-        LOG_ERROR("Write cache get failed, ret:" << ret << ", key:" << key << ", offset:" << offset << ", length:" <<
-            (slice == nullptr ? 0 : slice->GetLength()) << ".");
+        LOG_ERROR("Write cache get failed, ret:" << ret << ", key:" << key << ", offset:" << offset
+                                                 << ", length:" << (slice == nullptr ? 0 : slice->GetLength()) << ".");
         return ret;
     }
 
     WCacheStatistic::Instance().IncTotalCount();
     if (ret == BIO_OK) {
-        LOG_DEBUG("Write cache hit, key:" << key << ", offset:" << offset << ", len:" <<
-            (slice == nullptr ? 0 : slice->GetLength()) << ".");
+        LOG_DEBUG("Write cache hit, key:" << key << ", offset:" << offset
+                                          << ", len:" << (slice == nullptr ? 0 : slice->GetLength()) << ".");
         WCacheStatistic::Instance().IncHitCount();
         return BIO_OK;
     }
@@ -472,8 +472,8 @@ BResult Cache::Get(const Key &key, uint64_t offset, const RCacheSlicePtr &slice,
         BIO_TP_END;
         BIO_TRACE_END(RCACHE_TRACE_GET, ret);
         if (UNLIKELY(ret != BIO_OK && ret != BIO_NOT_EXISTS)) {
-            LOG_ERROR("Read cache get failed, ret:" << ret << ", key:" << key << ", offset:" << offset <<
-                ", length:" << (slice == nullptr ? 0 : slice->GetLength()) << ".");
+            LOG_ERROR("Read cache get failed, ret:" << ret << ", key:" << key << ", offset:" << offset << ", length:"
+                                                    << (slice == nullptr ? 0 : slice->GetLength()) << ".");
             return ret;
         }
 
@@ -493,8 +493,8 @@ BResult Cache::Get(const Key &key, uint64_t offset, const RCacheSlicePtr &slice,
     ret = GetExternal(key, offset, slice, sliceWriter, realLen);
     BIO_TRACE_END(EXTERNAL_TRACE_GET, ret);
     if (UNLIKELY(ret != BIO_OK)) {
-        LOG_ERROR("External storage get failed, ret:" << ret << ", key:" << key << ", offset:" << offset <<
-            ", length:" << slice->GetLength() << ".");
+        LOG_ERROR("External storage get failed, ret:" << ret << ", key:" << key << ", offset:" << offset
+                                                      << ", length:" << slice->GetLength() << ".");
         return ret;
     }
     DiskStatistic::Instance().IncHitCount();
@@ -502,7 +502,7 @@ BResult Cache::Get(const Key &key, uint64_t offset, const RCacheSlicePtr &slice,
 }
 
 BResult Cache::GetWCacheBatch(const Key &key, uint64_t offset, const RCacheSlicePtr &slice,
-    const WCacheBatchSliceWriter &sliceWriter, uint64_t &realLen)
+                              const WCacheBatchSliceWriter &sliceWriter, uint64_t &realLen)
 {
     if (!CanBatchWCacheRead()) {
         return BIO_INNER_RETRY;
@@ -604,8 +604,8 @@ BResult Cache::StatUnderFsDirect(const Key &key, CacheObjStat &cacheObjStat)
     } else {
         cacheObjStat.time = stat.time;
         cacheObjStat.size = stat.size;
-        LOG_DEBUG("UnderFS stat success, key:" << key << ", size:" << cacheObjStat.size << ", time:" <<
-            cacheObjStat.time << ".");
+        LOG_DEBUG("UnderFS stat success, key:" << key << ", size:" << cacheObjStat.size
+                                               << ", time:" << cacheObjStat.time << ".");
     }
     return ret;
 }
@@ -658,9 +658,9 @@ BResult Cache::List(char *prefix, uint16_t ptId, bool force, std::unordered_map<
             if (objs.size() >= 1000U) {
                 return BIO_OK;
             }
-            LOG_DEBUG("UnderFS list success, key:" << info.first << ", size:" << info.second.size << ", time:" <<
-                info.second.time << ".");
-            objs.insert({ info.first, { info.second.size, info.second.time } });
+            LOG_DEBUG("UnderFS list success, key:" << info.first << ", size:" << info.second.size
+                                                   << ", time:" << info.second.time << ".");
+            objs.insert({info.first, {info.second.size, info.second.time}});
         }
     }
 
@@ -704,7 +704,7 @@ BResult Cache::Delete(uint16_t ptId, const Key &key)
         }
     }
 
-    if (mUfsEnable) {  // 使能underfs才去从后端删除key.
+    if (mUfsEnable) { // 使能underfs才去从后端删除key.
         BIO_TRACE_START(UFS_FLOW_TRACE_DELETE);
         ret = UfsHelper::Instance()->Delete(key);
         BIO_TRACE_END(UFS_FLOW_TRACE_DELETE, ret);
@@ -823,7 +823,7 @@ void Cache::GetCacheResources(CacheResDescription &desc, CacheType type)
         WCache::GetCacheResource(desc.memCapacity, desc.memUsedSize, desc.diskCapacity, desc.diskUsedSize);
     } else if (type == READ_CACHE) {
         if (!mEnableRCache) {
-            desc = { 0, 0, 0, 0 };
+            desc = {0, 0, 0, 0};
             return;
         }
         RCache::GetCacheResource(desc.memCapacity, desc.memUsedSize, desc.diskCapacity, desc.diskUsedSize);
@@ -835,5 +835,5 @@ BResult Cache::ProcBrokenSyncFlow(uint64_t flowId, uint64_t index, uint64_t offs
     return mWCacheManager->ProcBrokenSyncOldFlow(flowId, index, offset, needDestroy);
 }
 
-}
-}
+} // namespace bio
+} // namespace ock

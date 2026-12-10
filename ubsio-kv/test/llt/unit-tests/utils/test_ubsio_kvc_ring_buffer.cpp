@@ -108,4 +108,4 @@ TEST_F(KvTest, RingBufferBulkAndBlockingQueueUtilities)
     EXPECT_TRUE(queue.Dequeue(value));
     EXPECT_EQ(value, 2);
 }
-}
+} // namespace

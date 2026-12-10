@@ -4,10 +4,10 @@
  * ubs-io is licensed under the Mulan PSL v2.
  */
 
+#include <sys/uio.h>
 #include <array>
 #include <cstring>
 #include <vector>
-#include <sys/uio.h>
 #include "test_common.h"
 #include "ubsio_kvc_err.h"
 #include "ubsio_kvc_stream_manager.h"
@@ -81,8 +81,8 @@ TEST_F(KvTest, BioSdkStubLoadsAndCoversAllDelegates)
     uintptr_t addresses[2]{};
     uint64_t realLengths[2]{};
     int32_t results[2]{};
-    EXPECT_EQ(DlBioSdkApi::BatchGet(1, keys, 2, offsets, lengths, locations,
-                                    addresses, realLengths, results), RET_CACHE_OK);
+    EXPECT_EQ(DlBioSdkApi::BatchGet(1, keys, 2, offsets, lengths, locations, addresses, realLengths, results),
+              RET_CACHE_OK);
     EXPECT_NE(addresses[0], 0U);
     EXPECT_EQ(realLengths[1], 8U);
 
@@ -134,8 +134,8 @@ TEST_F(KvTest, AclStubCoversUnavailableLoadAndDelegates)
     EXPECT_EQ(ACLApi::AclrtFreeHost(nullptr), UBSIO_KVC_ERR);
     EXPECT_EQ(ACLApi::AclrtMemcpy(nullptr, 0, nullptr, 0, 0), UBSIO_KVC_ERR);
     EXPECT_EQ(ACLApi::AclrtMemcpyAsync(nullptr, 0, nullptr, 0, 0, nullptr), UBSIO_KVC_ERR);
-    EXPECT_EQ(ACLApi::AclrtMemcpyBatch(nullptr, nullptr, nullptr, nullptr, 0,
-                                      nullptr, nullptr, 0, nullptr), UBSIO_KVC_ERR);
+    EXPECT_EQ(ACLApi::AclrtMemcpyBatch(nullptr, nullptr, nullptr, nullptr, 0, nullptr, nullptr, 0, nullptr),
+              UBSIO_KVC_ERR);
     EXPECT_EQ(ACLApi::AclrtMemcpy2d(nullptr, 0, nullptr, 0, 0, 0, 0), UBSIO_KVC_ERR);
     EXPECT_EQ(ACLApi::AclrtMemcpy2dAsync(nullptr, 0, nullptr, 0, 0, 0, 0, nullptr), UBSIO_KVC_ERR);
     EXPECT_EQ(ACLApi::AclrtMemset(nullptr, 0, 0, 0), UBSIO_KVC_ERR);
@@ -187,8 +187,8 @@ TEST_F(KvTest, AclStubCoversUnavailableLoadAndDelegates)
     AclrtMemcpyBatchAttr attrs{};
     size_t attrIndex = 0;
     size_t failIndex = 99;
-    EXPECT_EQ(ACLApi::AclrtMemcpyBatch(dsts, maxSizes, srcs, copySizes, 1,
-                                       &attrs, &attrIndex, 1, &failIndex), UBSIO_KVC_OK);
+    EXPECT_EQ(ACLApi::AclrtMemcpyBatch(dsts, maxSizes, srcs, copySizes, 1, &attrs, &attrIndex, 1, &failIndex),
+              UBSIO_KVC_OK);
 
     int64_t info = 0;
     EXPECT_EQ(ACLApi::RtGetDeviceInfo(5, 0, 0, &info), UBSIO_KVC_OK);
@@ -218,4 +218,4 @@ TEST_F(KvTest, NdsStubCoversUnavailableAndDelegates)
     NdsApi::CleanupLibrary();
     NdsApi::CleanupLibrary();
 }
-}
+} // namespace

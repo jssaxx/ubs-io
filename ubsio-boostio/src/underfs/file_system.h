@@ -57,8 +57,7 @@ public:
 
     virtual BResult Get(const char *key, char *value, const size_t len, const uint64_t off) = 0;
 
-    virtual BResult GetWithRealLen(const char *key, char *value, const size_t len, const uint64_t off,
-        size_t &realLen)
+    virtual BResult GetWithRealLen(const char *key, char *value, const size_t len, const uint64_t off, size_t &realLen)
     {
         BResult ret = Get(key, value, len, off);
         realLen = ret == BIO_OK ? len : 0;
@@ -96,8 +95,8 @@ public:
     }
 
 protected:
-    bool mInited{ false };
+    bool mInited{false};
 };
-}
-}
+} // namespace bio
+} // namespace ock
 #endif // BOOSTIO_FILESYSTEM_H

@@ -9,6 +9,8 @@
  * IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
  */
+#include <sys/eventfd.h>
+#include <unistd.h>
 #include <atomic>
 #include <chrono>
 #include <cstdio>
@@ -18,8 +20,6 @@
 #include <string>
 #include <thread>
 #include <vector>
-#include <sys/eventfd.h>
-#include <unistd.h>
 #include "net_hcom_types.h"
 
 using namespace ock::bio;
@@ -78,21 +78,27 @@ int Receive(ubs_hcom_service_context handle, uint64_t)
     return BIO_OK;
 }
 
-int IgnoreRequest(ubs_hcom_service_context, uint64_t) { return BIO_OK; }
-int IgnoreBroken(ubs_hcom_channel, const char *, uint64_t, const char *) { return BIO_OK; }
+int IgnoreRequest(ubs_hcom_service_context, uint64_t)
+{
+    return BIO_OK;
+}
+int IgnoreBroken(ubs_hcom_channel, const char *, uint64_t, const char *)
+{
+    return BIO_OK;
+}
 
 void Configure(ubs_hcom_service service)
 {
     auto &api = HcomApi::Instance();
     api.ubs_hcom_service_set_ipmask(service, "127.0.0.0/8");
-    api.ubs_hcom_service_set_tls_opt(service, false, C_SERVICE_TLS_1_3, C_SERVICE_AES_GCM_128,
-        nullptr, nullptr, nullptr, nullptr, nullptr);
+    api.ubs_hcom_service_set_tls_opt(service, false, C_SERVICE_TLS_1_3, C_SERVICE_AES_GCM_128, nullptr, nullptr,
+                                     nullptr, nullptr, nullptr);
     api.ubs_hcom_service_register_broken_handler(service, IgnoreBroken, C_CHANNEL_BROKEN_ALL, 0);
     api.ubs_hcom_service_register_handler(service, C_SERVICE_REQUEST_RECEIVED, Receive, 0);
     api.ubs_hcom_service_register_handler(service, C_SERVICE_REQUEST_POSTED, IgnoreRequest, 0);
     api.ubs_hcom_service_register_handler(service, C_SERVICE_READWRITE_DONE, IgnoreRequest, 0);
 }
-}
+} // namespace
 
 int main(int argc, char **argv)
 {
@@ -105,8 +111,7 @@ int main(int argc, char **argv)
     std::string suffix = std::to_string(getpid());
     std::string serverName = "BIO_C_SERVER_" + suffix;
     std::string clientName = "BIO_C_CLIENT_" + suffix;
-    std::string url = shm ? "uds://BIO_C_SMOKE_" + suffix :
-        "tcp://127.0.0.1:" + std::to_string(DEFAULT_PORT);
+    std::string url = shm ? "uds://BIO_C_SMOKE_" + suffix : "tcp://127.0.0.1:" + std::to_string(DEFAULT_PORT);
     ubs_hcom_service_options options{};
     options.maxSendRecvDataSize = SEGMENT_BYTES;
     options.workerGroupThreadCount = 1;
@@ -137,17 +142,19 @@ int main(int argc, char **argv)
     NetCallResponse rsp(response, sizeof(response));
     Require(ch->Call(req, rsp) == BIO_OK, "sync RPC transport result");
     Require(rsp.errorCode == BUSINESS_ERROR && std::memcmp(request, response, sizeof(request)) == 0,
-        "sync RPC business error and cloned message");
+            "sync RPC business error and cloned message");
     std::atomic<bool> completed{false};
     NetCallResponse asyncRsp;
-    Require(ch->Call(req, asyncRsp, [&](ServiceContext &context) {
-        if (context.Result() != BIO_OK || context.ErrorCode() != BUSINESS_ERROR ||
-            context.MessageDataLen() != sizeof(request) ||
-            std::memcmp(context.MessageData(), request, sizeof(request)) != 0) {
-            failure = 1;
-        }
-        completed = true;
-    }) == BIO_OK, "async RPC submission");
+    Require(ch->Call(req, asyncRsp,
+                     [&](ServiceContext &context) {
+                         if (context.Result() != BIO_OK || context.ErrorCode() != BUSINESS_ERROR ||
+                             context.MessageDataLen() != sizeof(request) ||
+                             std::memcmp(context.MessageData(), request, sizeof(request)) != 0) {
+                             failure = 1;
+                         }
+                         completed = true;
+                     }) == BIO_OK,
+            "async RPC submission");
     auto deadline = std::chrono::steady_clock::now() + WAIT_TIMEOUT;
     while (!completed && std::chrono::steady_clock::now() < deadline) {
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
@@ -177,8 +184,8 @@ int main(int argc, char **argv)
     Require(api.ubs_hcom_service_destroy_memory_region(server, remote) == BIO_OK, "destroy remote MR");
     ubs_hcom_memory_region assigned = 0;
     std::vector<char> buffer(MEMORY_BYTES);
-    int assignResult = api.ubs_hcom_service_register_assign_memory_region(client,
-        reinterpret_cast<uintptr_t>(buffer.data()), buffer.size(), &assigned);
+    int assignResult = api.ubs_hcom_service_register_assign_memory_region(
+        client, reinterpret_cast<uintptr_t>(buffer.data()), buffer.size(), &assigned);
     if (shm) {
         // SHM can allocate shared MRs, but cannot register an arbitrary heap buffer.
         Require(assignResult != BIO_OK && assigned == 0, "SHM rejects externally assigned MR");

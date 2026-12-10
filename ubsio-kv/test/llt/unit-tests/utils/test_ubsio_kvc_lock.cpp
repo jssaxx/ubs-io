@@ -47,4 +47,4 @@ TEST_F(KvTest, LockUtilitiesCoverScopesAndModes)
     spinLock.Lock();
     spinLock.Unlock();
 }
-}
+} // namespace

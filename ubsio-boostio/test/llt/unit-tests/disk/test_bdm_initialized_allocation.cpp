@@ -13,9 +13,9 @@
 #include <algorithm>
 #include <cstring>
 #include <vector>
-#include "gtest/gtest.h"
 #include "bdm_allocator.h"
 #include "bdm_core.h"
+#include "gtest/gtest.h"
 
 namespace {
 constexpr uint64_t UNIT_CHUNK = 4096;
@@ -72,8 +72,7 @@ protected:
         if (self.failInitialization) {
             return BDM_CODE_ERR_IO;
         }
-        std::fill(self.data.begin() + chunkId * UNIT_CHUNK,
-            self.data.begin() + chunkId * UNIT_CHUNK + len, 0);
+        std::fill(self.data.begin() + chunkId * UNIT_CHUNK, self.data.begin() + chunkId * UNIT_CHUNK + len, 0);
         return BDM_CODE_OK;
     }
 
@@ -90,13 +89,14 @@ TEST_F(TestInitializedAllocation, initialize_before_persisting_split_and_exact_a
     for (uint64_t size : {UNIT_CHUNK, 7 * UNIT_CHUNK}) {
         events.clear();
         uint64_t chunkId = UINT64_MAX;
-        ASSERT_EQ(BdmAllocatorAllocChunkWithInit(allocator, 77, 0, size, &chunkId,
-            Initialize, reinterpret_cast<uintptr_t>(this)), BDM_CODE_OK);
+        ASSERT_EQ(BdmAllocatorAllocChunkWithInit(allocator, 77, 0, size, &chunkId, Initialize,
+                                                 reinterpret_cast<uintptr_t>(this)),
+                  BDM_CODE_OK);
         ASSERT_GE(events.size(), 2U);
         EXPECT_EQ(events.front(), 'Z');
         EXPECT_TRUE(std::all_of(events.begin() + 1, events.end(), [](char event) { return event == 'M'; }));
-        EXPECT_TRUE(std::all_of(data.begin() + chunkId * UNIT_CHUNK,
-            data.begin() + chunkId * UNIT_CHUNK + size, [](char byte) { return byte == 0; }));
+        EXPECT_TRUE(std::all_of(data.begin() + chunkId * UNIT_CHUNK, data.begin() + chunkId * UNIT_CHUNK + size,
+                                [](char byte) { return byte == 0; }));
     }
     uint64_t total = 0, used = 0;
     ASSERT_EQ(BdmAllocatorGetCap(allocator, &total, &used), BDM_CODE_OK);
@@ -108,8 +108,9 @@ TEST_F(TestInitializedAllocation, initialization_failure_preserves_free_range_an
     auto before = metadata;
     failInitialization = true;
     uint64_t chunkId = UINT64_MAX;
-    EXPECT_EQ(BdmAllocatorAllocChunkWithInit(allocator, 77, 0, UNIT_CHUNK, &chunkId,
-        Initialize, reinterpret_cast<uintptr_t>(this)), BDM_CODE_ERR_IO);
+    EXPECT_EQ(BdmAllocatorAllocChunkWithInit(allocator, 77, 0, UNIT_CHUNK, &chunkId, Initialize,
+                                             reinterpret_cast<uintptr_t>(this)),
+              BDM_CODE_ERR_IO);
     EXPECT_EQ(metadata, before);
     EXPECT_EQ(events, std::vector<char>({'Z'}));
     EXPECT_EQ(chunkId, UINT64_MAX);
@@ -118,8 +119,9 @@ TEST_F(TestInitializedAllocation, initialization_failure_preserves_free_range_an
     EXPECT_EQ(used, 0U);
 
     failInitialization = false;
-    ASSERT_EQ(BdmAllocatorAllocChunkWithInit(allocator, 77, 0, UNIT_CHUNK, &chunkId,
-        Initialize, reinterpret_cast<uintptr_t>(this)), BDM_CODE_OK);
+    ASSERT_EQ(BdmAllocatorAllocChunkWithInit(allocator, 77, 0, UNIT_CHUNK, &chunkId, Initialize,
+                                             reinterpret_cast<uintptr_t>(this)),
+              BDM_CODE_OK);
     EXPECT_EQ(chunkId, 0U);
 }
 
@@ -139,4 +141,4 @@ TEST_F(TestInitializedAllocation, normal_allocation_and_restore_do_not_initializ
     EXPECT_EQ(size, UNIT_CHUNK);
     EXPECT_TRUE(std::all_of(data.begin(), data.end(), [](char byte) { return byte == 'X'; }));
 }
-}
+} // namespace

@@ -14,8 +14,8 @@
 #include <cstring>
 #include <string>
 
-#include "gtest/gtest.h"
 #include "file_system_factory.h"
+#include "gtest/gtest.h"
 #include "local_system.h"
 #include "underfs_config.h"
 
@@ -78,7 +78,7 @@ std::shared_ptr<FileSystem> CreateLocal()
 {
     return FileSystemFactory::CreateFileSystem(BIO_UNDERFS_LOCAL);
 }
-}
+} // namespace
 
 TEST(TestUnderFsLocal, factory_uses_local_posix_backend)
 {
@@ -133,13 +133,13 @@ TEST(TestUnderFsLocal, crud_with_aligned_and_unaligned_io)
     const char *unalignedValue = "unaligned-value";
     const size_t unalignedLength = std::strlen(unalignedValue);
     ASSERT_EQ(fileSystem->Put(unalignedKey, unalignedValue, unalignedLength), BIO_OK);
-    char unalignedRead[64] = { 0 };
+    char unalignedRead[64] = {0};
     ASSERT_EQ(fileSystem->Get(unalignedKey, unalignedRead, unalignedLength, 0), BIO_OK);
     EXPECT_STREQ(unalignedRead, unalignedValue);
 
     const char *replacement = "replacement-value";
     ASSERT_EQ(fileSystem->Put(unalignedKey, replacement, std::strlen(replacement)), BIO_OK);
-    char existingRead[64] = { 0 };
+    char existingRead[64] = {0};
     ASSERT_EQ(fileSystem->Get(unalignedKey, existingRead, unalignedLength, 0), BIO_OK);
     EXPECT_STREQ(existingRead, unalignedValue);
 
@@ -173,7 +173,7 @@ TEST(TestUnderFsLocal, data_is_visible_after_restart)
         auto fileSystem = CreateLocal();
         ASSERT_NE(fileSystem, nullptr);
         ASSERT_EQ(fileSystem->Init(), BIO_OK);
-        char readBuffer[64] = { 0 };
+        char readBuffer[64] = {0};
         ASSERT_EQ(fileSystem->Get(key, readBuffer, std::strlen(value), 0), BIO_OK);
         EXPECT_STREQ(readBuffer, value);
         EXPECT_EQ(fileSystem->Delete(key), BIO_OK);

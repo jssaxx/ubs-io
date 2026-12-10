@@ -7,9 +7,9 @@
 #ifndef UBSIO_KV_UT_TEST_COMMON_H
 #define UBSIO_KV_UT_TEST_COMMON_H
 
+#include <gtest/gtest.h>
 #include <cstdlib>
 #include <string>
-#include <gtest/gtest.h>
 #include "dl_acl_api.h"
 #include "dl_biosdk_api.h"
 #include "stub_control.h"

@@ -10,18 +10,18 @@
  * See the Mulan PSL v2 for more details.
  */
 
+#include "ubsio_nds_manager.h"
 #include <unistd.h>
+#include <algorithm>
 #include <cerrno>
 #include <cstdlib>
 #include <cstring>
-#include <algorithm>
 #include <limits>
 #include <new>
 #include <numeric>
 #include <vector>
-#include "ubsio_kvc_log.h"
 #include "dl_biosdk_api.h"
-#include "ubsio_nds_manager.h"
+#include "ubsio_kvc_log.h"
 
 using namespace ock::ubsio;
 using namespace ock::ubsio::nds;
@@ -91,8 +91,7 @@ KvcError NdsManager::Initialize(int device) noexcept
     }
 
     // Close the pooled contexts before the dynamically loaded facade's static objects are destroyed.
-    if (InitializeIoContextPool(1) != UBSIO_KVC_OK ||
-        std::atexit([] { NdsManager::Instance().UnInitialize(); }) != 0) {
+    if (InitializeIoContextPool(1) != UBSIO_KVC_OK || std::atexit([] { NdsManager::Instance().UnInitialize(); }) != 0) {
         LOG_ERROR("Nds io context pool initialization or exit registration failed.");
         DestroyIoContextPool();
         NdsApi::DriverClose();
@@ -268,7 +267,7 @@ KvcError NdsManager::UnRegisterMemory(const void *addr, size_t length) noexcept
     }
     const auto address = reinterpret_cast<uintptr_t>(addr);
     auto entry = std::find_if(registeredRanges.begin(), registeredRanges.end(),
-        [address](const MemoryRange &range) { return range.addr == address; });
+                              [address](const MemoryRange &range) { return range.addr == address; });
     if (entry == registeredRanges.end()) {
         return UBSIO_KVC_ERR;
     }
@@ -343,20 +342,23 @@ void NdsManager::SubmitReads(std::vector<NDSfileIOParams_t> &requests, const Loc
             if (accepted < 0 || accepted > window) {
                 LOG_ERROR("Nds batch submit failed, expected:" << window << ", ret:" << accepted);
                 healthy = false;
-                break;  // Destroy drains any operations whose acceptance is uncertain.
+                break; // Destroy drains any operations whose acceptance is uncertain.
             }
             submitted += static_cast<size_t>(accepted);
             inflight += static_cast<size_t>(accepted);
             if (accepted == 0) {
                 LOG_ERROR("Nds batch partial submit, expected:" << window << ", ret:" << accepted);
-                healthy = false;  // Reap the accepted prefix; do not retry unknown failures.
+                healthy = false; // Reap the accepted prefix; do not retry unknown failures.
             }
         }
         if (inflight == 0) {
             break;
         }
-        struct timespec timeout{NDS_IO_TIMEOUT_SEC, 0};
-        const int reaped = NdsApi::GetBatchEvents(slot->ctx, 1, static_cast<unsigned>(inflight), events.data(), &timeout);
+        struct timespec timeout {
+            NDS_IO_TIMEOUT_SEC, 0
+        };
+        const int reaped =
+            NdsApi::GetBatchEvents(slot->ctx, 1, static_cast<unsigned>(inflight), events.data(), &timeout);
         if (reaped <= 0 || static_cast<size_t>(reaped) > inflight) {
             LOG_ERROR("Nds batch getevents failed or timed out, inflight:" << inflight << ", ret:" << reaped);
             healthy = false;
@@ -381,8 +383,8 @@ void NdsManager::SubmitReads(std::vector<NDSfileIOParams_t> &requests, const Loc
                 if (static_cast<size_t>(event.ret) == expected) {
                     result = UBSIO_KVC_OK;
                 } else {
-                    LOG_ERROR("Nds batch completion length mismatch, cb index:" << cookie <<
-                              ", expected:" << expected << ", ret:" << event.ret);
+                    LOG_ERROR("Nds batch completion length mismatch, cb index:" << cookie << ", expected:" << expected
+                                                                                << ", ret:" << event.ret);
                     healthy = false;
                 }
             } else if (IsDirectUnavailable(event.ret)) {
@@ -403,8 +405,8 @@ void NdsManager::SubmitReads(std::vector<NDSfileIOParams_t> &requests, const Loc
     ReleaseIoContext(slot);
 }
 
-void NdsManager::ReadLocalFiles(const LocalFileRead *items, const int *fds, const uint64_t *devices,
-                                size_t count, int *results)
+void NdsManager::ReadLocalFiles(const LocalFileRead *items, const int *fds, const uint64_t *devices, size_t count,
+                                int *results)
 {
     std::shared_lock<std::shared_mutex> lock(memoryMutex);
     using FileHandle = std::unique_ptr<void, decltype(&NdsApi::DeregisterFileHandle)>;

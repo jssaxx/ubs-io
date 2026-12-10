@@ -10,14 +10,14 @@
  * See the Mulan PSL v2 for more details.
  */
 
-#include "ubsio_kvc_log.h"
-#include "dl_acl_api.h"
 #include "ubsio_kvc_stream_manager.h"
+#include "dl_acl_api.h"
+#include "ubsio_kvc_log.h"
 
 namespace ock {
 namespace ubsio {
 
-void* KvcStreamManager::stream_ = nullptr;
+void *KvcStreamManager::stream_ = nullptr;
 std::mutex KvcStreamManager::mutex_;
 
 int32_t KvcStreamManager::InitAclStream(int32_t deviceId)
@@ -31,7 +31,7 @@ int32_t KvcStreamManager::InitAclStream(int32_t deviceId)
         LOG_ERROR("Set device failed, device id:" << deviceId);
         return UBSIO_KVC_ERR;
     }
-    
+
     uint32_t aclStreamFastLaunch = 1U;
     uint32_t aclStreamFastSync = 2U;
     ret = ACLApi::AclrtCreateStreamWithConfig(&stream_, 0, aclStreamFastLaunch | aclStreamFastSync);
@@ -53,10 +53,10 @@ void KvcStreamManager::DestroyAclStream()
     stream_ = nullptr;
 }
 
-void* KvcStreamManager::GetAclStream()
+void *KvcStreamManager::GetAclStream()
 {
     return stream_;
 }
 
-}
-}
+} // namespace ubsio
+} // namespace ock

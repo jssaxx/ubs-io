@@ -13,13 +13,14 @@
 #ifndef UBSIO_KVC_H
 #define UBSIO_KVC_H
 
-#include <stdint.h>
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 
 #ifndef UBSIO_KV_SESSION_LIMITS_DEFINED
 #define UBSIO_KV_SESSION_LIMITS_DEFINED
-enum {
+enum
+{
     UBSIO_KV_MAX_SESSION_BYTES = 128,
     UBSIO_KV_SESSION_BUFFER_SIZE = UBSIO_KV_MAX_SESSION_BYTES + 1
 };
@@ -34,7 +35,8 @@ extern "C" {
 
 #ifndef UBSIO_UNDERFS_TYPE_DEFINED
 #define UBSIO_UNDERFS_TYPE_DEFINED
-typedef enum {
+typedef enum
+{
     UBSIO_UNDERFS_NONE = 0,
     UBSIO_UNDERFS_CEPH = 1,
     UBSIO_UNDERFS_HDFS = 2,
@@ -98,7 +100,8 @@ typedef struct {
 
 #ifndef UBSIO_META_EVENT_C_DEFINED
 #define UBSIO_META_EVENT_C_DEFINED
-typedef enum {
+typedef enum
+{
     UBSIO_META_RECOVER_C = 0,
     UBSIO_META_DELETE_C = 1,
 } UbsioMetaEventTypeC;
@@ -218,7 +221,7 @@ int32_t UbsioKvCacheUnregisterMem(void *addr, size_t length);
  * @return 0 if successful
  */
 int32_t UbsioKvCachePut(const char *key, void *buf, size_t length, uint32_t flags,
-    const char *session UBSIO_OPTIONAL_SESSION);
+                        const char *session UBSIO_OPTIONAL_SESSION);
 
 /**
  * @brief Put multiple data objects into UBS-IO KV Cache
@@ -233,14 +236,8 @@ int32_t UbsioKvCachePut(const char *key, void *buf, size_t length, uint32_t flag
  * @param sessions       [in] Optional array matching keysCount; NULL or empty entries use ordinary mode
  * @return 0 if successful
  */
-int32_t UbsioKvCacheBatchPut(const char **keys,
-                             uint32_t keysCount,
-                             void **bufs,
-                             size_t *lengths,
-                             int *results,
-                             uint32_t flags,
-                             const char *const *sessions UBSIO_OPTIONAL_SESSION);
-
+int32_t UbsioKvCacheBatchPut(const char **keys, uint32_t keysCount, void **bufs, size_t *lengths, int *results,
+                             uint32_t flags, const char *const *sessions UBSIO_OPTIONAL_SESSION);
 
 /**
  * @brief Get data of object by key from UBS-IO KV Cache
@@ -266,11 +263,7 @@ int32_t UbsioKvCacheGet(const char *key, void *buf, size_t length, uint32_t flag
  * @param flags          [in] Optional flags, reserved
  * @return 0 if successful
  */
-int32_t UbsioKvCacheBatchGet(const char **keys,
-                             uint32_t keysCount,
-                             void **bufs,
-                             size_t *lengths,
-                             int *results,
+int32_t UbsioKvCacheBatchGet(const char **keys, uint32_t keysCount, void **bufs, size_t *lengths, int *results,
                              uint32_t flags);
 
 /**
@@ -286,8 +279,8 @@ int32_t UbsioKvCacheBatchGet(const char **keys,
  * @return 0 if the batch was processed
  */
 int32_t UbsioKvCacheBatchGetDirect(const char *const *keys, uint32_t keysCount, const uint8_t *ownerSlots,
-                                 void *const *const *buffers, const size_t *const *lengths,
-                                 const uint32_t *iovCounts, int *results);
+                                   void *const *const *buffers, const size_t *const *lengths, const uint32_t *iovCounts,
+                                   int *results);
 
 /**
  * @brief Determine whether the key is within the UBS-IO KV Cache
@@ -348,7 +341,8 @@ int32_t UbsioKvCacheGetLength(const char *key, size_t *length, uint32_t flags);
  * @param flags            [in] Flags for the operation
  * @return 0 if successfully, positive value if error happens
  */
-int32_t UbsioKvCacheBatchGetLength(const char **keys, uint32_t keysCount, size_t *lengths, int32_t *results, uint32_t flags);
+int32_t UbsioKvCacheBatchGetLength(const char **keys, uint32_t keysCount, size_t *lengths, int32_t *results,
+                                   uint32_t flags);
 
 /**
  * @brief Query metadata for multiple keys from the UBS-IO KV Cache
@@ -365,7 +359,7 @@ int32_t UbsioKvCacheBatchGetLength(const char **keys, uint32_t keysCount, size_t
  * @return 0 if the batch request is processed successfully, positive value if a batch-level error occurs
  */
 int32_t UbsioKvCacheBatchStat(const char **keys, uint32_t keysCount, UbsioKvBatchStat *stats, uint32_t flags,
-    char *const *sessions UBSIO_OPTIONAL_SESSION);
+                              char *const *sessions UBSIO_OPTIONAL_SESSION);
 
 /**
  * @brief Free shm address within the UBS-IO KV Cache

@@ -300,7 +300,7 @@ TEST_F(KvTest, PublicApiMapsBioFailures)
     EXPECT_FALSE(UbsioKvCacheExist("key", 0));
     EXPECT_EQ(UbsioKvCacheGetLength("key", &length, 0), UBSIO_KVC_ERR);
 }
-}
+} // namespace
 
 extern "C" void FakeBioSetUnderFsType(BioUnderFsType type);
 

@@ -81,14 +81,13 @@ public:
         return functions.destroyBatch ? functions.destroyBatch(batch) : -ENOSYS;
     }
 
-    static int SubmitBatch(NDSfileBatchHandle_t batch, unsigned nr,
-                           const NDSfileIOParams_t *params, unsigned flags)
+    static int SubmitBatch(NDSfileBatchHandle_t batch, unsigned nr, const NDSfileIOParams_t *params, unsigned flags)
     {
         return functions.submitBatch ? functions.submitBatch(batch, nr, params, flags) : -ENOSYS;
     }
 
-    static int GetBatchEvents(NDSfileBatchHandle_t batch, unsigned minNr, unsigned nr,
-                              NDSfileIOEvents_t *events, struct timespec *timeout) noexcept;
+    static int GetBatchEvents(NDSfileBatchHandle_t batch, unsigned minNr, unsigned nr, NDSfileIOEvents_t *events,
+                              struct timespec *timeout) noexcept;
 
 private:
     struct Functions {

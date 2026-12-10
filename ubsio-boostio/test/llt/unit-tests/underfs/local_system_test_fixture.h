@@ -15,37 +15,37 @@
 #ifndef BOOSTIO_LOCAL_SYSTEM_TEST_FIXTURE_H
 #define BOOSTIO_LOCAL_SYSTEM_TEST_FIXTURE_H
 
+#include <dirent.h>
+#include <fcntl.h>
+#include <ftw.h>
+#include <gtest/gtest.h>
+#include <sys/stat.h>
+#include <sys/statvfs.h>
+#include <sys/syscall.h>
+#include <unistd.h>
 #include <array>
 #include <atomic>
 #include <cerrno>
 #include <chrono>
-#include <condition_variable>
 #include <climits>
+#include <condition_variable>
 #include <cstdlib>
 #include <cstring>
-#include <dirent.h>
 #include <fstream>
 #include <functional>
 #include <future>
 #include <memory>
 #include <mutex>
-#include <unordered_map>
-#include <utility>
 #include <thread>
 #include <type_traits>
+#include <unordered_map>
+#include <utility>
 #include <vector>
-#include <fcntl.h>
-#include <ftw.h>
-#include <sys/stat.h>
-#include <sys/statvfs.h>
-#include <sys/syscall.h>
-#include <unistd.h>
-#include <gtest/gtest.h>
-#include "mockcpp/mockcpp.hpp"
-#include "underfs_config.h"
-#include "underfs_c.h"
-#include "bio_log.h"
 #include "bio_lock.h"
+#include "bio_log.h"
+#include "mockcpp/mockcpp.hpp"
+#include "underfs_c.h"
+#include "underfs_config.h"
 
 #define private public
 #define protected public
@@ -125,10 +125,12 @@ protected:
         config.underFsType = std::is_same<System, SharedSystem>::value ? BIO_UNDERFS_SHARED : BIO_UNDERFS_LOCAL;
         config.localConfig.rootPath = root;
         config.localConfig.checkIntervalSeconds = 3600;
-        system.SetMetaEventCallback([](void *context, UfsLocalMetaEventType type, const char *key) {
-            auto *self = static_cast<TestPosixSystem *>(context);
-            self->events.emplace_back(type, key);
-        }, this);
+        system.SetMetaEventCallback(
+            [](void *context, UfsLocalMetaEventType type, const char *key) {
+                auto *self = static_cast<TestPosixSystem *>(context);
+                self->events.emplace_back(type, key);
+            },
+            this);
     }
 
     void TearDown() override
@@ -141,9 +143,9 @@ protected:
         spaceGate = nullptr;
         UnderFsConfig::Initialize(original);
         if (!root.empty()) {
-            nftw(root.c_str(), [](const char *path, const struct stat *, int, struct FTW *) {
-                return remove(path);
-            }, 16, FTW_DEPTH | FTW_PHYS);
+            nftw(
+                root.c_str(), [](const char *path, const struct stat *, int, struct FTW *) { return remove(path); }, 16,
+                FTW_DEPTH | FTW_PHYS);
         }
     }
 
@@ -156,9 +158,11 @@ protected:
     UnderFsConfigInfo MakeCConfig() const noexcept
     {
         const auto &local = config.localConfig;
-        return {UnderFsTypeName(config.underFsType), {"", "", "", ""}, {"", ""},
-            {local.rootPath.c_str(), local.slotIndex, local.deviceCount,
-                FileEvictionPolicyName(local.evictionPolicy), local.checkIntervalSeconds}};
+        return {UnderFsTypeName(config.underFsType),
+                {"", "", "", ""},
+                {"", ""},
+                {local.rootPath.c_str(), local.slotIndex, local.deviceCount,
+                 FileEvictionPolicyName(local.evictionPolicy), local.checkIntervalSeconds}};
     }
 
     void Write(const char *key, char value, time_t age)
@@ -214,8 +218,8 @@ protected:
                 return ret;
             }
             std::vector<EvictionCandidate> candidates;
-            ret = policy->TakeCandidates(policy->Size(),
-                [](const FileRecord &) noexcept { return true; }, candidates);
+            ret = policy->TakeCandidates(
+                policy->Size(), [](const FileRecord &) noexcept { return true; }, candidates);
             if (ret != BIO_OK) {
                 return ret;
             }
@@ -247,8 +251,9 @@ protected:
         std::lock_guard<std::mutex> capacity(system.mEvictionMutex);
         std::vector<std::string> keys;
         std::vector<EvictionCandidate> candidates;
-        EXPECT_EQ(system.mEvictionPolicy->TakeCandidates(system.mEvictionPolicy->Size(),
-            [](const FileRecord &) noexcept { return true; }, candidates), BIO_OK);
+        EXPECT_EQ(system.mEvictionPolicy->TakeCandidates(
+                      system.mEvictionPolicy->Size(), [](const FileRecord &) noexcept { return true; }, candidates),
+                  BIO_OK);
         for (const auto &file : candidates) {
             keys.push_back(file.key);
         }
@@ -262,7 +267,7 @@ protected:
     {
         std::lock_guard<std::mutex> capacity(system.mEvictionMutex);
         return {system.mUsedBytes, system.mReservedBytes,
-            system.mEvictionPolicy == nullptr ? 0 : system.mEvictionPolicy->Size()};
+                system.mEvictionPolicy == nullptr ? 0 : system.mEvictionPolicy->Size()};
     }
 
     bool Contains(const std::string &key) const
@@ -288,6 +293,6 @@ protected:
 using TestLocalEviction = TestPosixSystem<LocalSystem>;
 using TestSharedSystem = TestPosixSystem<SharedSystem>;
 
-}
+} // namespace local_system_test
 
 #endif

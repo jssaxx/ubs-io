@@ -4,11 +4,11 @@
  * ubs-io is licensed under the Mulan PSL v2.
  */
 
+#include <sched.h>
+#include <unistd.h>
 #include <atomic>
 #include <future>
-#include <sched.h>
 #include <stdexcept>
-#include <unistd.h>
 #include "test_common.h"
 #include "ubsio_kvc_execution.h"
 
@@ -70,41 +70,49 @@ TEST_F(KvTest, ExecutorRunsTasksAndHandlesLifecycle)
 
 TEST_F(KvTest, ExecutorHandlesFullQueueWithoutLeakingTasks)
 {
-    EXPECT_EXIT({
-        alarm(10);
-        auto executor = ExecutorService::Create(1, 1);
-        if (executor == nullptr || !executor->Start()) {
-            _exit(1);
-        }
-        std::atomic<bool> started{false};
-        std::promise<void> release;
-        auto gate = release.get_future().share();
-        if (!executor->Execute([&]() { started = true; gate.wait(); })) {
-            _exit(2);
-        }
-        while (!started.load()) {
-            std::this_thread::yield();
-        }
-        std::atomic<int> completed{0};
-        RunnablePtr queued = MakeRef<Runnable>([&]() { ++completed; });
-        RunnablePtr rejected = MakeRef<Runnable>([]() {});
-        if (queued == nullptr || rejected == nullptr || !executor->Execute(queued)) {
-            _exit(3);
-        }
-        if (executor->Execute(rejected) || rejected->GetRef() != 1) {
-            _exit(4);
-        }
+    EXPECT_EXIT(
+        {
+            alarm(10);
+            auto executor = ExecutorService::Create(1, 1);
+            if (executor == nullptr || !executor->Start()) {
+                _exit(1);
+            }
+            std::atomic<bool> started{false};
+            std::promise<void> release;
+            auto gate = release.get_future().share();
+            if (!executor->Execute([&]() {
+                    started = true;
+                    gate.wait();
+                })) {
+                _exit(2);
+            }
+            while (!started.load()) {
+                std::this_thread::yield();
+            }
+            std::atomic<int> completed{0};
+            RunnablePtr queued = MakeRef<Runnable>([&]() { ++completed; });
+            RunnablePtr rejected = MakeRef<Runnable>([]() {});
+            if (queued == nullptr || rejected == nullptr || !executor->Execute(queued)) {
+                _exit(3);
+            }
+            if (executor->Execute(rejected) || rejected->GetRef() != 1) {
+                _exit(4);
+            }
 
-        std::thread releaser([&]() { usleep(10000); release.set_value(); });
-        executor->Stop();
-        releaser.join();
-        if (completed != 1 || queued->GetRef() != 1) {
-            _exit(5);
-        }
-        executor->Stop();
-        executor = nullptr;
-        _exit(0);
-    }, testing::ExitedWithCode(0), "");
+            std::thread releaser([&]() {
+                usleep(10000);
+                release.set_value();
+            });
+            executor->Stop();
+            releaser.join();
+            if (completed != 1 || queued->GetRef() != 1) {
+                _exit(5);
+            }
+            executor->Stop();
+            executor = nullptr;
+            _exit(0);
+        },
+        testing::ExitedWithCode(0), "");
 }
 
 TEST_F(KvTest, ExecutorCanStopAfterQueueInitializationFails)
@@ -116,4 +124,4 @@ TEST_F(KvTest, ExecutorCanStopAfterQueueInitializationFails)
     executor->Stop();
     executor = nullptr;
 }
-}
+} // namespace

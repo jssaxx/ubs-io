@@ -31,11 +31,11 @@
  * Serialize emits [key][footer]; the file I/O path writes value before this metadata.
  */
 
+#include "local_file_pack.h"
 #include <cstring>
-#include "securec.h"
 #include "bio_def.h"
 #include "bio_log.h"
-#include "local_file_pack.h"
+#include "securec.h"
 
 namespace ock {
 namespace bio {
@@ -46,9 +46,9 @@ constexpr size_t KEY_SIZE_OFFSET = MAGIC_SIZE;
 constexpr size_t KEY_SIZE_BYTES = sizeof(uint16_t);
 constexpr size_t VALUE_SIZE_OFFSET = KEY_SIZE_OFFSET + KEY_SIZE_BYTES;
 static_assert(VALUE_SIZE_OFFSET + sizeof(uint32_t) == LOCAL_FILE_FOOTER_SIZE,
-    "Local file footer must contain exactly 11 encoded bytes.");
+              "Local file footer must contain exactly 11 encoded bytes.");
 static_assert(LOCAL_FILE_MAX_KEY_SIZE <= UINT16_MAX, "Local file key length must fit in two bytes.");
-}
+} // namespace
 
 void LocalFilePack::EncodeInteger(char *target, uint64_t value, size_t bytes) noexcept
 {
@@ -70,21 +70,21 @@ BResult LocalFilePack::Serialize(const char *key, uint64_t valueSize, char *meta
 {
     metadataSize = 0;
     if (UNLIKELY(key == nullptr || metadata == nullptr || valueSize > LOCAL_FILE_MAX_VALUE_SIZE)) {
-        LOG_ERROR("Serialize local file metadata failed, invalid input, keyNull:" << (key == nullptr) <<
-            ", metadataNull:" << (metadata == nullptr) << ", valueSize:" << valueSize <<
-            ", maxValueSize:" << LOCAL_FILE_MAX_VALUE_SIZE << ".");
+        LOG_ERROR("Serialize local file metadata failed, invalid input, keyNull:"
+                  << (key == nullptr) << ", metadataNull:" << (metadata == nullptr) << ", valueSize:" << valueSize
+                  << ", maxValueSize:" << LOCAL_FILE_MAX_VALUE_SIZE << ".");
         return BIO_INVALID_PARAM;
     }
     const size_t keySize = strnlen(key, LOCAL_FILE_MAX_KEY_SIZE + 1);
     if (UNLIKELY(keySize == 0 || keySize > LOCAL_FILE_MAX_KEY_SIZE)) {
-        LOG_ERROR("Serialize local file metadata failed, invalid keySize:" << keySize <<
-            ", maxKeySize:" << LOCAL_FILE_MAX_KEY_SIZE << ".");
+        LOG_ERROR("Serialize local file metadata failed, invalid keySize:" << keySize << ", maxKeySize:"
+                                                                           << LOCAL_FILE_MAX_KEY_SIZE << ".");
         return BIO_INVALID_PARAM;
     }
     const auto keyCopyResult = memcpy_s(metadata, keySize, key, keySize);
     if (UNLIKELY(keyCopyResult != EOK)) {
-        LOG_ERROR("Serialize local file metadata failed to copy key, keySize:" << keySize <<
-            ", ret:" << keyCopyResult << ".");
+        LOG_ERROR("Serialize local file metadata failed to copy key, keySize:" << keySize << ", ret:" << keyCopyResult
+                                                                               << ".");
         return BIO_INNER_ERR;
     }
     char *footer = metadata + keySize;
@@ -100,27 +100,28 @@ BResult LocalFilePack::Serialize(const char *key, uint64_t valueSize, char *meta
 }
 
 BResult LocalFilePack::Deserialize(const char *metadata, size_t metadataSize, std::string &key,
-    uint64_t &valueSize) noexcept
+                                   uint64_t &valueSize) noexcept
 {
     if (UNLIKELY(metadata == nullptr || metadataSize < LOCAL_FILE_FOOTER_SIZE ||
-        metadataSize > LOCAL_FILE_MAX_METADATA_SIZE)) {
-        LOG_ERROR("Deserialize local file metadata failed, invalid input, metadataNull:" << (metadata == nullptr) <<
-            ", metadataSize:" << metadataSize << ", footerSize:" << LOCAL_FILE_FOOTER_SIZE <<
-            ", maxMetadataSize:" << LOCAL_FILE_MAX_METADATA_SIZE << ".");
+                 metadataSize > LOCAL_FILE_MAX_METADATA_SIZE)) {
+        LOG_ERROR("Deserialize local file metadata failed, invalid input, metadataNull:"
+                  << (metadata == nullptr) << ", metadataSize:" << metadataSize << ", footerSize:"
+                  << LOCAL_FILE_FOOTER_SIZE << ", maxMetadataSize:" << LOCAL_FILE_MAX_METADATA_SIZE << ".");
         return BIO_UFS_IOERR;
     }
     const char *footer = metadata + metadataSize - LOCAL_FILE_FOOTER_SIZE;
     if (UNLIKELY(memcmp(footer, MAGIC, MAGIC_SIZE) != 0)) {
-        LOG_ERROR("Deserialize local file metadata failed, footer magic mismatch, metadataSize:" << metadataSize << ".");
+        LOG_ERROR("Deserialize local file metadata failed, footer magic mismatch, metadataSize:" << metadataSize
+                                                                                                 << ".");
         return BIO_UFS_IOERR;
     }
     const uint64_t keySize = DecodeInteger(footer + KEY_SIZE_OFFSET, KEY_SIZE_BYTES);
     const uint64_t length = DecodeInteger(footer + VALUE_SIZE_OFFSET, sizeof(uint32_t));
     if (UNLIKELY(keySize == 0 || keySize > LOCAL_FILE_MAX_KEY_SIZE ||
-        keySize > metadataSize - LOCAL_FILE_FOOTER_SIZE)) {
-        LOG_ERROR("Deserialize local file metadata failed, invalid keySize:" << keySize <<
-            ", maxKeySize:" << LOCAL_FILE_MAX_KEY_SIZE <<
-            ", availableKeyBytes:" << metadataSize - LOCAL_FILE_FOOTER_SIZE << ".");
+                 keySize > metadataSize - LOCAL_FILE_FOOTER_SIZE)) {
+        LOG_ERROR("Deserialize local file metadata failed, invalid keySize:"
+                  << keySize << ", maxKeySize:" << LOCAL_FILE_MAX_KEY_SIZE
+                  << ", availableKeyBytes:" << metadataSize - LOCAL_FILE_FOOTER_SIZE << ".");
         return BIO_UFS_IOERR;
     }
     const char *keyData = footer - keySize;
@@ -132,5 +133,5 @@ BResult LocalFilePack::Deserialize(const char *metadata, size_t metadataSize, st
     valueSize = length;
     return BIO_OK;
 }
-}
-}
+} // namespace bio
+} // namespace ock

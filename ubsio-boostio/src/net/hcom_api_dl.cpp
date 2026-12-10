@@ -9,8 +9,8 @@
  * IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
  */
-#include <dlfcn.h>
 #include "hcom_api_dl.h"
+#include <dlfcn.h>
 #include "net_log.h"
 
 namespace ock {
@@ -34,12 +34,12 @@ bool HcomApi::Load()
         return false;
     }
     bool complete = true;
-#define BIO_HCOM_RESOLVE(name) \
-    dlerror(); \
-    name = reinterpret_cast<decltype(name)>(dlsym(handle, #name)); \
-    if (name == nullptr) { \
+#define BIO_HCOM_RESOLVE(name)                                           \
+    dlerror();                                                           \
+    name = reinterpret_cast<decltype(name)>(dlsym(handle, #name));       \
+    if (name == nullptr) {                                               \
         NET_LOG_ERROR("Missing HCOM C symbol " #name ": " << dlerror()); \
-        complete = false; \
+        complete = false;                                                \
     }
     BIO_HCOM_API_FUNCTIONS(BIO_HCOM_RESOLVE)
 #undef BIO_HCOM_RESOLVE
@@ -53,5 +53,5 @@ bool HcomApi::Load()
     handle_ = handle;
     return true;
 }
-}
-}
+} // namespace bio
+} // namespace ock

@@ -10,30 +10,30 @@
  * See the Mulan PSL v2 for more details.
  */
 
+#include <algorithm>
+#include <array>
 #include <cerrno>
+#include <chrono>
 #include <climits>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <algorithm>
-#include <array>
-#include <chrono>
 #include <new>
 #include <tuple>
 
+#include <dirent.h>
+#include <dlfcn.h>
 #include <fcntl.h>
+#include <sys/file.h>
 #include <sys/stat.h>
+#include <sys/statvfs.h>
 #include <sys/types.h>
 #include <sys/uio.h>
 #include <unistd.h>
-#include <dlfcn.h>
-#include <dirent.h>
-#include <sys/file.h>
-#include <sys/statvfs.h>
 
 #include "bio_log.h"
-#include "bio_types.h"
 #include "bio_trace.h"
+#include "bio_types.h"
 #include "underfs_config.h"
 
 #include "local_system.h"
@@ -176,7 +176,7 @@ bool IsHashPart(const std::string &name, size_t length) noexcept
 }
 
 bool IsRecoveryTemporaryFile(const std::string &name, const std::string &firstName,
-    const std::string &secondName) noexcept
+                             const std::string &secondName) noexcept
 {
     constexpr size_t prefixSize = sizeof(TEMPORARY_FILE_PREFIX) - 1;
     constexpr size_t suffixSize = sizeof(TEMPORARY_FILE_TEMPLATE) - 1;
@@ -191,7 +191,7 @@ bool IsRecoveryTemporaryFile(const std::string &name, const std::string &firstNa
     }
     return std::all_of(name.begin() + prefixSize + SHA256_HEX_SIZE + 1, name.end(), [](char character) noexcept {
         return (character >= '0' && character <= '9') || (character >= 'A' && character <= 'Z') ||
-            (character >= 'a' && character <= 'z');
+               (character >= 'a' && character <= 'z');
     });
 }
 
@@ -205,12 +205,12 @@ bool ExceedsLimit(uint64_t used, uint64_t additional, uint64_t limit) noexcept
     return used > limit || additional > limit - used;
 }
 
-BResult AddRecoveryFile(FileIndex &index, std::string &key, const std::string &firstName,
-    const std::string &secondName, uint64_t bytes) noexcept
+BResult AddRecoveryFile(FileIndex &index, std::string &key, const std::string &firstName, const std::string &secondName,
+                        uint64_t bytes) noexcept
 {
     FileRecord record{firstName + "/" + secondName, bytes};
     const auto inserted = index.emplace(std::piecewise_construct, std::forward_as_tuple(std::move(key)),
-        std::forward_as_tuple(std::move(record)));
+                                        std::forward_as_tuple(std::move(record)));
     return inserted.second ? BIO_OK : BIO_UFS_IOERR;
 }
 
@@ -218,7 +218,8 @@ BResult QuarantineRecoveryFile(int directory, const std::string &name) noexcept
 {
     const std::string prefix = CORRUPT_FILE_PREFIX + name;
     std::string target = prefix;
-    struct stat existing{};
+    struct stat existing {
+    };
     // Recovery holds the exclusive slot lock. Keep earlier quarantined copies of the same key.
     for (uint64_t suffix = 1; fstatat(directory, target.c_str(), &existing, AT_SYMLINK_NOFOLLOW) == 0; ++suffix) {
         target = prefix + "." + std::to_string(suffix);
@@ -233,9 +234,14 @@ BResult QuarantineRecoveryFile(int directory, const std::string &name) noexcept
 
 class ScopedFileDelete {
 public:
-    ScopedFileDelete(FileEvictionPolicy &policy, uint64_t &usedBytes,
-        const EvictionCandidate *files, size_t count = 1) noexcept
-        : mPolicy(policy), mUsedBytes(usedBytes), mFiles(files), mCount(count) {}
+    ScopedFileDelete(FileEvictionPolicy &policy, uint64_t &usedBytes, const EvictionCandidate *files,
+                     size_t count = 1) noexcept
+        : mPolicy(policy),
+          mUsedBytes(usedBytes),
+          mFiles(files),
+          mCount(count)
+    {
+    }
     ScopedFileDelete(const ScopedFileDelete &) = delete;
     ScopedFileDelete &operator=(const ScopedFileDelete &) = delete;
     ~ScopedFileDelete() noexcept
@@ -251,8 +257,8 @@ public:
             }
         }
         if (UNLIKELY(failures != 0)) {
-            LOG_ERROR("Restore local UnderFS eviction metadata failed, files:" << failures <<
-                ", ret:" << result << ".");
+            LOG_ERROR("Restore local UnderFS eviction metadata failed, files:" << failures << ", ret:" << result
+                                                                               << ".");
         }
     }
     void Commit() noexcept
@@ -260,6 +266,7 @@ public:
         mUsedBytes -= mFiles[mCompleted].record.sizeBytes;
         ++mCompleted;
     }
+
 private:
     FileEvictionPolicy &mPolicy;
     uint64_t &mUsedBytes;
@@ -267,7 +274,7 @@ private:
     size_t mCount;
     size_t mCompleted{0};
 };
-}
+} // namespace
 
 LocalSystem::~LocalSystem() noexcept
 {
@@ -325,7 +332,7 @@ BResult LocalSystem::InitializeFileSystem() noexcept
         return BIO_INVALID_PARAM;
     }
 
-    char canonicalPath[PATH_MAX] = { 0 };
+    char canonicalPath[PATH_MAX] = {0};
     if (UNLIKELY(realpath(config.rootPath.c_str(), canonicalPath) == nullptr)) {
         LOG_ERROR("Resolve local underfs root path failed, errno:" << errno << ".");
         return BIO_UFS_IOERR;
@@ -335,7 +342,7 @@ BResult LocalSystem::InitializeFileSystem() noexcept
     const bool local = underFs.underFsType == BIO_UNDERFS_LOCAL;
     if (local) {
         if (UNLIKELY(config.deviceCount == 0 || config.deviceCount > DEVICE_SIZE ||
-            config.slotIndex >= config.deviceCount)) {
+                     config.slotIndex >= config.deviceCount)) {
             return BIO_INVALID_PARAM;
         }
         dataRoot = SlotDirectory(mStorageRoot, config.slotIndex);
@@ -350,7 +357,8 @@ BResult LocalSystem::InitializeFileSystem() noexcept
         return ret;
     }
     if (local) {
-        struct stat slotStat{};
+        struct stat slotStat {
+        };
         if (UNLIKELY(lstat(dataRoot.c_str(), &slotStat) != 0 || !S_ISDIR(slotStat.st_mode))) {
             LOG_ERROR("local underfs slot path is not a directory, errno:" << errno << ".");
             return BIO_UFS_IOERR;
@@ -437,10 +445,11 @@ BResult LocalSystem::PutValue(const char *key, const char *value, size_t len, ch
         return BIO_NOT_READY;
     }
     const size_t keySize = key == nullptr ? 0 : strnlen(key, LOCAL_FILE_MAX_KEY_SIZE + 1);
-    if (UNLIKELY(keySize == 0 || keySize > LOCAL_FILE_MAX_KEY_SIZE ||
-        (value == nullptr && len != 0) || len > LOCAL_FILE_MAX_VALUE_SIZE)) {
-        LOG_ERROR("Invalid local underfs put size, keySize:" << keySize << ", valueSize:" << len <<
-            ", maxKeySize:" << LOCAL_FILE_MAX_KEY_SIZE << ", maxValueSize:" << LOCAL_FILE_MAX_VALUE_SIZE << ".");
+    if (UNLIKELY(keySize == 0 || keySize > LOCAL_FILE_MAX_KEY_SIZE || (value == nullptr && len != 0) ||
+                 len > LOCAL_FILE_MAX_VALUE_SIZE)) {
+        LOG_ERROR("Invalid local underfs put size, keySize:" << keySize << ", valueSize:" << len
+                                                             << ", maxKeySize:" << LOCAL_FILE_MAX_KEY_SIZE
+                                                             << ", maxValueSize:" << LOCAL_FILE_MAX_VALUE_SIZE << ".");
         return BIO_INVALID_PARAM;
     }
     const size_t fileBytes = len + keySize + LOCAL_FILE_FOOTER_SIZE;
@@ -497,8 +506,8 @@ BResult LocalSystem::PutValue(const char *key, const char *value, size_t len, ch
     if (UNLIKELY(ret != BIO_OK)) {
         return ret;
     }
-    committed.record.leaf = hashHex.substr(0, LEVEL_ONE_HEX_SIZE) + "/" +
-        hashHex.substr(LEVEL_ONE_HEX_SIZE, LEVEL_TWO_HEX_SIZE);
+    committed.record.leaf =
+        hashHex.substr(0, LEVEL_ONE_HEX_SIZE) + "/" + hashHex.substr(LEVEL_ONE_HEX_SIZE, LEVEL_TWO_HEX_SIZE);
     std::string finalPath;
     for (uint32_t attempt = 0; attempt < MAX_WRITE_ATTEMPTS; ++attempt) {
         bool outOfSpace = false;
@@ -545,7 +554,7 @@ BResult LocalSystem::Get(const char *key, char *value, const size_t len, const u
 }
 
 BResult LocalSystem::GetWithRealLen(const char *key, char *value, const size_t len, const uint64_t off,
-    size_t &realLen) noexcept
+                                    size_t &realLen) noexcept
 {
     realLen = 0;
     ReadLocker<ReadWriteLock> lifecycle(&mLifecycleLock);
@@ -559,11 +568,11 @@ bool LocalSystem::IsDirectIoAligned(const char *value, size_t len, uint64_t off)
 {
     uintptr_t address = reinterpret_cast<uintptr_t>(value);
     return address % LOCAL_FILE_IO_ALIGNMENT == 0 && len % LOCAL_FILE_IO_ALIGNMENT == 0 &&
-        off % LOCAL_FILE_IO_ALIGNMENT == 0;
+           off % LOCAL_FILE_IO_ALIGNMENT == 0;
 }
 
 BResult LocalSystem::ReadValue(const char *key, char *value, size_t len, uint64_t off, size_t &realLen,
-    bool requireFullLength) noexcept
+                               bool requireFullLength) noexcept
 {
     realLen = 0;
     if (UNLIKELY(off > IO_MAX_LEN || len > IO_MAX_LEN - off)) {
@@ -606,8 +615,8 @@ BResult LocalSystem::ReadValue(const char *key, char *value, size_t len, uint64_
         ret = BIO_UFS_IOERR;
     }
     if (UNLIKELY(ret == BIO_OK && requireFullLength && realLen != len)) {
-        LOG_ERROR("local underfs read length is insufficient, readLength:" << realLen << ", expectedLength:" <<
-            len << ".");
+        LOG_ERROR("local underfs read length is insufficient, readLength:" << realLen << ", expectedLength:" << len
+                                                                           << ".");
         return BIO_READ_EXCEED;
     }
     return ret;
@@ -620,7 +629,7 @@ BResult LocalSystem::Delete(const char *key) noexcept
         return BIO_NOT_READY;
     }
     if (UNLIKELY(key == nullptr || key[0] == '\0' ||
-        strnlen(key, LOCAL_FILE_MAX_KEY_SIZE + 1) > LOCAL_FILE_MAX_KEY_SIZE)) {
+                 strnlen(key, LOCAL_FILE_MAX_KEY_SIZE + 1) > LOCAL_FILE_MAX_KEY_SIZE)) {
         return BIO_INVALID_PARAM;
     }
     // Serialize detached-key reuse with write admission and background eviction until unlink completes.
@@ -695,7 +704,7 @@ BResult LocalSystem::List(const char *prefix, std::unordered_map<std::string, Ob
 BResult LocalSystem::BuildHash(const char *key, std::string &hashHex) const noexcept
 {
     if (UNLIKELY(key == nullptr || key[0] == '\0' ||
-        strnlen(key, LOCAL_FILE_MAX_KEY_SIZE + 1) > LOCAL_FILE_MAX_KEY_SIZE)) {
+                 strnlen(key, LOCAL_FILE_MAX_KEY_SIZE + 1) > LOCAL_FILE_MAX_KEY_SIZE)) {
         return BIO_INVALID_PARAM;
     }
     std::array<unsigned char, SHA256_SIZE> hash{};
@@ -720,10 +729,10 @@ BResult LocalSystem::BuildHash(const char *key, std::string &hashHex) const noex
 }
 
 BResult LocalSystem::LookupFile(const char *key, std::string &filePath, uint64_t &valueSize,
-    FileReference &reference) noexcept
+                                FileReference &reference) noexcept
 {
     if (UNLIKELY(key == nullptr || key[0] == '\0' ||
-        strnlen(key, LOCAL_FILE_MAX_KEY_SIZE + 1) > LOCAL_FILE_MAX_KEY_SIZE)) {
+                 strnlen(key, LOCAL_FILE_MAX_KEY_SIZE + 1) > LOCAL_FILE_MAX_KEY_SIZE)) {
         return BIO_INVALID_PARAM;
     }
     if (UNLIKELY(mEvictionPolicy == nullptr)) {
@@ -754,13 +763,13 @@ BResult LocalSystem::LookupFile(const char *key, std::string &filePath, uint64_t
 BResult LocalSystem::ReadFileMetadata(int fd, std::string &key, uint64_t &valueSize, bool &corrupt) const noexcept
 {
     corrupt = false;
-    struct stat status{};
+    struct stat status {
+    };
     if (UNLIKELY(fstat(fd, &status) != 0 || !S_ISREG(status.st_mode) || status.st_size < 0)) {
         return BIO_UFS_IOERR;
     }
     const uint64_t fileSize = static_cast<uint64_t>(status.st_size);
-    if (fileSize > LOCAL_FILE_FOOTER_SIZE &&
-        fileSize <= LOCAL_FILE_MAX_VALUE_SIZE + LOCAL_FILE_MAX_METADATA_SIZE) {
+    if (fileSize > LOCAL_FILE_FOOTER_SIZE && fileSize <= LOCAL_FILE_MAX_VALUE_SIZE + LOCAL_FILE_MAX_METADATA_SIZE) {
         char metadata[LOCAL_FILE_MAX_METADATA_SIZE];
         const size_t metadataSize = static_cast<size_t>(std::min<uint64_t>(fileSize, sizeof(metadata)));
         size_t readSize = 0;
@@ -825,7 +834,7 @@ std::string LocalSystem::BuildLeafPath(const std::string &hashHex) const noexcep
 std::string LocalSystem::BuildLeafPath(const std::string &root, const std::string &hashHex)
 {
     return root + "/" + hashHex.substr(0, LEVEL_ONE_HEX_SIZE) + "/" +
-        hashHex.substr(LEVEL_ONE_HEX_SIZE, LEVEL_TWO_HEX_SIZE);
+           hashHex.substr(LEVEL_ONE_HEX_SIZE, LEVEL_TWO_HEX_SIZE);
 }
 
 std::string LocalSystem::BuildFilePath(const std::string &leafPath, const std::string &hashHex) const noexcept
@@ -839,7 +848,7 @@ std::string LocalSystem::BuildTemporaryPath(const std::string &leafPath, const s
 }
 
 BResult LocalSystem::CreateValueTemporaryFile(const std::string &hashHex, std::string &leafPath,
-    std::string &temporaryPath, int32_t &fd, bool &outOfSpace) const noexcept
+                                              std::string &temporaryPath, int32_t &fd, bool &outOfSpace) const noexcept
 {
     leafPath = BuildLeafPath(hashHex);
     temporaryPath = BuildTemporaryPath(leafPath, hashHex);
@@ -856,8 +865,8 @@ BResult LocalSystem::CreateValueTemporaryFile(const std::string &hashHex, std::s
     return CreateTemporaryFile(temporaryPath, fd, false, outOfSpace);
 }
 
-BResult LocalSystem::CreateTemporaryFile(std::string &temporaryPath, int32_t &fd,
-    bool allowMissingDirectory, bool &outOfSpace) const noexcept
+BResult LocalSystem::CreateTemporaryFile(std::string &temporaryPath, int32_t &fd, bool allowMissingDirectory,
+                                         bool &outOfSpace) const noexcept
 {
     BIO_TRACE_START(UFS_TRACE_PUT_CREAT);
     fd = mkostemp(&temporaryPath[0], O_CLOEXEC);
@@ -875,7 +884,7 @@ BResult LocalSystem::CreateTemporaryFile(std::string &temporaryPath, int32_t &fd
 }
 
 BResult LocalSystem::EnsureLeafDirectory(const std::string &hashHex, std::string &leafPath,
-    bool &outOfSpace) const noexcept
+                                         bool &outOfSpace) const noexcept
 {
     BResult ret = EnsureDirectory(mRootPath, outOfSpace);
     if (UNLIKELY(ret != BIO_OK)) {
@@ -911,8 +920,8 @@ BResult LocalSystem::EnsureDirectory(const std::string &path, bool &outOfSpace) 
 }
 
 BResult LocalSystem::WriteTemporaryValue(const std::string &hashHex, const char *value, size_t fileSize,
-    size_t alignedSize, std::string &temporaryPath, std::string &finalPath, bool &outOfSpace,
-    const char *tail, size_t tailSize) const noexcept
+                                         size_t alignedSize, std::string &temporaryPath, std::string &finalPath,
+                                         bool &outOfSpace, const char *tail, size_t tailSize) const noexcept
 {
     outOfSpace = false;
     std::string leafPath;
@@ -925,7 +934,7 @@ BResult LocalSystem::WriteTemporaryValue(const std::string &hashHex, const char 
     finalPath = BuildFilePath(leafPath, hashHex);
     BIO_TRACE_START(UFS_TRACE_PUT_WRITE);
     int32_t writeError = tailSize == 0 ? WriteAlignedFile(fd, value, fileSize, alignedSize) :
-        WriteWithTail(fd, value, fileSize, tail, tailSize);
+                                         WriteWithTail(fd, value, fileSize, tail, tailSize);
     if (writeError == 0 && alignedSize != 0) {
         // Publish the file only after its data and extent metadata are ready for XDS.
         writeError = SyncFileData(fd);
@@ -947,7 +956,7 @@ BResult LocalSystem::WriteTemporaryValue(const std::string &hashHex, const char 
 }
 
 BResult LocalSystem::PublishFile(const std::string &temporaryPath, const std::string &finalPath,
-    bool &outOfSpace) const noexcept
+                                 bool &outOfSpace) const noexcept
 {
     BIO_TRACE_START(UFS_TRACE_PUT_RENAME);
     const int32_t ret = rename(temporaryPath.c_str(), finalPath.c_str());
@@ -974,7 +983,7 @@ BResult LocalSystem::DeleteFile(const std::string &filePath) const noexcept
 }
 
 BResult LocalSystem::ReadAvailable(int32_t fd, char *value, size_t len, uint64_t off, size_t &realLen,
-    bool useDirectIo) const noexcept
+                                   bool useDirectIo) const noexcept
 {
     realLen = 0;
     while (realLen < len) {
@@ -984,8 +993,8 @@ BResult LocalSystem::ReadAvailable(int32_t fd, char *value, size_t len, uint64_t
             continue;
         }
         if (UNLIKELY(readLen < 0)) {
-            LOG_ERROR("Read local underfs value failed, errno:" << errorCode << ", readLength:" << realLen <<
-                ", total:" << len << ".");
+            LOG_ERROR("Read local underfs value failed, errno:" << errorCode << ", readLength:" << realLen
+                                                                << ", total:" << len << ".");
             return BIO_UFS_IOERR;
         }
         if (readLen == 0) {
@@ -1024,8 +1033,8 @@ BResult LocalSystem::CleanupTemporaryFile(const std::string &temporaryPath) cons
 BResult LocalSystem::InitializeEviction() noexcept
 {
     const auto &config = UnderFsConfig::Instance()->GetUnderFsConfig().localConfig;
-    if (UNLIKELY(config.evictionPolicy != FileEvictionPolicyType::LRU ||
-        config.checkIntervalSeconds == 0 || config.checkIntervalSeconds > 3600)) {
+    if (UNLIKELY(config.evictionPolicy != FileEvictionPolicyType::LRU || config.checkIntervalSeconds == 0 ||
+                 config.checkIntervalSeconds > 3600)) {
         return BIO_INVALID_PARAM;
     }
     mRootFd = open(mRootPath.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW);
@@ -1059,17 +1068,18 @@ BResult LocalSystem::InitializeEviction() noexcept
         return ret;
     }
     mEvictionThread = std::thread(&LocalSystem::EvictionLoop, this);
-    LOG_INFO("Local UnderFS eviction enabled, capacity:" << mCapacityBytes <<
-        ", slotIndex:" << config.slotIndex << ", deviceCount:" << mDeviceCount <<
-        ", filesystemCapacityPercent:" << FILESYSTEM_CAPACITY_PERCENT <<
-        ", highWaterLevel:" << EVICTION_HIGH_WATER_LEVEL <<
-        ", evictionKeyPercent:" << 100 / EVICTION_KEY_COUNT_DIVISOR << ", policy:lru.");
+    LOG_INFO("Local UnderFS eviction enabled, capacity:"
+             << mCapacityBytes << ", slotIndex:" << config.slotIndex << ", deviceCount:" << mDeviceCount
+             << ", filesystemCapacityPercent:" << FILESYSTEM_CAPACITY_PERCENT
+             << ", highWaterLevel:" << EVICTION_HIGH_WATER_LEVEL
+             << ", evictionKeyPercent:" << 100 / EVICTION_KEY_COUNT_DIVISOR << ", policy:lru.");
     return BIO_OK;
 }
 
 BResult LocalSystem::GetFileSystemSpace(uint64_t &total, uint64_t &available) const noexcept
 {
-    struct statvfs space{};
+    struct statvfs space {
+    };
     BIO_TRACE_START(UFS_TRACE_OBTAIN_SPACE);
     if (UNLIKELY(fstatvfs(mRootFd, &space) != 0)) {
         const int32_t errorCode = errno;
@@ -1087,8 +1097,8 @@ BResult LocalSystem::GetFileSystemSpace(uint64_t &total, uint64_t &available) co
     return BIO_OK;
 }
 
-BResult LocalSystem::CollectLeafFiles(int firstFd, const std::string &firstName,
-    FileIndex &index, uint64_t &used, bool cleanupFiles) const noexcept
+BResult LocalSystem::CollectLeafFiles(int firstFd, const std::string &firstName, FileIndex &index, uint64_t &used,
+                                      bool cleanupFiles) const noexcept
 {
     ScopedDirectory second(openat(firstFd, ".", O_RDONLY | O_DIRECTORY | O_CLOEXEC));
     if (UNLIKELY(second.value == nullptr)) {
@@ -1136,7 +1146,8 @@ BResult LocalSystem::CollectLeafFiles(int firstFd, const std::string &firstName,
                 name.compare(LEVEL_ONE_HEX_SIZE, LEVEL_TWO_HEX_SIZE, secondName) != 0) {
                 continue;
             }
-            struct stat status{};
+            struct stat status {
+            };
             if (fstatat(dirfd(leaf.value), name.c_str(), &status, AT_SYMLINK_NOFOLLOW) != 0) {
                 if (errno == ENOENT) {
                     continue;
@@ -1203,7 +1214,8 @@ BResult LocalSystem::CollectLeafFiles(int firstFd, const std::string &firstName,
 
 BResult LocalSystem::CleanupRecoveredTemporaryFile(int directory, const std::string &name) noexcept
 {
-    struct stat status{};
+    struct stat status {
+    };
     if (UNLIKELY(fstatat(directory, name.c_str(), &status, AT_SYMLINK_NOFOLLOW) != 0)) {
         return errno == ENOENT ? BIO_OK : BIO_UFS_IOERR;
     }
@@ -1324,8 +1336,7 @@ BResult LocalSystem::RecoverEvictionState() noexcept
     }
     if (ret == BIO_OK) {
         mUsedBytes = used;
-        LOG_INFO("Recovered local UnderFS files:" << mEvictionPolicy->Size() <<
-            ", usedBytes:" << used << ".");
+        LOG_INFO("Recovered local UnderFS files:" << mEvictionPolicy->Size() << ", usedBytes:" << used << ".");
     }
     return ret;
 }
@@ -1343,7 +1354,7 @@ BResult LocalSystem::ReserveWriteSpace(const std::string &key, uint64_t bytes) n
     }
     const uint64_t highWatermark = PercentBytes(mCapacityBytes, EVICTION_HIGH_WATER_LEVEL);
     const bool needsEviction = ExceedsLimit(mUsedBytes, mReservedBytes, highWatermark) ||
-        ExceedsLimit(mUsedBytes, mReservedBytes, mCapacityBytes - bytes);
+                               ExceedsLimit(mUsedBytes, mReservedBytes, mCapacityBytes - bytes);
     mReservedBytes += bytes;
     if (LIKELY(!needsEviction)) {
         return BIO_OK;
@@ -1373,17 +1384,18 @@ BResult LocalSystem::DeleteEvictionCandidate(const EvictionCandidate &candidate,
         return ret;
     }
     auto slash = file.leaf.find('/');
-    ScopedFd first(openat(mRootFd, file.leaf.substr(0, slash).c_str(),
-        O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW));
+    ScopedFd first(
+        openat(mRootFd, file.leaf.substr(0, slash).c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW));
     if (first.value < 0) {
         return errno == ENOENT ? BIO_OK : BIO_UFS_IOERR;
     }
-    ScopedFd leaf(openat(first.value, file.leaf.substr(slash + 1).c_str(),
-        O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW));
+    ScopedFd leaf(
+        openat(first.value, file.leaf.substr(slash + 1).c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW));
     if (leaf.value < 0) {
         return errno == ENOENT ? BIO_OK : BIO_UFS_IOERR;
     }
-    struct stat current{};
+    struct stat current {
+    };
     const auto name = hashHex + FILE_SUFFIX;
     if (fstatat(leaf.value, name.c_str(), &current, AT_SYMLINK_NOFOLLOW) != 0) {
         return errno == ENOENT ? BIO_OK : BIO_UFS_IOERR;
@@ -1432,9 +1444,9 @@ BResult LocalSystem::CheckAndEvict(uint64_t requiredBytes) noexcept
             ret = EvictFiles(requiredBytes, available);
         }
     }
-    if (ret == BIO_OK && requiredBytes != 0 && (requiredBytes > mCapacityBytes ||
-        ExceedsLimit(mUsedBytes, mReservedBytes, mCapacityBytes - requiredBytes) ||
-        ExceedsLimit(mReservedBytes, requiredBytes, available))) {
+    if (ret == BIO_OK && requiredBytes != 0 &&
+        (requiredBytes > mCapacityBytes || ExceedsLimit(mUsedBytes, mReservedBytes, mCapacityBytes - requiredBytes) ||
+         ExceedsLimit(mReservedBytes, requiredBytes, available))) {
         ret = BIO_UFS_IOERR;
     }
     mReservedBytes += requiredBytes;
@@ -1444,8 +1456,7 @@ BResult LocalSystem::CheckAndEvict(uint64_t requiredBytes) noexcept
 BResult LocalSystem::EvictFiles(uint64_t requiredBytes, uint64_t &available) noexcept
 {
     BResult ret;
-    if (requiredBytes != 0 &&
-        (requiredBytes > mCapacityBytes || mReservedBytes > mCapacityBytes - requiredBytes)) {
+    if (requiredBytes != 0 && (requiredBytes > mCapacityBytes || mReservedBytes > mCapacityBytes - requiredBytes)) {
         return BIO_UFS_IOERR;
     }
     const size_t limit = requiredBytes == 0 ? MAX_BACKGROUND_EVICTION_BATCH_FILES : MAX_WRITE_EVICTION_BATCH_FILES;
@@ -1458,11 +1469,12 @@ BResult LocalSystem::EvictFiles(uint64_t requiredBytes, uint64_t &available) noe
     const uint64_t usedBefore = mUsedBytes;
     const uint64_t availableBefore = available;
     const auto finishBatch = [&](BResult result) noexcept {
-        LOG_DEBUG("Local UnderFS watermark eviction, foreground:" << (requiredBytes != 0) <<
-            ", capacity:" << mCapacityBytes << ", usedBefore:" << usedBefore << ", usedAfter:" << mUsedBytes <<
-            ", reservedBytes:" << mReservedBytes << ", availableBefore:" << availableBefore <<
-            ", availableAfter:" << available << ", rounds:" << rounds << ", examinedFiles:" << attempts <<
-            ", deletedFiles:" << deletedCount << ", deletedFileBytes:" << deletedFileBytes << ", ret:" << result << ".");
+        LOG_DEBUG("Local UnderFS watermark eviction, foreground:"
+                  << (requiredBytes != 0) << ", capacity:" << mCapacityBytes << ", usedBefore:" << usedBefore
+                  << ", usedAfter:" << mUsedBytes << ", reservedBytes:" << mReservedBytes
+                  << ", availableBefore:" << availableBefore << ", availableAfter:" << available
+                  << ", rounds:" << rounds << ", examinedFiles:" << attempts << ", deletedFiles:" << deletedCount
+                  << ", deletedFileBytes:" << deletedFileBytes << ", ret:" << result << ".");
         return result;
     };
     while (!mEvictionStopping.load()) {
@@ -1550,7 +1562,7 @@ void LocalSystem::EvictionLoop() noexcept
     std::unique_lock<std::mutex> lock(mEvictionWaitMutex);
     while (!mEvictionStopping.load()) {
         if (mEvictionCond.wait_for(lock, std::chrono::seconds(mCheckIntervalSeconds),
-            [this]() { return mEvictionStopping.load(); })) {
+                                   [this]() { return mEvictionStopping.load(); })) {
             break;
         }
         lock.unlock();
@@ -1561,5 +1573,5 @@ void LocalSystem::EvictionLoop() noexcept
         lock.lock();
     }
 }
-}
-}
+} // namespace bio
+} // namespace ock
