@@ -357,7 +357,7 @@ kvs_result_t FaultGate(SimDevice *dev, bool isWrite)
 
 SimDevice *DevOf(kvs_device_handle_t dev)
 {
-    return static_cast<SimDevice *>(dev);
+    return reinterpret_cast<SimDevice *>(dev);
 }
 
 } // namespace
@@ -393,7 +393,7 @@ kvs_result_t kvs_open_device(const char *device_name, kvs_device_handle_t *dev)
         return r;
     }
     gDevices[uri] = d;
-    *dev = d;
+    *dev = reinterpret_cast<kvs_device_handle_t>(d);
     return KVS_SUCCESS;
 }
 
