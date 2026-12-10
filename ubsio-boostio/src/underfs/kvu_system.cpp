@@ -144,5 +144,76 @@ BResult KvuSystem::List(const char *prefix, std::unordered_map<std::string, ObjS
     }
     return BIO_OK;
 }
+
+/* ---- UfsKvDirect：KV 直连通道（KV 语义模式，设计文档第 3.1 节）----
+ * 直调 kvu_* 原生 API：参数校验、上限语义均由 kvu 层原生契约承载（len==0 /
+ * 4 MiB 上限 / key 长度），此层仅做 ABI 安全防御（size_t→uint32 截断），
+ * 无 FileSystem 适配层的语义过滤（如 Stat 大于 4 MiB 判不存在）。 */
+
+namespace {
+/* UfsKvListCb（C ABI 回调）到 kvu_list_cb 的桥接 */
+struct KvListBridgeCtx {
+    UfsKvListCb cb{nullptr};
+    void *user{nullptr};
+};
+
+int KvListBridgeCb(void *user, const char *key, uint64_t size, uint64_t mtime)
+{
+    auto *bridge = static_cast<KvListBridgeCtx *>(user);
+    return bridge->cb(bridge->user, key, size, mtime);
+}
+} // namespace
+
+BResult KvuSystem::KvPut(const char *key, const char *value, const size_t len)
+{
+    if (!mInited || key == nullptr || value == nullptr) {
+        return BIO_INVALID_PARAM;
+    }
+    if (len > UINT32_MAX) {
+        LOG_ERROR("kv direct put len overflow, key:" << key << ", len:" << len << ".");
+        return BIO_INVALID_PARAM;
+    }
+    return kvu::kvu_put(mCtx, key, value, static_cast<uint32_t>(len),
+                        static_cast<uint64_t>(time(nullptr)));
+}
+
+BResult KvuSystem::KvGet(const char *key, char *value, const size_t len, const uint64_t off)
+{
+    if (!mInited || key == nullptr || value == nullptr) {
+        return BIO_INVALID_PARAM;
+    }
+    if (len > UINT32_MAX) {
+        LOG_ERROR("kv direct get len overflow, key:" << key << ", len:" << len << ".");
+        return BIO_INVALID_PARAM;
+    }
+    return kvu::kvu_get(mCtx, key, value, static_cast<uint32_t>(len), off);
+}
+
+BResult KvuSystem::KvDelete(const char *key)
+{
+    if (!mInited || key == nullptr) {
+        return BIO_INVALID_PARAM;
+    }
+    return kvu::kvu_delete(mCtx, key);
+}
+
+BResult KvuSystem::KvStat(const char *key, uint64_t *size, uint64_t *mtime)
+{
+    if (!mInited || key == nullptr || size == nullptr || mtime == nullptr) {
+        return BIO_INVALID_PARAM;
+    }
+    return kvu::kvu_stat(mCtx, key, size, mtime);
+}
+
+BResult KvuSystem::KvList(const char *prefix, UfsKvListCb cb, void *user)
+{
+    if (!mInited || cb == nullptr) {
+        return BIO_INVALID_PARAM;
+    }
+    KvListBridgeCtx bridge;
+    bridge.cb = cb;
+    bridge.user = user;
+    return kvu::kvu_list(mCtx, prefix != nullptr ? prefix : "", KvListBridgeCb, &bridge);
+}
 } // namespace bio
 } // namespace ock

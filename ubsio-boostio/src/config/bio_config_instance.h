@@ -50,13 +50,16 @@ const auto BIO_TRACE_ENABLE = std::make_pair("bio.trace.enable", "true");
 
 const auto DATA_CRC_ENABLE = std::make_pair("bio.data.crc.enable", "false");
 
-const auto BIO_SSU_ENABLE = std::make_pair("bio.ssu.enable", "false");
-const auto BIO_SSU_DISK_SIZE_MB = std::make_pair("bio.ssu.disk.size_mb", 1024);
-const auto BIO_SSU_NS_NUM = std::make_pair("bio.ssu.ns_num", 1);
-const auto BIO_SSU_LBA_FORMAT = std::make_pair("bio.ssu.lba_format", 512);
-const auto BIO_SSU_ALLOC_STRATEGY = std::make_pair("bio.ssu.alloc_strategy", 1);
-const auto BIO_SSU_HOST_NQN = std::make_pair("bio.ssu.host_nqn", "");
-const auto BIO_SSU_SRC_EID = std::make_pair("bio.ssu.src_eid", "");
+/* kvu 文件块语义模式（原 bio.ssu.* 改名；SSU 设备供给服务不变，仅配置面改名） */
+const auto BIO_KVU_FILE_ENABLE = std::make_pair("bio.kvu.file.enable", "false");
+const auto BIO_KVU_FILE_DISK_SIZE_MB = std::make_pair("bio.kvu.file.disk.size_mb", 1024);
+const auto BIO_KVU_FILE_NS_NUM = std::make_pair("bio.kvu.file.ns_num", 1);
+const auto BIO_KVU_FILE_LBA_FORMAT = std::make_pair("bio.kvu.file.lba_format", 512);
+const auto BIO_KVU_FILE_ALLOC_STRATEGY = std::make_pair("bio.kvu.file.alloc_strategy", 1);
+const auto BIO_KVU_FILE_HOST_NQN = std::make_pair("bio.kvu.file.host_nqn", "");
+const auto BIO_KVU_FILE_SRC_EID = std::make_pair("bio.kvu.file.src_eid", "");
+/* kvu KV 语义模式开关（KV 直连通道，与 bio.kvu.file.enable 互斥，三模式见设计文档第 3.1 节） */
+const auto BIO_KVU_KV_ENABLE = std::make_pair("bio.kvu.kv.enable", "false");
 
 const auto BIO_CACHE_QOS_ENABLE = std::make_pair("bio.cache.qos.enable", "true");
 
@@ -191,7 +194,8 @@ public:
         bool enableCrc = false;
         bool enableTrace = true;
         bool enableQos = true;
-        bool enableSsu = true;
+        bool enableKvuFile = false; /* kvu 文件块语义模式（原 enableSsu；默认与配置注册值对齐） */
+        bool enableKvuKv = false;   /* kvu KV 语义模式（KV 直连通道，与 enableKvuFile 互斥） */
         uint64_t ssuDiskSizeMb = 1024;
         int32_t ssuNsNum = 1;
         int32_t ssuLbaFormat = 512;
@@ -224,12 +228,14 @@ public:
         std::string workingPath;
     };
 
-    /* Underfs-kvu 配置（3 项）：lib_path 指向 libkvapi_sim.so（虚拟对象存储，
-     * 唯一交付载体）；空则按驱动默认路径搜索 */
+    /* Underfs-kvu 配置（3 项 + enable 开关）：lib_path 指向 libkvapi_sim.so（虚拟对象存储，
+     * 唯一交付载体）；空则按驱动默认路径搜索。enable 为 KV 语义模式开关（KV 直连通道），
+     * 由 bio.kvu.kv.enable 填充，经 C ABI 透传至 underfs 动态库（第 3.1 节） */
     struct KvuConfig {
         std::string device = "/dev/kvsim"; /* 唯一交付载体（虚拟对象存储，device URI 仅注册键） */
         std::string libPath;
         std::string keyspace = "ubsio";
+        bool enable = false;
     };
 
     struct UnderFsConfig {

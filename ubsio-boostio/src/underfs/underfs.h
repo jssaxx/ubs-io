@@ -18,6 +18,8 @@
 #include "file_system.h"
 #include "file_system_factory.h"
 #include "underfs_c.h"
+#include "underfs_config.h"
+#include "ufs_kv_direct.h"
 
 namespace ock {
 namespace bio {
@@ -35,6 +37,18 @@ public:
     {
         static std::shared_ptr<FileSystem> instance = FileSystemFactory::CreateFileSystem(GetUnderFsType());
         return instance;
+    }
+
+    /* KV 直连通道闸门（设计文档第 3.1 节）：enable 且实例实现 UfsKvDirect（即 kvu 后端）
+     * 时返回通道指针，否则返回空——文件语义路径完全不受影响。
+     * 后端类型检查由 dynamic_cast 隐含完成（仅 KvuSystem 实现该接口）。 */
+    static std::shared_ptr<UfsKvDirect> KvDirect()
+    {
+        auto conf = UnderFsConfig::Instance();
+        if (conf == nullptr || !conf->GetUnderFsConfig().kvuConfig.enable) {
+            return nullptr;
+        }
+        return std::dynamic_pointer_cast<UfsKvDirect>(Instance());
     }
 
 private:

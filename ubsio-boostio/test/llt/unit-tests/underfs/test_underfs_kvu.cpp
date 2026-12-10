@@ -21,8 +21,10 @@
 #include "test_underfs_kvu.h"
 
 #include <cstring>
+#include <cstdint>
 #include <ctime>
 #include <string>
+#include <type_traits>
 #include <unordered_map>
 #include <vector>
 
@@ -31,6 +33,7 @@
 #include "gtest/gtest.h"
 #include "kvu_mock.h"
 #include "kvu_system.h"
+#include "underfs.h"
 #include "underfs_config.h"
 
 using namespace ock::bio;
@@ -388,5 +391,139 @@ TEST_F(TestUnderFsKvu, KvuSystemIntegration)
 
     ASSERT_EQ(sys.Delete(key.c_str()), BIO_OK);
     ASSERT_EQ(sys.Stat(key.c_str(), stat), BIO_NOT_EXISTS);
+    sys.Stop();
+}
+
+/* ---- 用例 9：三模式开关矩阵（设计文档第 3.1 / 13.4 节）----
+ * 闸门语义：enable=false 或实例未实现 UfsKvDirect 时 KvDirect() 返回空，
+ * UfsKv* C ABI 返回 BIO_UFS_KV_UNSUPPORTED，文件语义路径不受影响。
+ * DEBUG_UT 下 UnderFs::Instance() 固定 LocalSystem（不实现 KV 通道），
+ * 开启路径的直连六方法经直接构造 KvuSystem 验证（本文件既有模式）。 */
+
+/* 编译期证明：KvuSystem 双继承实现 KV 直连通道接口 */
+static_assert(std::is_base_of<UfsKvDirect, KvuSystem>::value,
+    "KvuSystem must implement UfsKvDirect for the kv direct channel.");
+
+namespace {
+BioConfig::UnderFsConfig KvuTestConf(bool enable)
+{
+    BioConfig::UnderFsConfig conf;
+    conf.underFsType = "kvu";
+    conf.kvuConfig.device = "/dev/kvsim";
+    conf.kvuConfig.keyspace = "ubsio";
+    conf.kvuConfig.enable = enable;
+    return conf;
+}
+} // namespace
+
+/* 开关关闭（普通模式/文件块语义模式）：闸门关死，通道不可用 */
+TEST_F(TestUnderFsKvu, KvDirectGateDisabled)
+{
+    UnderFsConfig::Initialize(KvuTestConf(false));
+    EXPECT_EQ(UnderFs::KvDirect(), nullptr);
+    EXPECT_EQ(UfsKvEnabled(), 0);
+    /* C ABI 层：未开启时返回 BIO_UFS_KV_UNSUPPORTED（LocalSystem 场景与 enable=false 同路径） */
+    uint8_t buf[8] = {0};
+    uint64_t size = 0;
+    uint64_t mtime = 0;
+    EXPECT_EQ(UfsKvPut("kvkv/unsupported", reinterpret_cast<const char *>(buf), sizeof(buf)),
+        BIO_UFS_KV_UNSUPPORTED);
+    EXPECT_EQ(UfsKvGet("kvkv/unsupported", reinterpret_cast<char *>(buf), sizeof(buf), 0),
+        BIO_UFS_KV_UNSUPPORTED);
+    EXPECT_EQ(UfsKvDelete("kvkv/unsupported"), BIO_UFS_KV_UNSUPPORTED);
+    EXPECT_EQ(UfsKvStat("kvkv/unsupported", &size, &mtime), BIO_UFS_KV_UNSUPPORTED);
+    EXPECT_EQ(UfsKvList("kvkv/", CollectCb, nullptr), BIO_UFS_KV_UNSUPPORTED);
+}
+
+/* 开关开启但实例未实现通道（UT 下 Instance 为 LocalSystem）：闸门仍关死（cast 防御） */
+TEST_F(TestUnderFsKvu, KvDirectGateCastGuard)
+{
+    UnderFsConfig::Initialize(KvuTestConf(true));
+    EXPECT_EQ(UnderFs::KvDirect(), nullptr);
+    EXPECT_EQ(UfsKvEnabled(), 0);
+}
+
+/* 开启路径：直连六方法原生 KV 契约往返（整对象/mtime 显式/回调流式 List/无 Stat 文件语义过滤） */
+TEST_F(TestUnderFsKvu, KvDirectChannelRoundtrip)
+{
+    UnderFsConfig::Initialize(KvuTestConf(true));
+
+    KvuSystem sys;
+    ASSERT_EQ(sys.Init(), BIO_OK);
+
+    std::string key = "kvkv/direct_000001";
+    std::vector<uint8_t> val(1024);
+    FillPattern(val.data(), (uint32_t)val.size(), 43);
+    uint64_t before = static_cast<uint64_t>(time(nullptr));
+    ASSERT_EQ(sys.KvPut(key.c_str(), reinterpret_cast<const char *>(val.data()), val.size()), BIO_OK);
+    uint64_t after = static_cast<uint64_t>(time(nullptr));
+
+    /* 整对象读 + offset 部分读（直连保留原生对齐偏移语义） */
+    std::vector<uint8_t> out(val.size());
+    ASSERT_EQ(sys.KvGet(key.c_str(), reinterpret_cast<char *>(out.data()), out.size(), 0), BIO_OK);
+    EXPECT_TRUE(CheckPattern(out.data(), (uint32_t)out.size(), 43));
+    std::vector<uint8_t> offBuf(24);
+    ASSERT_EQ(sys.KvGet(key.c_str(), reinterpret_cast<char *>(offBuf.data()), offBuf.size(), 1000), BIO_OK);
+    EXPECT_EQ(memcmp(offBuf.data(), val.data() + 1000, offBuf.size()), 0);
+
+    /* mtime 显式（原生 KV 契约，写入时刻由虚拟对象存储侧记录） */
+    uint64_t size = 0;
+    uint64_t mtime = 0;
+    ASSERT_EQ(sys.KvStat(key.c_str(), &size, &mtime), BIO_OK);
+    EXPECT_EQ(size, val.size());
+    EXPECT_GE(mtime, before);
+    EXPECT_LE(mtime, after);
+
+    /* 回调流式 List：size/mtime 取自设备元数据 */
+    ListCollector collector;
+    ASSERT_EQ(sys.KvList("kvkv/", CollectCb, &collector), BIO_OK);
+    ASSERT_EQ(collector.items.size(), 1u);
+    EXPECT_EQ(collector.items.begin()->second.first, val.size());
+    EXPECT_EQ(collector.items.begin()->second.second, mtime);
+
+    /* 数据面等价：FileSystem Put 写入的对象，KV 直连通道可查可读（同一 kvu_ctx 设备面） */
+    std::string key2 = "kvkv/fsbridge";
+    std::vector<uint8_t> val2(512);
+    FillPattern(val2.data(), (uint32_t)val2.size(), 77);
+    ASSERT_EQ(sys.Put(key2.c_str(), reinterpret_cast<const char *>(val2.data()), val2.size()), BIO_OK);
+    uint64_t size2 = 0;
+    uint64_t mtime2 = 0;
+    ASSERT_EQ(sys.KvStat(key2.c_str(), &size2, &mtime2), BIO_OK);
+    EXPECT_EQ(size2, val2.size());
+    std::vector<uint8_t> out2(val2.size());
+    ASSERT_EQ(sys.KvGet(key2.c_str(), reinterpret_cast<char *>(out2.data()), out2.size(), 0), BIO_OK);
+    EXPECT_TRUE(CheckPattern(out2.data(), (uint32_t)out2.size(), 77));
+
+    /* 删除：单 KV 删净，缺键 BIO_NOT_EXISTS（kvu 原生错误码直返） */
+    ASSERT_EQ(sys.KvDelete(key.c_str()), BIO_OK);
+    ASSERT_EQ(sys.KvStat(key.c_str(), &size, &mtime), BIO_NOT_EXISTS);
+
+    sys.Stop();
+}
+
+/* 直连通道参数防御：size_t→uint32 截断前置拒绝（ABI 安全），其余校验由 kvu 层原生契约承载 */
+TEST_F(TestUnderFsKvu, KvDirectChannelParamValidation)
+{
+    KvuSystem sys;
+    /* 未初始化：mCtx 未建立，参数拒绝 */
+    std::vector<uint8_t> val(16);
+    std::vector<uint8_t> out(16);
+    uint64_t size = 0;
+    uint64_t mtime = 0;
+    EXPECT_EQ(sys.KvPut("k", reinterpret_cast<const char *>(val.data()), val.size()), BIO_INVALID_PARAM);
+    EXPECT_EQ(sys.KvGet("k", reinterpret_cast<char *>(out.data()), out.size(), 0), BIO_INVALID_PARAM);
+    EXPECT_EQ(sys.KvDelete("k"), BIO_INVALID_PARAM);
+    EXPECT_EQ(sys.KvStat("k", &size, &mtime), BIO_INVALID_PARAM);
+    EXPECT_EQ(sys.KvList("k", CollectCb, nullptr), BIO_INVALID_PARAM);
+
+    /* ABI 截断防御：len > UINT32_MAX 前置拒绝（不落入 uint32 合法区间） */
+    UnderFsConfig::Initialize(KvuTestConf(true));
+    ASSERT_EQ(sys.Init(), BIO_OK);
+    const size_t overflowLen = static_cast<size_t>(UINT32_MAX) + 1;
+    EXPECT_EQ(sys.KvPut("kvkv/overflow", reinterpret_cast<const char *>(val.data()), overflowLen),
+        BIO_INVALID_PARAM);
+    EXPECT_EQ(sys.KvGet("kvkv/overflow", reinterpret_cast<char *>(out.data()), overflowLen, 0),
+        BIO_INVALID_PARAM);
+    EXPECT_EQ(sys.KvPut("kvkv/overflow", nullptr, 16), BIO_INVALID_PARAM);
     sys.Stop();
 }

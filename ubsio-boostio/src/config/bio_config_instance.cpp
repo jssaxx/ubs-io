@@ -156,13 +156,14 @@ void BioConfig::LoadDefaultConf()
     AddStrConf(DATA_CRC_ENABLE, VStrBoolRange::Create(DATA_CRC_ENABLE.first));
     AddStrConf(BIO_TRACE_ENABLE, VStrBoolRange::Create(BIO_TRACE_ENABLE.first));
     AddStrConf(BIO_CACHE_QOS_ENABLE, VStrBoolRange::Create(BIO_CACHE_QOS_ENABLE.first));
-    AddStrConf(BIO_SSU_ENABLE, VStrBoolRange::Create(BIO_SSU_ENABLE.first));
-    AddIntConf(BIO_SSU_DISK_SIZE_MB, VIntRange::Create(BIO_SSU_DISK_SIZE_MB.first, NO_1, NO_4194304));
-    AddIntConf(BIO_SSU_NS_NUM, VIntRange::Create(BIO_SSU_NS_NUM.first, 1, 128));
-    AddIntConf(BIO_SSU_LBA_FORMAT, VIntRange::Create(BIO_SSU_LBA_FORMAT.first, 512, 4096));
-    AddIntConf(BIO_SSU_ALLOC_STRATEGY, VIntRange::Create(BIO_SSU_ALLOC_STRATEGY.first, 0, 1));
-    AddStrConf(BIO_SSU_HOST_NQN);
-    AddStrConf(BIO_SSU_SRC_EID);
+    AddStrConf(BIO_KVU_FILE_ENABLE, VStrBoolRange::Create(BIO_KVU_FILE_ENABLE.first));
+    AddIntConf(BIO_KVU_FILE_DISK_SIZE_MB, VIntRange::Create(BIO_KVU_FILE_DISK_SIZE_MB.first, NO_1, NO_4194304));
+    AddIntConf(BIO_KVU_FILE_NS_NUM, VIntRange::Create(BIO_KVU_FILE_NS_NUM.first, 1, 128));
+    AddIntConf(BIO_KVU_FILE_LBA_FORMAT, VIntRange::Create(BIO_KVU_FILE_LBA_FORMAT.first, 512, 4096));
+    AddIntConf(BIO_KVU_FILE_ALLOC_STRATEGY, VIntRange::Create(BIO_KVU_FILE_ALLOC_STRATEGY.first, 0, 1));
+    AddStrConf(BIO_KVU_FILE_HOST_NQN);
+    AddStrConf(BIO_KVU_FILE_SRC_EID);
+    AddStrConf(BIO_KVU_KV_ENABLE, VStrBoolRange::Create(BIO_KVU_KV_ENABLE.first));
     AddIntConf(WCACHE_EVICT_WATER_LEVEL, VIntRange::Create(WCACHE_EVICT_WATER_LEVEL.first, 0, NO_100));
     AddIntConf(WCACHE_DISK_EVICT_WATER_LEVEL, VIntRange::Create(WCACHE_DISK_EVICT_WATER_LEVEL.first, 0, NO_100));
     AddIntConf(RCACHE_EVICT_WATER_LEVEL, VIntRange::Create(RCACHE_EVICT_WATER_LEVEL.first, 0, NO_100));
@@ -366,13 +367,21 @@ BResult BioConfig::AutoConfigDaemonLogAndOther(const ConfigurationPtr &conf)
     mDaemonConfig.enableCrc = conf->GetStr(DATA_CRC_ENABLE.first) == "true";
     mDaemonConfig.enableTrace = conf->GetStr(BIO_TRACE_ENABLE.first) == "true";
     mDaemonConfig.enableQos = conf->GetStr(BIO_CACHE_QOS_ENABLE.first) == "true";
-    mDaemonConfig.enableSsu = conf->GetStr(BIO_SSU_ENABLE.first) == "true";
-    mDaemonConfig.ssuDiskSizeMb = static_cast<uint64_t>(conf->GetInt(BIO_SSU_DISK_SIZE_MB.first));
-    mDaemonConfig.ssuNsNum = static_cast<int32_t>(conf->GetInt(BIO_SSU_NS_NUM.first));
-    mDaemonConfig.ssuLbaFormat = static_cast<int32_t>(conf->GetInt(BIO_SSU_LBA_FORMAT.first));
-    mDaemonConfig.ssuAllocStrategy = static_cast<int32_t>(conf->GetInt(BIO_SSU_ALLOC_STRATEGY.first));
-    mDaemonConfig.ssuHostNqn = conf->GetStr(BIO_SSU_HOST_NQN.first);
-    mDaemonConfig.ssuSrcEid = conf->GetStr(BIO_SSU_SRC_EID.first);
+    mDaemonConfig.enableKvuFile = conf->GetStr(BIO_KVU_FILE_ENABLE.first) == "true";
+    mDaemonConfig.enableKvuKv = conf->GetStr(BIO_KVU_KV_ENABLE.first) == "true";
+    mDaemonConfig.ssuDiskSizeMb = static_cast<uint64_t>(conf->GetInt(BIO_KVU_FILE_DISK_SIZE_MB.first));
+    mDaemonConfig.ssuNsNum = static_cast<int32_t>(conf->GetInt(BIO_KVU_FILE_NS_NUM.first));
+    mDaemonConfig.ssuLbaFormat = static_cast<int32_t>(conf->GetInt(BIO_KVU_FILE_LBA_FORMAT.first));
+    mDaemonConfig.ssuAllocStrategy = static_cast<int32_t>(conf->GetInt(BIO_KVU_FILE_ALLOC_STRATEGY.first));
+    mDaemonConfig.ssuHostNqn = conf->GetStr(BIO_KVU_FILE_HOST_NQN.first);
+    mDaemonConfig.ssuSrcEid = conf->GetStr(BIO_KVU_FILE_SRC_EID.first);
+
+    /* 三模式互斥校验（设计文档第 3.1 节）：文件块语义模式与 KV 语义模式同时开启属配置错误 */
+    if (mDaemonConfig.enableKvuFile && mDaemonConfig.enableKvuKv) {
+        LOG_ERROR("bio.kvu.file.enable conflicts with bio.kvu.kv.enable; "
+            "file mode and kv direct mode are mutually exclusive.");
+        return BIO_INVALID_PARAM;
+    }
     mDaemonConfig.enableCli = conf->GetStr(BIO_CLI_TOOLS_ENABLE.first) == "true";
     mDaemonConfig.enablePrometheus = conf->GetStr(PROMETHEUS_ENABLE.first) == "true";
     mDaemonConfig.listenAddress = conf->GetStr(PROMETHEUS_LISTEN_ADDRESS.first);
@@ -415,10 +424,10 @@ BResult BioConfig::AutoConfigDaemonCache(const ConfigurationPtr &conf)
     mDaemonConfig.hasDiskCache = !diskMask.empty();
     mDaemonConfig.bdmIoEngine = conf->GetStr(BDM_IO_ENGINE.first);
 
-    /* SSU 模式与静态磁盘配置互斥:同时开启时忽略静态磁盘路径 */
-    if (mDaemonConfig.enableSsu && mDaemonConfig.hasDiskCache) {
-        LOG_WARN("ubsio.ssu.enable=true conflicts with ubsio.disk.path; "
-                 "static disk configuration will be ignored, using SSU dynamic allocation.");
+    /* kvu 模式与静态磁盘配置互斥（三模式互斥，设计文档第 3.1 节）:任一 kvu 模式开启时忽略静态磁盘路径 */
+    if ((mDaemonConfig.enableKvuFile || mDaemonConfig.enableKvuKv) && mDaemonConfig.hasDiskCache) {
+        LOG_WARN("kvu mode is enabled and conflicts with bio.disk.path; "
+                 "static disk configuration will be ignored, using kvu mode.");
         mDaemonConfig.hasDiskCache = false;
         mDaemonConfig.diskList.clear();
     }
@@ -518,6 +527,15 @@ BResult BioConfig::AutoConfigUnderFs(const ConfigurationPtr &conf)
     mUnderFsConfig.kvuConfig.device = conf->GetStr(UNDERFS_KVU_DEVICE.first);
     mUnderFsConfig.kvuConfig.libPath = conf->GetStr(UNDERFS_KVU_LIB_PATH.first);
     mUnderFsConfig.kvuConfig.keyspace = conf->GetStr(UNDERFS_KVU_KEYSPACE.first);
+    mUnderFsConfig.kvuConfig.enable = conf->GetStr(BIO_KVU_KV_ENABLE.first) == "true";
+
+    /* KV 语义模式约束（设计文档第 3.1 节约束 3）：直连通道依赖 KvuSystem，
+     * 开启 kv.enable 而后端类型非 kvu 属配置错误，fail-fast */
+    if (mUnderFsConfig.kvuConfig.enable && mUnderFsConfig.underFsType != "kvu") {
+        LOG_ERROR("bio.kvu.kv.enable requires bio.underfs.file_system_type=kvu, current type: "
+            << mUnderFsConfig.underFsType << ".");
+        return BIO_INVALID_PARAM;
+    }
 
     std::vector<std::string> idWithPoolNames;
     StrUtil::Split(conf->GetStr(UNDERFS_CEPH_POOL.first), ",", idWithPoolNames);

@@ -43,6 +43,7 @@ enum Error : int32_t
     BIO_NET_RETRY = 100,
     BIO_DISK_IOERR = 201,
     BIO_UFS_IOERR = 301,
+    BIO_UFS_KV_UNSUPPORTED = 302, /* KV 直连通道未开启（bio.kvu.kv.enable=false 或后端非 kvu） */
 
     BIO_MAX,
 };

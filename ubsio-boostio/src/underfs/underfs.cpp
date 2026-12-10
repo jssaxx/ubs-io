@@ -80,15 +80,80 @@ int32_t UfsList(const char *prefix, ObjStatInfo **objStat, int *objNum)
 void UfsInitUnderFsConfig(UnderFsConfigInfo config)
 {
     BioConfig::UnderFsConfig bioConfig;
-    bioConfig.underFsType = config.underFsType;
-    bioConfig.cephConfig.cfgPath = config.cephConfig.cfgPath;
-    bioConfig.cephConfig.cluster = config.cephConfig.cluster;
-    bioConfig.cephConfig.user = config.cephConfig.user;
-    bioConfig.cephConfig.pools[0] = config.cephConfig.poolName;
-    bioConfig.hdfsConfig.nameNode = config.hdfsConfig.nameNode;
-    bioConfig.hdfsConfig.workingPath = config.hdfsConfig.workingPath;
-    bioConfig.kvuConfig.device = config.kvuConfig.device;
-    bioConfig.kvuConfig.libPath = config.kvuConfig.libPath;
-    bioConfig.kvuConfig.keyspace = config.kvuConfig.keyspace;
+    /* C ABI 边界：宿主传入的 const char* 可能为空，nullptr 赋 std::string 属 UB，统一判空 */
+    bioConfig.underFsType = config.underFsType != nullptr ? config.underFsType : "";
+    bioConfig.cephConfig.cfgPath = config.cephConfig.cfgPath != nullptr ? config.cephConfig.cfgPath : "";
+    bioConfig.cephConfig.cluster = config.cephConfig.cluster != nullptr ? config.cephConfig.cluster : "";
+    bioConfig.cephConfig.user = config.cephConfig.user != nullptr ? config.cephConfig.user : "";
+    bioConfig.cephConfig.pools[0] = config.cephConfig.poolName != nullptr ? config.cephConfig.poolName : "";
+    bioConfig.hdfsConfig.nameNode = config.hdfsConfig.nameNode != nullptr ? config.hdfsConfig.nameNode : "";
+    bioConfig.hdfsConfig.workingPath =
+        config.hdfsConfig.workingPath != nullptr ? config.hdfsConfig.workingPath : "";
+    bioConfig.kvuConfig.device = config.kvuConfig.device != nullptr ? config.kvuConfig.device : "";
+    bioConfig.kvuConfig.libPath = config.kvuConfig.libPath != nullptr ? config.kvuConfig.libPath : "";
+    bioConfig.kvuConfig.keyspace = config.kvuConfig.keyspace != nullptr ? config.kvuConfig.keyspace : "";
+    bioConfig.kvuConfig.enable = config.kvuConfig.enable != 0;
     UnderFs::InitUnderFsConfig(bioConfig);
+}
+
+/* ---- KV 直连通道（KV 语义模式，设计文档第 3.1 节）----
+ * 闸门 = UnderFs::KvDirect()：enable=false 或后端非 kvu 时返回空，
+ * 各方法返回 BIO_UFS_KV_UNSUPPORTED，文件语义路径完全不受影响。 */
+
+int32_t UfsKvEnabled()
+{
+    return UnderFs::KvDirect() != nullptr ? 1 : 0;
+}
+
+int32_t UfsKvPut(const char *key, const char *value, const size_t len)
+{
+    auto kv = UnderFs::KvDirect();
+    if (kv == nullptr) {
+        LOG_ERROR("KV direct channel is not available, put ignored, key:" << (key != nullptr ? key : "null") << ".");
+        return BIO_UFS_KV_UNSUPPORTED;
+    }
+    return kv->KvPut(key, value, len);
+}
+
+int32_t UfsKvGet(const char *key, char *value, const size_t len, const uint64_t off)
+{
+    auto kv = UnderFs::KvDirect();
+    if (kv == nullptr) {
+        LOG_ERROR("KV direct channel is not available, get ignored, key:" << (key != nullptr ? key : "null") << ".");
+        return BIO_UFS_KV_UNSUPPORTED;
+    }
+    return kv->KvGet(key, value, len, off);
+}
+
+int32_t UfsKvDelete(const char *key)
+{
+    auto kv = UnderFs::KvDirect();
+    if (kv == nullptr) {
+        LOG_ERROR("KV direct channel is not available, delete ignored, key:"
+            << (key != nullptr ? key : "null") << ".");
+        return BIO_UFS_KV_UNSUPPORTED;
+    }
+    return kv->KvDelete(key);
+}
+
+int32_t UfsKvStat(const char *key, uint64_t *size, uint64_t *mtime)
+{
+    auto kv = UnderFs::KvDirect();
+    if (kv == nullptr) {
+        LOG_ERROR("KV direct channel is not available, stat ignored, key:"
+            << (key != nullptr ? key : "null") << ".");
+        return BIO_UFS_KV_UNSUPPORTED;
+    }
+    return kv->KvStat(key, size, mtime);
+}
+
+int32_t UfsKvList(const char *prefix, UfsKvListCb cb, void *user)
+{
+    auto kv = UnderFs::KvDirect();
+    if (kv == nullptr) {
+        LOG_ERROR("KV direct channel is not available, list ignored, prefix:"
+            << (prefix != nullptr ? prefix : "null") << ".");
+        return BIO_UFS_KV_UNSUPPORTED;
+    }
+    return kv->KvList(prefix, cb, user);
 }
