@@ -225,8 +225,6 @@ bash build.sh -t debug --ut --san=asan
 1. `BioSetStandaloneDevice` 必须先于 `BioInitialize(STANDALONE, ...)` 调用，且初始化后不能再修改 device id。
 2. 单机模式不启动 Net 和 CM，因此不支持依赖跨节点连接、CM CRB、ZooKeeper 发布订阅的能力。
 3. `BioBatchGetKeyDiskAddr` 当前只支持分离部署路径；direct mode 下会返回不支持。
-   响应条目不足时批量调用返回 `RET_CACHE_EPERM`。单个条目的分片数超过 `CHUNK_ADDR_MAX_SIZE` 时，
-   该条目的 `result` 为 `BIO_INVALID_PARAM`、`count` 为 0，其余条目仍照常处理。
 4. 单机模式不支持运行时动态加盘。需要调整磁盘时，应停进程、修改 `ubsio.disk.path` 或 `ubsio.standalone.device_count`，必要时清理 BDM metadata 后重新启动。
 5. 复用已有磁盘或分区时要注意 BDM disk head 中的 standalone device id。device id 不匹配会拒绝恢复，避免不同单机实例误用同一份缓存盘。
 6. `ubsio.disk.path` 可以在配置阶段写入多于 BDM 单进程上限的路径，但磁盘选择后交给 BDM 的实际路径数仍必须满足 BDM 限制。
