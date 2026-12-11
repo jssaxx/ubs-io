@@ -139,16 +139,19 @@ TEST_F(TestBioServer, test_query_node_info_by_pt_checks_master_host_capacity)
         cm->mNodeInfos[oversizedNode].ip.assign(NODE_DESC_SIZE, 'b');
     }
 
-    MOCKER(NetStub::Reply).expects(once()).with(eq(static_cast<int32_t>(BIO_OK)), any(),
-        eq(static_cast<uint32_t>(sizeof(FileLocationQueryRsp)))).will(invoke(+[](
-        int32_t, void *response, uint32_t) -> int32_t {
-        auto rsp = static_cast<FileLocationQueryRsp *>(response);
-        EXPECT_EQ(rsp->hostMaster[NODE_DESC_SIZE - 1], '\0');
-        EXPECT_EQ(rsp->hostSlave[NODE_DESC_SIZE - 1], '\0');
-        return BIO_OK;
-    }));
-    MOCKER(NetStub::Reply).expects(once()).with(eq(static_cast<int32_t>(BIO_INNER_ERR)), any(), eq(0U))
-        .will(returnValue(BIO_OK));
+    MOCKER(NetStub::Reply)
+        .expects(once())
+        .with(eq(static_cast<int32_t>(BIO_OK)), any(), eq(static_cast<uint32_t>(sizeof(FileLocationQueryRsp))))
+        .will(invoke(+[](int32_t, void *response, uint32_t) -> int32_t {
+            auto rsp = static_cast<FileLocationQueryRsp *>(response);
+            EXPECT_EQ(rsp->hostMaster[NODE_DESC_SIZE - 1], '\0');
+            EXPECT_EQ(rsp->hostSlave[NODE_DESC_SIZE - 1], '\0');
+            return BIO_OK;
+        }));
+    MOCKER(NetStub::Reply)
+        .expects(once())
+        .with(eq(static_cast<int32_t>(BIO_INNER_ERR)), any(), eq(0U))
+        .will(returnValue(static_cast<int32_t>(BIO_OK)));
 
     auto mirror = BioServer::Instance()->GetMirrorServer();
     ServiceContext ctx;

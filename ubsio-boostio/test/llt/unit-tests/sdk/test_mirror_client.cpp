@@ -53,18 +53,21 @@ TEST(TestMirrorClient, rejects_zero_remote_memory_block_size_and_closes_received
     using agent::BioClientAgent;
     using net::BioClientNet;
     using CreatePool = BResult (*)(BioClientAgent *, pid_t, uint64_t &, int32_t &, uint64_t &, uint64_t &);
-    MOCKER_CPP(&BioClientAgent::CreateDataMessageMemPool, CreatePool).stubs().will(invoke(+[](
-        BioClientAgent *, pid_t, uint64_t &poolSize, int32_t &, uint64_t &, uint64_t &blockSize) -> BResult {
-        poolSize = NO_4096;
-        blockSize = 0;
-        return BIO_OK;
-    }));
+    MOCKER_CPP(&BioClientAgent::CreateDataMessageMemPool, CreatePool)
+        .stubs()
+        .will(invoke(
+            +[](BioClientAgent *, pid_t, uint64_t &poolSize, int32_t &, uint64_t &, uint64_t &blockSize) -> BResult {
+                poolSize = NO_4096;
+                blockSize = 0;
+                return BIO_OK;
+            }));
     using ReceiveFds = BResult (*)(BioClientNet *, const BioNodeId &, int32_t *, uint32_t);
-    MOCKER_CPP(&BioClientNet::ReceiveFds, ReceiveFds).expects(once()).will(invoke(+[](
-        BioClientNet *, const BioNodeId &, int32_t *receivedFds, uint32_t) -> BResult {
-        receivedFds[0] = receivedFd;
-        return BIO_OK;
-    }));
+    MOCKER_CPP(&BioClientNet::ReceiveFds, ReceiveFds)
+        .expects(once())
+        .will(invoke(+[](BioClientNet *, const BioNodeId &, int32_t *receivedFds, uint32_t) -> BResult {
+            receivedFds[0] = receivedFd;
+            return BIO_OK;
+        }));
 
     MirrorClient client(SEPARATES);
     EXPECT_EQ(client.CreateDataMessageMemRemote(), BIO_ERR);
@@ -87,13 +90,15 @@ TEST(TestMirrorClient, incomplete_view_releases_strategies_before_retry)
     using GetNodeView = BResult (*)(BioClientAgent *, uint64_t &, NodeView &);
     using GetPtView = BResult (*)(BioClientAgent *, uint64_t &, PtView &);
     using GetLocalNode = BResult (*)(BioClientAgent *, uint16_t &, CmNodeId &);
-    MOCKER_CPP(&BioClientAgent::GetClusterNodeView, GetNodeView).stubs().will(returnValue(BIO_OK));
-    MOCKER_CPP(&BioClientAgent::GetPtView, GetPtView).stubs().will(invoke(+[](
-        BioClientAgent *, uint64_t &, PtView &view) -> BResult {
-        view.emplace(1, CmPtInfo{});
-        return BIO_OK;
-    }));
-    MOCKER_CPP(&BioClientAgent::GetLocalNodeInfo, GetLocalNode).stubs().will(returnValue(BIO_OK));
+    constexpr BResult success = BIO_OK;
+    MOCKER_CPP(&BioClientAgent::GetClusterNodeView, GetNodeView).stubs().will(returnValue(success));
+    MOCKER_CPP(&BioClientAgent::GetPtView, GetPtView)
+        .stubs()
+        .will(invoke(+[](BioClientAgent *, uint64_t &, PtView &view) -> BResult {
+            view.emplace(1, CmPtInfo{});
+            return BIO_OK;
+        }));
+    MOCKER_CPP(&BioClientAgent::GetLocalNodeInfo, GetLocalNode).stubs().will(returnValue(success));
 
     MirrorClient client(SEPARATES);
     EXPECT_EQ(client.LoadOriginViewImpl(), BIO_INNER_RETRY);

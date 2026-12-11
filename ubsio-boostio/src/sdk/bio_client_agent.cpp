@@ -833,8 +833,8 @@ BResult BioClientAgent::SendBatchGetKeyDiskAddrRequestLocal(BatchParseKeyAddrReq
         CLIENT_LOG_ERROR("Send sync batch get key disk addr request failed, ret:" << ret << ".");
         return ret;
     }
-    const uint64_t expectedLen = sizeof(BatchParseKeyAddrResp) +
-        static_cast<uint64_t>(req->count) * sizeof(BatchKeyAddrInfo);
+    const uint64_t expectedLen =
+        sizeof(BatchParseKeyAddrResp) + static_cast<uint64_t>(req->count) * sizeof(BatchKeyAddrInfo);
     if (UNLIKELY(req->count != 0 && (rsp == nullptr || respLen < expectedLen))) {
         CLIENT_LOG_ERROR("Invalid batch get key disk addr response, respLen:" << respLen << ".");
         free(rsp);
