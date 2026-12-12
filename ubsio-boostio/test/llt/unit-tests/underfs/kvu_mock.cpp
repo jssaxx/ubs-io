@@ -19,8 +19,8 @@
  * 用例同目录，夹具辅助声明于同目录 kvu_mock.h），产品构建不编译本文件；设备层的
  * 编译期选择见 kvu_store.cpp 与 kvu_internal.h（UT 用本文件替换 kvu_driver.cpp，
  * 产品与 UT 共享同一份薄透传编排）。
- * 设备能力默认对齐 KVSIM_MAX_VALUE_LEN（默认 4 MiB），同源环境变量在 UT 内
- * 同样生效。
+ * 设备能力默认 64 MiB（对齐 UBSIO 单对象上限），同源环境变量 KVSIM_MAX_VALUE_LEN
+ * 在 UT 内同样生效（可用于构造“设备值上限不足”的拒绝路径）。
  */
 
 #ifdef DEBUG_UT
@@ -43,15 +43,15 @@ namespace ock {
 namespace bio {
 namespace kvu {
 namespace {
-constexpr uint32_t KVU_MOCK_MAX_VALUE_DEFAULT = 4194304; /* 对齐 UBSIO IO_MAX_LEN */
+constexpr uint32_t KVU_MOCK_MAX_VALUE_DEFAULT = 67108864; /* 64 MiB：对齐虚拟对象存储默认 */
 
 /* 设备值上限：与 sim 同源的环境变量 KVSIM_MAX_VALUE_LEN（UT 复用同一开关） */
 uint32_t MockMaxValueLen()
 {
     const char *env = getenv("KVSIM_MAX_VALUE_LEN");
     if (env != nullptr && env[0] != '\0') {
-        long v = atol(env);
-        if (v >= 1024 && v <= 67108864) { /* 不可信输入校验：[1KiB, 64MiB] */
+        unsigned long long v = strtoull(env, nullptr, 10);
+        if (v >= 1024 && v <= UINT32_MAX) { /* 不可信输入校验：[1KiB, uint32 上限]（SNIA 值长字段） */
             return static_cast<uint32_t>(v);
         }
     }

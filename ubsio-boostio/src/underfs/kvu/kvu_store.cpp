@@ -25,7 +25,6 @@
 #include <new>
 
 #include "bio_log.h"
-#include "file_system.h"
 
 namespace ock {
 namespace bio {
@@ -50,7 +49,7 @@ int kvu_put(kvu_ctx_t *ctx, const char *key, const void *val, uint32_t len, uint
 {
     /* mtime 入参忽略：写入时刻由虚拟对象存储侧记录，kvu_stat 查询 */
     (void)mtime;
-    if (ctx == nullptr || key == nullptr || val == nullptr || len == 0 || len > IO_MAX_LEN) {
+    if (ctx == nullptr || key == nullptr || val == nullptr || len == 0) {
         LOG_ERROR("kvu_put invalid param, len:" << len << ".");
         return BIO_INVALID_PARAM;
     }
@@ -80,12 +79,9 @@ int kvu_get(kvu_ctx_t *ctx, const char *key, void *buf, uint32_t len, uint64_t o
     if (keyLen == 0 || keyLen > ctx->userMaxKeyLen) {
         return BIO_INVALID_PARAM;
     }
-    /* len 上限：防 len + delta 回绕（delta < KVU_SNIA_ALIGN），与 kvu_put 对称（IO_MAX_LEN）。
-     * len == 0 合法（空读语义：off 越界读出 0 有效字节返回 BIO_OK）。 */
-    if (len > IO_MAX_LEN) {
-        LOG_ERROR("kvu_get invalid param, len:" << len << ".");
-        return BIO_INVALID_PARAM;
-    }
+    /* len 不设 UBSIO 侧常量上限：整对象一条 KV 直存，可容纳长度以设备上报的
+     * max_value_len 为准（超出由设备侧拒绝）。len == 0 合法（空读语义：off 越界
+     * 读出 0 有效字节返回 BIO_OK）。len + delta 的回绕防护在下文 delta 求得后进行。 */
 
     /* 512 对齐下沉：align-down 设备偏移 + 读回裁剪。
      * 越界交集语义由设备 clamp 实现：off >= size 读出 0 有效字节
@@ -94,29 +90,44 @@ int kvu_get(kvu_ctx_t *ctx, const char *key, void *buf, uint32_t len, uint64_t o
     uint32_t devLen = EncDevKey(key, keyLen, devKey);
     uint64_t devOff = AlignDown(off, KVU_SNIA_ALIGN);
     uint32_t delta = static_cast<uint32_t>(off - devOff);
-    /* SNIA value.offset 为 uint32（蓝本 ABI）：对象 ≤ IO_MAX_LEN，devOff 超出
-     * uint32 表达域必为越界空读——按设备 clamp 语义直接返回 BIO_OK（0 有效
-     * 字节），防御 uint32 截断后的错位读 */
+    /* SNIA value.offset 为 uint32（蓝本 ABI）：devOff 超出 uint32 表达域必为越界空读，
+     * 按设备 clamp 语义直接返回 BIO_OK（0 有效字节），防御 uint32 截断后的错位读 */
     if (devOff > UINT32_MAX) {
         return BIO_OK;
     }
-    uint32_t readCap = len + delta; /* 不回绕：len <= IO_MAX_LEN、delta < KVU_SNIA_ALIGN */
+    /* len + delta 回绕防护（delta < KVU_SNIA_ALIGN）：回绕会得到错的 readCap */
+    if (len > UINT32_MAX - delta) {
+        LOG_ERROR("kvu_get invalid param, len:" << len << ".");
+        return BIO_INVALID_PARAM;
+    }
+    uint32_t readCap = len + delta;
 
-    uint8_t *bounce = static_cast<uint8_t *>(ctx->dev.ops->malloc(readCap != 0 ? readCap
-                                                                               : KVU_SNIA_ALIGN));
-    if (bounce == nullptr) {
-        return BIO_ALLOC_FAIL;
+    /* delta == 0（512 对齐读，含整对象读 offset 0）：直接读入调用方缓冲，省一次
+     * 同尺寸分配与拷贝（大对象读省下的量等于对象长度）；未对齐读经 bounce 裁剪。 */
+    uint8_t *dst = buf;
+    uint8_t *bounce = nullptr;
+    if (delta != 0 || readCap == 0) {
+        uint32_t cap = readCap != 0 ? readCap : KVU_SNIA_ALIGN;
+        bounce = static_cast<uint8_t *>(ctx->dev.ops->malloc(cap));
+        if (bounce == nullptr) {
+            return BIO_ALLOC_FAIL;
+        }
+        dst = bounce;
     }
     uint32_t outLen = 0;
-    int rc = ctx->dev.ops->retrieve(ctx->dev.dev, ctx->dev.ks, devKey, devLen, bounce, readCap,
+    int rc = ctx->dev.ops->retrieve(ctx->dev.dev, ctx->dev.ks, devKey, devLen, dst, readCap,
                                     &outLen, devOff);
     if (rc != BIO_OK) {
-        ctx->dev.ops->free(bounce);
+        if (bounce != nullptr) {
+            ctx->dev.ops->free(bounce);
+        }
         return rc; /* 含 BIO_NOT_EXISTS（缺键） */
     }
-    uint32_t valid = outLen > delta ? outLen - delta : 0;
-    memcpy(buf, bounce + delta, valid);
-    ctx->dev.ops->free(bounce);
+    if (bounce != nullptr) {
+        uint32_t valid = outLen > delta ? outLen - delta : 0;
+        memcpy(buf, bounce + delta, valid);
+        ctx->dev.ops->free(bounce);
+    }
     return BIO_OK;
 }
 

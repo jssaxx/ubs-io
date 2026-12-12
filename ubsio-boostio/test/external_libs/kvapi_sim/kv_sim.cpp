@@ -48,7 +48,9 @@ namespace {
 
 /* ---------------- 环境参数（故障注入表，均带默认关闭值） ---------------- */
 
-constexpr uint64_t KVSIM_DEFAULT_MAX_VALUE_LEN = 4194304; /* 对齐 UBSIO IO_MAX_LEN */
+constexpr uint64_t KVSIM_DEFAULT_MAX_VALUE_LEN = 67108864; /* 64 MiB：UBSIO 单对象上限
+                                                              （16 × 4 MiB slice 组装）；
+                                                              虚拟对象存储不按 4 MiB 截断 */
 constexpr uint64_t KVSIM_ARENA_SIZE = 10ULL << 30;       /* 10 GiB：槽数组 + 值区（虚拟内存 lazy 分配） */
 constexpr uint32_t KVSIM_NSLOT = 1u << 20;               /* 1M 槽 */
 constexpr uint32_t KVSIM_MAX_ITERATORS = 16;              /* 设备侧迭代器句柄上限 */
@@ -68,7 +70,7 @@ struct SimEnv {
         v = getenv("KVSIM_MAX_VALUE_LEN");
         if (v != nullptr && v[0] != '\0') {
             uint64_t n = strtoull(v, nullptr, 10);
-            if (n >= 1024 && n <= KVSIM_ARENA_SIZE) {
+            if (n >= 1024 && n <= UINT32_MAX) {
                 e.maxValueLen = n;
             }
         }

@@ -40,7 +40,7 @@ using namespace ock::bio;
 using namespace ock::bio::kvu;
 
 namespace {
-constexpr uint32_t LEN_4M = 4194304; /* IO_MAX_LEN：对象长度硬上限（单值直存） */
+constexpr uint32_t LEN_4M = 4194304; /* 4 MiB：UBSIO 单次 IO / slice 粒度（不再是对象长度上限） */
 
 kvu_params_t DefaultParams()
 {
@@ -186,9 +186,13 @@ TEST_F(TestUnderFsKvu, StatSemantics)
     uint8_t buf[16];
     EXPECT_EQ(kvu_get(mCtx, "kvu/not/exist", buf, sizeof(buf), 0), BIO_NOT_EXISTS);
 
-    /* 大于 4 MiB 拒绝（参数校验路径，对齐 Ceph Stat 行为） */
+    /* 超过 4 MiB 不再拒绝：整对象单条 KV 直存，可容纳长度以设备 max_value_len 为准 */
     std::vector<uint8_t> big(LEN_4M + 1);
-    EXPECT_EQ(kvu_put(mCtx, "kvu/big", big.data(), LEN_4M + 1, 1), BIO_INVALID_PARAM);
+    FillPattern(big.data(), LEN_4M + 1, 6);
+    ASSERT_EQ(kvu_put(mCtx, "kvu/big", big.data(), LEN_4M + 1, 1), BIO_OK);
+    ASSERT_EQ(kvu_stat(mCtx, "kvu/big", &size, &mtime), BIO_OK);
+    EXPECT_EQ(size, LEN_4M + 1);
+    EXPECT_EQ(KvuMockRawCountForTest(), 2u); /* 每对象单 KV（kvu/stat 与 kvu/big） */
 }
 
 /* ---- 用例 4：mtime 由设备侧记录（覆盖写更新） ---- */
@@ -347,9 +351,11 @@ TEST_F(TestUnderFsKvu, PutGetParamValidation)
     uint8_t buf[16];
     EXPECT_EQ(kvu_get(mCtx, nullptr, buf, 16, 0), BIO_INVALID_PARAM);
     EXPECT_EQ(kvu_get(mCtx, "k", nullptr, 16, 0), BIO_INVALID_PARAM);
-    /* len 超对象硬上限拒绝（防 len + delta 回绕，与 kvu_put 对称）；len == 0 合法（空读语义） */
-    EXPECT_EQ(kvu_get(mCtx, "k", buf, LEN_4M + 1, 0), BIO_INVALID_PARAM);
-    EXPECT_EQ(kvu_get(mCtx, "k", buf, LEN_4M + 1, 1), BIO_INVALID_PARAM);
+    /* len + delta 回绕防御（delta = off % 512）：溢出 uint32 时拒绝，不产生错位读。
+     * 单次读长本身不设 UBSIO 侧常量上限（对象上限由设备裁决）。
+     * offset 511 → delta 511：len = UINT32_MAX - 510 时 len + delta 恰为 UINT32_MAX + 1。 */
+    EXPECT_EQ(kvu_get(mCtx, "k", buf, UINT32_MAX, 1), BIO_INVALID_PARAM);
+    EXPECT_EQ(kvu_get(mCtx, "k", buf, UINT32_MAX - 510, 511), BIO_INVALID_PARAM);
     EXPECT_EQ(kvu_delete(mCtx, nullptr), BIO_INVALID_PARAM);
     uint64_t size = 0;
     uint64_t mtime = 0;
@@ -371,7 +377,7 @@ TEST_F(TestUnderFsKvu, KvuSystemIntegration)
     ASSERT_EQ(sys.Init(), BIO_OK);
 
     std::string key = "kvue2e/slice_000123";
-    std::vector<uint8_t> val(3000000); /* 3,000,000B：单值直存（≤ 4 MiB） */
+    std::vector<uint8_t> val(3000000); /* 3 MB：小于 4 MiB 的常规对象（单条 KV 直存） */
     FillPattern(val.data(), (uint32_t)val.size(), 61);
     ASSERT_EQ(sys.Put(key.c_str(), reinterpret_cast<const char *>(val.data()), val.size()), BIO_OK);
 
@@ -525,5 +531,164 @@ TEST_F(TestUnderFsKvu, KvDirectChannelParamValidation)
     EXPECT_EQ(sys.KvGet("kvkv/overflow", reinterpret_cast<char *>(out.data()), overflowLen, 0),
         BIO_INVALID_PARAM);
     EXPECT_EQ(sys.KvPut("kvkv/overflow", nullptr, 16), BIO_INVALID_PARAM);
+    sys.Stop();
+}
+
+/* ---- 大值直存：> 4 MiB 单条 KV，不再按 IO_MAX_LEN 拒绝 ----
+ * 语义：kvu 层无分片/元数据；整对象一次 store，长度由设备 max_value_len 裁决。
+ * 仿真层默认 64 MiB（= 16 × 4 MiB slice 组装上限）。 */
+
+TEST_F(TestUnderFsKvu, LargeValueRoundtrip)
+{
+    const uint32_t lens[] = {LEN_4M + 1, 5 * LEN_4M, 10 * LEN_4M};
+    uint32_t expectKeys = 0;
+    for (uint32_t len : lens) {
+        std::string key = "kvu/large/len" + std::to_string(len);
+        std::vector<uint8_t> val(len);
+        FillPattern(val.data(), len, 17);
+        ASSERT_EQ(kvu_put(mCtx, key.c_str(), val.data(), len, 1), BIO_OK) << "len:" << len;
+        expectKeys++;
+
+        std::vector<uint8_t> out(len);
+        ASSERT_EQ(kvu_get(mCtx, key.c_str(), out.data(), len, 0), BIO_OK) << "len:" << len;
+        EXPECT_TRUE(CheckPattern(out.data(), len, 17)) << "len:" << len;
+
+        uint64_t size = 0;
+        uint64_t mtime = 0;
+        ASSERT_EQ(kvu_stat(mCtx, key.c_str(), &size, &mtime), BIO_OK) << "len:" << len;
+        EXPECT_EQ(size, len) << "len:" << len;
+        EXPECT_GT(mtime, 0u) << "len:" << len;
+        EXPECT_EQ(KvuMockRawCountForTest(), expectKeys) << "len:" << len; /* 每对象单 KV */
+    }
+}
+
+TEST_F(TestUnderFsKvu, LargeValueOffsetRead)
+{
+    const uint32_t len = 10 * LEN_4M;
+    std::vector<uint8_t> val(len);
+    FillPattern(val.data(), len, 23);
+    ASSERT_EQ(kvu_put(mCtx, "kvu/large/off", val.data(), len, 1), BIO_OK);
+
+    /* 含 512 对齐（直读路径）与非对齐（bounce 裁剪路径）偏移 */
+    const uint64_t offs[] = {0, 1, 511, 512, LEN_4M, static_cast<uint64_t>(LEN_4M) + 3};
+    for (uint64_t off : offs) {
+        std::vector<uint8_t> out(4096);
+        ASSERT_EQ(kvu_get(mCtx, "kvu/large/off", out.data(), 4096, off), BIO_OK) << "off:" << off;
+        EXPECT_EQ(memcmp(out.data(), val.data() + off, 4096), 0) << "off:" << off;
+    }
+
+    /* 末段部分越界：截断到对象尾 */
+    std::vector<uint8_t> tail(64, 0);
+    ASSERT_EQ(kvu_get(mCtx, "kvu/large/off", tail.data(), 64, len - 16), BIO_OK);
+    EXPECT_EQ(memcmp(tail.data(), val.data() + len - 16, 16), 0);
+}
+
+TEST_F(TestUnderFsKvu, LargeValueOverwrite)
+{
+    const uint32_t big = 10 * LEN_4M;
+    const uint32_t small = 3 * LEN_4M;
+    std::vector<uint8_t> v1(big);
+    std::vector<uint8_t> v2(small);
+    std::vector<uint8_t> v3(12 * LEN_4M);
+    FillPattern(v1.data(), big, 31);
+    FillPattern(v2.data(), small, 32);
+    FillPattern(v3.data(), static_cast<uint32_t>(v3.size()), 33);
+
+    uint64_t size = 0;
+    uint64_t mtime = 0;
+    ASSERT_EQ(kvu_put(mCtx, "kvu/large/ow", v1.data(), big, 1), BIO_OK);
+    ASSERT_EQ(kvu_put(mCtx, "kvu/large/ow", v2.data(), small, 1), BIO_OK);
+    ASSERT_EQ(kvu_stat(mCtx, "kvu/large/ow", &size, &mtime), BIO_OK);
+    EXPECT_EQ(size, small); /* 覆盖即整值替换（对象长度收缩） */
+    std::vector<uint8_t> out(small);
+    ASSERT_EQ(kvu_get(mCtx, "kvu/large/ow", out.data(), small, 0), BIO_OK);
+    EXPECT_TRUE(CheckPattern(out.data(), small, 32));
+
+    ASSERT_EQ(kvu_put(mCtx, "kvu/large/ow", v3.data(), static_cast<uint32_t>(v3.size()), 1), BIO_OK);
+    ASSERT_EQ(kvu_stat(mCtx, "kvu/large/ow", &size, &mtime), BIO_OK);
+    EXPECT_EQ(size, v3.size());
+    std::vector<uint8_t> out3(v3.size());
+    ASSERT_EQ(kvu_get(mCtx, "kvu/large/ow", out3.data(), static_cast<uint32_t>(out3.size()), 0), BIO_OK);
+    EXPECT_TRUE(CheckPattern(out3.data(), static_cast<uint32_t>(out3.size()), 33));
+    EXPECT_EQ(KvuMockRawCountForTest(), 1u); /* upsert：覆盖不新增设备键 */
+}
+
+TEST_F(TestUnderFsKvu, LargeValueList)
+{
+    std::vector<uint8_t> big(10 * LEN_4M);
+    std::vector<uint8_t> small(4 * LEN_4M);
+    FillPattern(big.data(), static_cast<uint32_t>(big.size()), 41);
+    FillPattern(small.data(), static_cast<uint32_t>(small.size()), 42);
+    ASSERT_EQ(kvu_put(mCtx, "kvu/large/list_big", big.data(), static_cast<uint32_t>(big.size()), 1), BIO_OK);
+    ASSERT_EQ(kvu_put(mCtx, "kvu/large/list_small", small.data(), static_cast<uint32_t>(small.size()), 1), BIO_OK);
+
+    ListCollector c;
+    ASSERT_EQ(kvu_list(mCtx, "kvu/large/", CollectCb, &c), BIO_OK);
+    ASSERT_EQ(c.items.size(), 2u); /* 大对象仍只占一条枚举记录 */
+    EXPECT_EQ(c.items.at("kvu/large/list_big").first, big.size());
+    EXPECT_EQ(c.items.at("kvu/large/list_small").first, small.size());
+}
+
+TEST_F(TestUnderFsKvu, ValueExceedsDeviceCapRejected)
+{
+    const uint32_t cap = 67108864; /* 仿真层默认上限（64 MiB） */
+    std::vector<uint8_t> over(static_cast<size_t>(cap) + 1); /* 内容不参与校验：设备侧拒绝在前 */
+
+    /* 超设备上限：设备侧拒绝（BIO_UFS_IOERR），不落盘 */
+    EXPECT_EQ(kvu_put(mCtx, "kvu/large/over", over.data(), static_cast<uint32_t>(over.size()), 1),
+        BIO_UFS_IOERR);
+    uint64_t size = 0;
+    uint64_t mtime = 0;
+    EXPECT_EQ(kvu_stat(mCtx, "kvu/large/over", &size, &mtime), BIO_NOT_EXISTS);
+
+    /* 覆盖失败不影响旧值 */
+    std::vector<uint8_t> keep(1024);
+    FillPattern(keep.data(), static_cast<uint32_t>(keep.size()), 52);
+    ASSERT_EQ(kvu_put(mCtx, "kvu/large/keep", keep.data(), static_cast<uint32_t>(keep.size()), 1), BIO_OK);
+    EXPECT_EQ(kvu_put(mCtx, "kvu/large/keep", over.data(), static_cast<uint32_t>(over.size()), 1),
+        BIO_UFS_IOERR);
+    std::vector<uint8_t> out(keep.size());
+    ASSERT_EQ(kvu_get(mCtx, "kvu/large/keep", out.data(), static_cast<uint32_t>(out.size()), 0), BIO_OK);
+    EXPECT_TRUE(CheckPattern(out.data(), static_cast<uint32_t>(out.size()), 52));
+}
+
+/* KvuSystem 适配层大对象全链路：Put/Get/Stat/List（Stat 返回真实长度，不再 NOT_EXISTS） */
+TEST_F(TestUnderFsKvu, KvuSystemLargeValue)
+{
+    BioConfig::UnderFsConfig conf;
+    conf.underFsType = "kvu";
+    conf.kvuConfig.device = "/dev/kvsim";
+    conf.kvuConfig.keyspace = "ubsio";
+    UnderFsConfig::Initialize(conf);
+
+    KvuSystem sys;
+    ASSERT_EQ(sys.Init(), BIO_OK);
+
+    const uint32_t len = 6 * LEN_4M;
+    std::vector<uint8_t> val(len);
+    FillPattern(val.data(), len, 61);
+    ASSERT_EQ(sys.Put("kvue2e/large", reinterpret_cast<const char *>(val.data()), len), BIO_OK);
+
+    std::vector<uint8_t> out(len);
+    ASSERT_EQ(sys.Get("kvue2e/large", reinterpret_cast<char *>(out.data()), len, 0), BIO_OK);
+    EXPECT_TRUE(CheckPattern(out.data(), len, 61));
+
+    FileSystem::ObjStat stat{};
+    ASSERT_EQ(sys.Stat("kvue2e/large", stat), BIO_OK);
+    EXPECT_EQ(stat.size, len);
+    EXPECT_GT(stat.time, 0u);
+
+    std::unordered_map<std::string, FileSystem::ObjStat> listing;
+    ASSERT_EQ(sys.List("kvue2e/", listing), BIO_OK);
+    ASSERT_EQ(listing.size(), 1u);
+    EXPECT_EQ(listing.begin()->second.size, len);
+
+    /* 非 512 对齐 offset 部分读 */
+    std::vector<uint8_t> part(1000);
+    ASSERT_EQ(sys.Get("kvue2e/large", reinterpret_cast<char *>(part.data()), part.size(), 4097), BIO_OK);
+    EXPECT_EQ(memcmp(part.data(), val.data() + 4097, part.size()), 0);
+
+    ASSERT_EQ(sys.Delete("kvue2e/large"), BIO_OK);
+    ASSERT_EQ(sys.Stat("kvue2e/large", stat), BIO_NOT_EXISTS);
     sys.Stop();
 }

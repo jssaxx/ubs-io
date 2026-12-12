@@ -98,9 +98,12 @@ inline BResult MapKvsResult(kvs_result_t r)
         case KVS_ERR_KEY_NOT_EXIST:
             return BIO_NOT_EXISTS;
         case KVS_ERR_KEY_LEN_INVALID:
-        case KVS_ERR_VALUE_LEN_INVALID:
         case KVS_ERR_VALUE_OFFSET_INVALID:
             return BIO_INVALID_PARAM;
+        case KVS_ERR_VALUE_LEN_INVALID:
+            /* 值长超设备能力：调用方无法预知设备 max_value_len，属载体能力/配置错位而非
+             * 参数错误，按 IO 错误上报（与 L1 mock 设备层返回码一致） */
+            return BIO_UFS_IOERR;
         case KVS_ERR_MALLOC_FAIL:
             return BIO_ALLOC_FAIL;
         default:
