@@ -38,7 +38,7 @@ namespace {
 /* ---------------- 环境变量（故障注入，默认关闭） ---------------- */
 
 constexpr uint64_t KVSIM_DEFAULT_MAX_VALUE_LEN = 67108864; /* 64 MiB，可经 KVSIM_MAX_VALUE_LEN 调整 */
-constexpr uint64_t KVSIM_ARENA_SIZE = 10ULL << 30;       /* 槽数组 + 值区总大小，物理内存按需分配 */
+constexpr uint64_t KVSIM_ARENA_SIZE = 20ULL << 30;       /* 槽数组 + 值区总大小，物理内存按需分配 */
 constexpr uint32_t KVSIM_NSLOT = 1u << 20;               /* 1M 槽 */
 constexpr uint32_t KVSIM_MAX_ITERATORS = 16;              /* 每台设备的迭代器句柄上限 */
 constexpr uint32_t KVSIM_SNIA_ALIGN = 512;
