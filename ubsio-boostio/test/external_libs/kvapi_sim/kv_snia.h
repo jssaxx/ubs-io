@@ -14,10 +14,8 @@
 #define KVAPI_SIM_SNIA_H
 
 /*
- * SNIA KV Storage API C ABI 声明（libkvapi_sim 侧独立副本）。
- * 必须与 ubsio-boostio/src/underfs/kvu/kvu_snia.h 逐符号保持一致：
- * sim 供 kvu_driver dlsym 加载，两者导出同一符号面；16 个 SNIA 符号之外
- * 追加第 17 个 sim 私有符号 kvsim_get_kvp_meta（对象元数据通道）。
+ * SNIA KV Storage API C ABI 声明（libkvapi_sim 侧副本），另含私有符号 kvsim_get_kvp_meta。
+ * 必须与 ubsio-boostio/src/underfs/kvu/kvu_snia.h 逐符号保持一致。
  */
 
 #include <stdint.h>
@@ -138,12 +136,12 @@ void *_kvs_malloc(size_t size, size_t alignment, const char *file);
 void *_kvs_zalloc(size_t size, size_t alignment, const char *file);
 void _kvs_free(void *ptr, const char *file);
 
-/* ---- sim 私有扩展：第 17 符号（非 SNIA 标准；对象元数据通道） ---- */
+/* ---- sim 私有扩展（非 SNIA 标准）：对象元数据查询 ---- */
 
 typedef struct {
     uint32_t value_len; /* 对象总长度（字节） */
     uint32_t rsv;       /* 保留对齐 */
-    uint64_t mtime;     /* 写入时刻（秒，store 时由虚拟对象存储记录） */
+    uint64_t mtime;     /* 写入时刻（秒） */
 } kvsim_kvp_meta_t;
 
 kvs_result_t kvsim_get_kvp_meta(kvs_device_handle_t dev, kvs_key_space_handle_t ks,

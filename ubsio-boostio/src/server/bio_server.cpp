@@ -575,7 +575,7 @@ BResult BioServer::BioBdmInit()
             return;
         };
         FlowManager::RegisterDiskAllocator(diskAllocator);
-        /* KV 语义模式无块设备，与无盘缓存共用失败 DiskAllocator 分支（设计文档第 3.1 节约束 2） */
+        /* KV 语义模式无块设备，跳过 BDM 初始化 */
         if (daemonConfig.enableKvuKv) {
             LOG_INFO("KV direct mode is enabled, skip BDM initialization.");
         } else {

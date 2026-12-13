@@ -92,9 +92,7 @@ public:
         stopOp();
     }
 
-    /* ---- KV 直连通道（KV 语义模式，设计文档第 3.1 节）----
-     * 经 UfsKv* C ABI 直调 kvu_* 原生 API；通道未开启时各方法返回
-     * BIO_UFS_KV_UNSUPPORTED，消费方以 KvEnabled() 探测能力选路径。*/
+    /* ---- KV 直连通道：通道未开启时各方法返回 BIO_UFS_KV_UNSUPPORTED ---- */
 
     bool KvEnabled()
     {

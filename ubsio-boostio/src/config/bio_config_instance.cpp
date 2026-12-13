@@ -202,7 +202,7 @@ void BioConfig::LoadDefaultConf()
     AddStrConf(UNDERFS_HDFS_NAMENODE);
     AddStrConf(UNDERFS_HDFS_WORKING_PATH);
 
-    /* load underfs kvu config（3 项；枚举扩展为 ceph||hdfs||kvu||none） */
+    /* load underfs kvu config */
     AddStrConf(UNDERFS_KVU_DEVICE, VStrNotNull::Create(UNDERFS_KVU_DEVICE.first));
     AddStrConf(UNDERFS_KVU_LIB_PATH);
     AddStrConf(UNDERFS_KVU_KEYSPACE, VStrNotNull::Create(UNDERFS_KVU_KEYSPACE.first));
@@ -376,7 +376,7 @@ BResult BioConfig::AutoConfigDaemonLogAndOther(const ConfigurationPtr &conf)
     mDaemonConfig.ssuHostNqn = conf->GetStr(BIO_KVU_FILE_HOST_NQN.first);
     mDaemonConfig.ssuSrcEid = conf->GetStr(BIO_KVU_FILE_SRC_EID.first);
 
-    /* 三模式互斥校验（设计文档第 3.1 节）：文件块语义模式与 KV 语义模式同时开启属配置错误 */
+    /* 文件块语义模式与 KV 语义模式互斥 */
     if (mDaemonConfig.enableKvuFile && mDaemonConfig.enableKvuKv) {
         LOG_ERROR("bio.kvu.file.enable conflicts with bio.kvu.kv.enable; "
             "file mode and kv direct mode are mutually exclusive.");
@@ -424,7 +424,7 @@ BResult BioConfig::AutoConfigDaemonCache(const ConfigurationPtr &conf)
     mDaemonConfig.hasDiskCache = !diskMask.empty();
     mDaemonConfig.bdmIoEngine = conf->GetStr(BDM_IO_ENGINE.first);
 
-    /* kvu 模式与静态磁盘配置互斥（三模式互斥，设计文档第 3.1 节）:任一 kvu 模式开启时忽略静态磁盘路径 */
+    /* kvu 模式与静态磁盘配置互斥：任一 kvu 模式开启时忽略静态磁盘路径 */
     if ((mDaemonConfig.enableKvuFile || mDaemonConfig.enableKvuKv) && mDaemonConfig.hasDiskCache) {
         LOG_WARN("kvu mode is enabled and conflicts with bio.disk.path; "
                  "static disk configuration will be ignored, using kvu mode.");
@@ -511,8 +511,7 @@ BResult BioConfig::AutoConfigClient(const ConfigurationPtr &conf)
 
 BResult BioConfig::AutoConfigUnderFs(const ConfigurationPtr &conf)
 {
-    /* 哨兵 "auto" = 未显式配置（注册默认值），推导见下方；ceph/hdfs 关联组在推导为
-     * kvu 时不消费，免配成立（设计文档第 3.1 节） */
+    /* "auto" 为注册默认值，表示未显式配置，类型在下方推导 */
     const std::string fsTypeRaw = conf->GetStr(UNDERFS_FILE_SYSTEM_TYPE.first);
     mUnderFsConfig.cephConfig.cfgPath = conf->GetStr(UNDERFS_CEPH_CFG_PATH.first);
     mUnderFsConfig.cephConfig.cluster = conf->GetStr(UNDERFS_CEPH_CLUSTER.first);
@@ -526,30 +525,28 @@ BResult BioConfig::AutoConfigUnderFs(const ConfigurationPtr &conf)
     mUnderFsConfig.kvuConfig.enable = conf->GetStr(BIO_KVU_KV_ENABLE.first) == "true";
 
     if (fsTypeRaw == "auto") {
-        /* 未显式配置 file_system_type：kvu 双开关任一开启即 kvu 载体（模式判断由
-         * 双开关承担，type 仅选实现载体）；双关保持原默认 ceph（非 kvu 部署零变化） */
+        /* 未显式配置时：任一 kvu 开关开启即 kvu，否则为 ceph */
         mUnderFsConfig.underFsType =
             (mDaemonConfig.enableKvuFile || mUnderFsConfig.kvuConfig.enable) ? "kvu" : "ceph";
         LOG_INFO("bio.underfs.file_system_type not configured, auto select: "
             << mUnderFsConfig.underFsType << ".");
     } else {
         mUnderFsConfig.underFsType = fsTypeRaw;
-        /* KV 语义模式硬约束（第 3.1 节约束 3）：直连通道依赖 KvuSystem，显式配置
-         * 非 kvu 后端与 kv.enable 冲突 fail-fast（防数据面意外切换，不静默覆盖） */
+        /* KV 直连通道依赖 kvu 后端，显式配置其他后端时报错 */
         if (mUnderFsConfig.kvuConfig.enable && mUnderFsConfig.underFsType != "kvu") {
             LOG_ERROR("bio.kvu.kv.enable requires bio.underfs.file_system_type=kvu, current type: "
                 << mUnderFsConfig.underFsType << ".");
             return BIO_INVALID_PARAM;
         }
-        /* 对称校验：显式关闭 underfs（none）与文件块语义模式（SSU 供给）矛盾 */
+        /* 文件块语义模式与 file_system_type=none 矛盾 */
         if (mDaemonConfig.enableKvuFile && mUnderFsConfig.underFsType == "none") {
             LOG_ERROR("bio.kvu.file.enable conflicts with file_system_type=none.");
             return BIO_INVALID_PARAM;
         }
-        /* 显式 ceph/hdfs + file.enable=true：尊重显式值（SSU+ceph 既有部署兼容） */
+        /* 显式配置 ceph/hdfs 时尊重显式值 */
     }
 
-    /* ceph cfg.path 存在性校验：用推导后类型判定（推导为 kvu 时不触发） */
+    /* ceph cfg.path 存在性校验，按推导后的类型判定 */
     if (mUnderFsConfig.underFsType == "ceph") {
         if (!FileUtil::CanonicalPath(mUnderFsConfig.cephConfig.cfgPath)) {
             LOG_ERROR("Ceph config path not exist, value:" << mUnderFsConfig.cephConfig.cfgPath);

@@ -12,22 +12,11 @@
  */
 
 /*
- * libkvapi_sim：虚拟对象存储（唯一交付载体）。
- * 供 kvu dlopen 加载——导出 16 个 SNIA 符号 + 第 17 个 sim 私有符号
- * kvsim_get_kvp_meta（对象元数据通道），产品代码零改动接入。
- * 对象语义（元数据 / 大值直存 / 覆盖原子性）由本库承载，kvu 层为薄透传——
- * 本库不是任何真实 SNIA 设备的仿真（SNIA 真机不在接入范围）。
- *
- * 存储引擎：仅进程私有实例——匿名内存映射，纯内存、单进程、退出即丢
- * （无持久化、无跨进程共享，进程重启数据清零）。
- *
- * 安全红线（仓库 AGENTS.md）：只操作进程内存（匿名 mmap），不打开/
- * 创建/映射任何文件，禁止触碰任何真实 /dev/* 设备；device URI 仅作为注册键使用
- * （不 open/stat 任何路径，长度受限）。
- *
- * 已知与蓝本（OpenMPDK）的实现差异：
- *   - keyspace 为句柄注册，不做键空间数据隔离（kvu 独占单 keyspace）；
- *   - kvs_iterate_next 每次返回 1 条，枚举结束返回 KVS_ERR_KEY_NOT_EXIST（自洽 ABI）。
+ * libkvapi_sim：内存态虚拟对象存储，供 kvu dlopen 加载（导出 SNIA 符号与 kvsim_get_kvp_meta）。
+ * 数据存于匿名 mmap：纯内存、单进程，进程退出即丢失。
+ * 安全约束：只操作进程内存，不打开或映射任何文件，不访问任何真实 /dev/* 设备；device URI 仅作注册键。
+ * 与 SNIA 标准的差异：keyspace 不隔离数据；kvs_iterate_next 每次返回 1 条，枚举结束返回
+ * KVS_ERR_KEY_NOT_EXIST，*num_entries 返回写入的字节数。
  */
 
 #include "kv_snia.h"
@@ -46,14 +35,12 @@
 
 namespace {
 
-/* ---------------- 环境参数（故障注入表，均带默认关闭值） ---------------- */
+/* ---------------- 环境变量（故障注入，默认关闭） ---------------- */
 
-constexpr uint64_t KVSIM_DEFAULT_MAX_VALUE_LEN = 67108864; /* 64 MiB：UBSIO 单对象上限
-                                                              （16 × 4 MiB slice 组装）；
-                                                              虚拟对象存储不按 4 MiB 截断 */
-constexpr uint64_t KVSIM_ARENA_SIZE = 10ULL << 30;       /* 10 GiB：槽数组 + 值区（虚拟内存 lazy 分配） */
+constexpr uint64_t KVSIM_DEFAULT_MAX_VALUE_LEN = 67108864; /* 64 MiB，可经 KVSIM_MAX_VALUE_LEN 调整 */
+constexpr uint64_t KVSIM_ARENA_SIZE = 10ULL << 30;       /* 槽数组 + 值区总大小，物理内存按需分配 */
 constexpr uint32_t KVSIM_NSLOT = 1u << 20;               /* 1M 槽 */
-constexpr uint32_t KVSIM_MAX_ITERATORS = 16;              /* 设备侧迭代器句柄上限 */
+constexpr uint32_t KVSIM_MAX_ITERATORS = 16;              /* 每台设备的迭代器句柄上限 */
 constexpr uint32_t KVSIM_SNIA_ALIGN = 512;
 
 struct SimEnv {
@@ -61,7 +48,7 @@ struct SimEnv {
     uint64_t faultIoAfter = 0;        /* KVSIM_FAULT_IO：第 N 次 IO 返回 KVS_ERR_SYS_IO */
     bool faultCapacity = false;       /* KVSIM_FAULT_CAPACITY */
     bool rejectZeroMask = false;      /* KVSIM_REJECT_ZERO_MASK */
-    int iterFormat = 0;               /* KVSIM_ITER_FORMAT：0=TLV 蓝本格式，1=flat 模拟真机差异 */
+    int iterFormat = 0;               /* KVSIM_ITER_FORMAT：0=[uint32 klen][key bytes]，1=仅 key */
 
     static SimEnv Load()
     {
@@ -94,7 +81,7 @@ struct SimEnv {
     }
 };
 
-/* ---------------- mmap 单引擎 ---------------- */
+/* ---------------- 存储引擎 ---------------- */
 
 constexpr uint32_t KVSIM_SLOT_EMPTY = 0;
 constexpr uint32_t KVSIM_SLOT_ACTIVE = 1;
@@ -112,16 +99,15 @@ struct SimHeader {
 };
 
 struct SimSlot {
-    std::atomic<uint32_t> state; /* 单字原子翻转：EMPTY→ACTIVE（提交）、ACTIVE→DELETED */
+    std::atomic<uint32_t> state; /* 槽状态，原子更新 */
     uint32_t klen;
     uint32_t vlen;
     uint64_t voff;
-    uint64_t mtime; /* 写入时刻（秒，对象元数据，store 时记录） */
+    uint64_t mtime; /* 写入时刻（秒） */
     uint8_t key[KVS_KEY_MAX_LEN];
 };
 
-/* 引擎：一个匿名 mmap 区域（进程私有，纯内存），槽数组 + 值区。
- * 写路径互斥（进程内 mutex）；读路径无锁（acquire 读状态）。 */
+/* 槽数组与值区位于同一匿名 mmap；写路径加锁，读路径无锁。 */
 struct SimEngine {
     void *base = nullptr; /* mmap 基址（含 SimHeader） */
     size_t mapSize = 0;
@@ -145,7 +131,7 @@ struct SimEngine {
         return h;
     }
 
-    /* 值区追加分配（写锁内调用） */
+    /* 值区追加分配 */
     uint64_t AllocVal(uint32_t len)
     {
         uint64_t cur = hdr->valNext;
@@ -156,7 +142,7 @@ struct SimEngine {
         return cur;
     }
 
-    /* 查找：返回匹配 key 的 ACTIVE 槽；同 key 多代 ACTIVE 时取 voff 最大者（新值） */
+    /* 返回匹配 key 的 ACTIVE 槽（如有多个取最新值） */
     SimSlot *Find(const uint8_t *key, uint32_t klen)
     {
         uint32_t start = Hash(key, klen) % hdr->nslot;
@@ -165,7 +151,7 @@ struct SimEngine {
             SimSlot *s = SlotAt((start + probe) % hdr->nslot);
             uint32_t st = s->state.load(std::memory_order_acquire);
             if (st == KVSIM_SLOT_EMPTY) {
-                break; /* 探测终止（无删除回收场景下 EMPTY 即终点） */
+                break; /* 遇 EMPTY 即终止探测 */
             }
             if (st == KVSIM_SLOT_ACTIVE && s->klen == klen && memcmp(s->key, key, klen) == 0) {
                 if (best == nullptr || s->voff > best->voff) {
@@ -176,8 +162,7 @@ struct SimEngine {
         return best;
     }
 
-    /* 写（upsert）：新槽追加式提交——先写槽字段与值数据，后原子翻转 state（无锁读者的
-     * 发布次序：先值区后索引原子翻转）；旧 ACTIVE 槽置 DELETED */
+    /* upsert：先写值数据与槽字段，最后原子置 ACTIVE 发布给无锁读者；同 key 的旧槽置 DELETED。 */
     kvs_result_t Put(const uint8_t *key, uint32_t klen, const uint8_t *val, uint32_t vlen,
                      uint64_t mtime)
     {
@@ -192,7 +177,7 @@ struct SimEngine {
         if (voff == UINT64_MAX) {
             return KVS_ERR_KS_CAPACITY;
         }
-        memcpy(valArea + voff, val, vlen); /* 1. 先写值数据区 */
+        memcpy(valArea + voff, val, vlen); /* 1. 写值数据 */
 
         uint32_t start = Hash(key, klen) % hdr->nslot;
         SimSlot *slot = nullptr;
@@ -201,21 +186,20 @@ struct SimEngine {
             uint32_t st = s->state.load(std::memory_order_acquire);
             if (st == KVSIM_SLOT_EMPTY) {
                 slot = s;
-                break; /* 哈希同起点：本 key 全部记录都在首个 EMPTY 之前 */
+                break; /* 同 key 的记录均位于首个 EMPTY 之前 */
             }
         }
         if (slot == nullptr) {
-            hdr->valNext -= vlen; /* 回退值区分配（写锁内安全） */
-            return KVS_ERR_KS_CAPACITY; /* 探测满：槽耗尽 */
+            hdr->valNext -= vlen; /* 回退本次值区分配 */
+            return KVS_ERR_KS_CAPACITY; /* 槽耗尽 */
         }
-        slot->klen = klen; /* 2. 写槽字段（翻转前完成） */
+        slot->klen = klen; /* 2. 写槽字段 */
         slot->vlen = vlen;
         slot->voff = voff;
         slot->mtime = mtime;
         memcpy(slot->key, key, klen);
         slot->state.store(KVSIM_SLOT_ACTIVE, std::memory_order_release); /* 3. 原子提交 */
-        /* 4. 旧代（全部）失效：维持“每 key 至多一个 ACTIVE”不变量；只删一个会让
-         * Del 后“幽灵复活”（历史缺陷教训），故防御式逐一置 DELETED */
+        /* 4. 同 key 的旧槽全部失效，保证每个 key 至多一个 ACTIVE 槽 */
         for (uint32_t probe = 0; probe < hdr->nslot; probe++) {
             SimSlot *s = SlotAt((start + probe) % hdr->nslot);
             uint32_t st = s->state.load(std::memory_order_acquire);
@@ -238,7 +222,7 @@ struct SimEngine {
             return KVS_ERR_KEY_NOT_EXIST;
         }
         if (offset >= s->vlen) {
-            *outLen = 0; /* 请求区间在对象外：截断为 0（设备语义） */
+            *outLen = 0; /* 请求区间在对象外 */
             return KVS_SUCCESS;
         }
         uint32_t avail = s->vlen - offset;
@@ -251,7 +235,7 @@ struct SimEngine {
     kvs_result_t Del(const uint8_t *key, uint32_t klen)
     {
         std::lock_guard<std::mutex> guard(writeLock);
-        /* 失效全部同 key 活跃槽（保持单 ACTIVE 不变量，见 PutLocked 步骤 4 注释） */
+        /* 失效同 key 的全部活跃槽 */
         uint32_t start = Hash(key, klen) % hdr->nslot;
         uint32_t deleted = 0;
         for (uint32_t probe = 0; probe < hdr->nslot; probe++) {
@@ -268,7 +252,7 @@ struct SimEngine {
         return deleted > 0 ? KVS_SUCCESS : KVS_ERR_KEY_NOT_EXIST;
     }
 
-    /* 全量键快照（字节序有序，确定性输出利于同例多层复跑比对） */
+    /* 全量键快照（按槽数组顺序，输出稳定） */
     std::vector<std::string> Keys()
     {
         std::vector<std::string> out;
@@ -278,7 +262,7 @@ struct SimEngine {
                 out.emplace_back(reinterpret_cast<const char *>(s->key), s->klen);
             }
         }
-        return out; /* 槽数组顺序即稳定（不做 sort，输出确定性，利于多层复跑比对） */
+        return out;
     }
 
     void Close()
@@ -290,7 +274,7 @@ struct SimEngine {
     }
 };
 
-/* 引擎初始化：进程私有匿名内存映射（纯内存，无文件后备，进程退出即丢） */
+/* 引擎初始化：匿名 mmap，无文件后备 */
 kvs_result_t EngineOpen(SimEngine *eng)
 {
     size_t slotAreaSize = sizeof(SimSlot) * KVSIM_NSLOT;
@@ -334,17 +318,17 @@ struct SimDevice {
     SimEnv env;
     uint32_t maxValueLen = KVSIM_DEFAULT_MAX_VALUE_LEN;
     std::mutex lock;
-    std::map<std::string, bool> keyspaces; /* name -> 存在（kvu 独占单 keyspace，不隔离数据） */
+    std::map<std::string, bool> keyspaces; /* 仅登记名称，不隔离数据 */
     std::map<uint64_t, SimIterator *> iterators;
     uint64_t nextIterId = 1;
     std::atomic<uint64_t> opCount{0}; /* 故障注入的操作计数 */
 };
 
 std::mutex gDevMutex;
-std::map<std::string, SimDevice *> gDevices; /* device URI → 设备（_device_opened 去重语义） */
+std::map<std::string, SimDevice *> gDevices; /* device URI → 设备 */
 std::atomic<uint64_t> gAllocCount{0};        /* _kvs_malloc/_kvs_free 泄漏检测计数 */
 
-/* 故障注入：每次 store/retrieve/delete 前调用；返回非 KVS_SUCCESS 时直接失败 */
+/* 故障注入：返回非 KVS_SUCCESS 时本次操作失败 */
 kvs_result_t FaultGate(SimDevice *dev, bool isWrite)
 {
     uint64_t n = dev->opCount.fetch_add(1) + 1;
@@ -364,7 +348,7 @@ SimDevice *DevOf(kvs_device_handle_t dev)
 
 } // namespace
 
-/* ---------------- 符号导出：16 SNIA + 第 17 sim 私有（与 kvu_snia.h 原型一致） ---------------- */
+/* ---------------- 导出符号（原型见 kv_snia.h） ---------------- */
 
 extern "C" {
 
@@ -373,14 +357,14 @@ kvs_result_t kvs_open_device(const char *device_name, kvs_device_handle_t *dev)
     if (device_name == nullptr || dev == nullptr || device_name[0] == '\0') {
         return KVS_ERR_DEV_NOT_EXIST;
     }
-    /* 安全红线：device URI 仅作为注册键，不 open/stat 任何 /dev/* 路径 */
+    /* device URI 仅作注册键，不访问任何路径 */
     std::string uri = device_name;
     if (uri.size() >= 4096) {
         return KVS_ERR_DEV_NOT_EXIST;
     }
     std::lock_guard<std::mutex> guard(gDevMutex);
     if (gDevices.find(uri) != gDevices.end()) {
-        return KVS_ERR_DEV_OPENED; /* _device_opened 去重语义（蓝本行为） */
+        return KVS_ERR_DEV_OPENED; /* 同一 URI 重复打开 */
     }
     SimEnv env = SimEnv::Load();
     auto *d = new (std::nothrow) SimDevice();
@@ -412,7 +396,7 @@ kvs_result_t kvs_close_device(kvs_device_handle_t dev)
         }
         d->iterators.clear();
         d->keyspaces.clear();
-        d->engine.Close(); /* munmap 释放 10 GiB 虚拟内存区域（匿名映射，无文件） */
+        d->engine.Close(); /* munmap */
     }
     {
         std::lock_guard<std::mutex> guard(gDevMutex);
@@ -459,7 +443,7 @@ kvs_result_t kvs_create_key_space(kvs_device_handle_t dev, const char *name, uin
     std::lock_guard<std::mutex> guard(d->lock);
     std::string ks(name, name_len);
     if (d->keyspaces.count(ks) != 0) {
-        return KVS_ERR_KS_EXIST; /* 容忍语义：kvu_init 收敛为 BIO_OK */
+        return KVS_ERR_KS_EXIST; /* 已存在 */
     }
     d->keyspaces[ks] = true;
     return KVS_SUCCESS;
@@ -490,7 +474,7 @@ kvs_result_t kvs_close_key_space(kvs_device_handle_t dev, kvs_key_space_handle_t
     (void)ks;
     (void)private1;
     (void)private2;
-    return KVS_SUCCESS; /* keyspace 注册数据随 close_device 释放 */
+    return KVS_SUCCESS; /* 注册数据随 close_device 释放 */
 }
 
 kvs_result_t kvs_store_kvp(kvs_device_handle_t dev, kvs_key_space_handle_t ks, const kvs_key_t *key,
@@ -505,14 +489,14 @@ kvs_result_t kvs_store_kvp(kvs_device_handle_t dev, kvs_key_space_handle_t ks, c
         return KVS_ERR_KEY_LEN_INVALID;
     }
     SimDevice *d = DevOf(dev);
-    /* 行为保真：key 4~255 强校验，逼 kvu 的 '\0' 右填充路径真实生效 */
+    /* 按 SNIA 约束校验 key 长度 4~255 */
     if (key->length < 4 || key->length > KVS_KEY_MAX_LEN) {
         return KVS_ERR_KEY_LEN_INVALID;
     }
     if (value->length > d->maxValueLen) {
         return KVS_ERR_VALUE_LEN_INVALID;
     }
-    /* 仅依赖默认选项（KVS_STORE_POST） */
+    /* 仅支持 KVS_STORE_POST */
     if (option != nullptr && option->stg != KVS_STORE_POST) {
         return KVS_ERR_OPTION_INVALID;
     }
@@ -523,7 +507,7 @@ kvs_result_t kvs_store_kvp(kvs_device_handle_t dev, kvs_key_space_handle_t ks, c
     if (r != KVS_SUCCESS) {
         return r;
     }
-    /* 对象元数据：写入时刻由设备侧记录 */
+    /* 记录写入时刻 */
     return d->engine.Put(key->key, key->length, value->value, value->length,
                          static_cast<uint64_t>(time(nullptr)));
 }
@@ -544,7 +528,7 @@ kvs_result_t kvs_retrieve_kvp(kvs_device_handle_t dev, kvs_key_space_handle_t ks
     if (key->length < 4 || key->length > KVS_KEY_MAX_LEN) {
         return KVS_ERR_KEY_LEN_INVALID;
     }
-    /* 行为保真：offset 512 对齐强校验，逼 kvu 的 align-down + bounce 路径 */
+    /* 按 SNIA 约束校验 offset 512 对齐 */
     if ((value->offset % KVSIM_SNIA_ALIGN) != 0) {
         return KVS_ERR_VALUE_OFFSET_INVALID;
     }
@@ -579,7 +563,7 @@ kvs_result_t kvs_delete_kvp(kvs_device_handle_t dev, kvs_key_space_handle_t ks, 
     }
     r = d->engine.Del(key->key, key->length);
     if (r == KVS_ERR_KEY_NOT_EXIST && (option == nullptr || option->kvs_delete_error == 0)) {
-        return KVS_SUCCESS; /* 缺键默认成功（蓝本语义；kvu 用 kvs_delete_error=true） */
+        return KVS_SUCCESS; /* 未设置 kvs_delete_error 时缺键按成功处理 */
     }
     return r;
 }
@@ -595,15 +579,15 @@ kvs_result_t kvs_create_iterator(kvs_device_handle_t dev, kvs_key_space_handle_t
         return KVS_ERR_DEV_NOT_EXIST;
     }
     SimDevice *d = DevOf(dev);
-    /* 拒绝零掩码开关：验证 kvu 的 256 掩码轮扫退化路径 */
+    /* KVSIM_REJECT_ZERO_MASK */
     if (mask == nullptr && d->env.rejectZeroMask) {
         return KVS_ERR_OPTION_INVALID;
     }
     if (mask != nullptr) {
-        return KVS_ERR_OPTION_INVALID; /* 掩码枚举暂不实现（kvu 仅用全量 + 主机侧过滤） */
+        return KVS_ERR_OPTION_INVALID; /* 不支持掩码枚举 */
     }
     if (option != nullptr && option->keylen_fixed != 0) {
-        return KVS_ERR_OPTION_INVALID; /* 仅支持 keylen_fixed=false（蓝本路径） */
+        return KVS_ERR_OPTION_INVALID; /* 仅支持 keylen_fixed=false */
     }
     std::lock_guard<std::mutex> guard(d->lock);
     if (d->iterators.size() >= KVSIM_MAX_ITERATORS) {
@@ -641,12 +625,12 @@ kvs_result_t kvs_iterate_next(kvs_device_handle_t dev, kvs_iterator_handle_t ite
     SimIterator *cursor = it->second;
     if (cursor->pos >= cursor->keys.size()) {
         *num_entries = 0;
-        return KVS_ERR_KEY_NOT_EXIST; /* 枚举结束（自洽 ABI：driver 同约定） */
+        return KVS_ERR_KEY_NOT_EXIST; /* 枚举结束 */
     }
     const std::string &k = cursor->keys[cursor->pos];
     cursor->pos++;
     if (cursor->iterFormat == 0) {
-        /* 蓝本格式：[uint32 klen][key bytes]，klen 小端（自洽 ABI） */
+        /* 格式 [uint32 klen][key bytes] */
         uint32_t need = sizeof(uint32_t) + static_cast<uint32_t>(k.size());
         if (need > key->length) {
             return KVS_ERR_VALUE_BUFFER_SMALL;
@@ -655,9 +639,9 @@ kvs_result_t kvs_iterate_next(kvs_device_handle_t dev, kvs_iterator_handle_t ite
         memcpy(key->key, &klen, sizeof(uint32_t));
         memcpy(key->key + sizeof(uint32_t), k.data(), k.size());
         key->length = static_cast<uint16_t>(need);
-        *num_entries = need; /* 与 driver 的自洽约定：承载缓冲内字节数 */
+        *num_entries = need; /* num_entries 返回写入的字节数 */
     } else {
-        /* KVSIM_ITER_FORMAT=1：flat 格式模拟真机差异（klen 经返回值承载） */
+        /* KVSIM_ITER_FORMAT=1：仅写 key */
         if (k.size() > key->length) {
             return KVS_ERR_VALUE_BUFFER_SMALL;
         }
@@ -720,7 +704,7 @@ void _kvs_free(void *ptr, const char *file)
     }
 }
 
-/* ---- 第 17 符号：sim 私有对象元数据通道（非 SNIA 标准） ---- */
+/* ---- sim 私有符号：对象元数据查询（非 SNIA 标准） ---- */
 
 kvs_result_t kvsim_get_kvp_meta(kvs_device_handle_t dev, kvs_key_space_handle_t ks,
                                 const kvs_key_t *key, kvsim_kvp_meta_t *meta)

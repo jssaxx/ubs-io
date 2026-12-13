@@ -14,11 +14,7 @@
 #ifndef BOOSTIO_KVU_FMT_H
 #define BOOSTIO_KVU_FMT_H
 
-/*
- * kvu 设备键映射与对齐常量（仅最小键映射，无盘上格式）。
- * 对象语义（元数据、大值直存、覆盖原子性）由 libkvapi_sim 虚拟对象存储承载，
- * 本文件不承载任何盘上格式知识。
- */
+/* kvu 设备键映射与对齐常量（无盘上格式） */
 
 #include <cstdint>
 #include <cstring>
@@ -30,19 +26,17 @@
 namespace ock {
 namespace bio {
 namespace kvu {
-/* SNIA retrieve offset 对齐粒度：kvu_get 的 align-down 依据 */
+/* 设备读偏移的对齐粒度 */
 constexpr uint32_t KVU_SNIA_ALIGN = 512;
-/* UBSIO key 上限 = 设备 key 硬上限（无续块键后缀预算） */
+/* 用户 key 上限，等于设备 key 上限 */
 constexpr uint32_t KVU_USER_KEY_MAX = KVS_KEY_MAX_LEN;
-/* SNIA 设备 key 最小长度：不足 4 字节的用户 key 以 '\0' 右填充（映射保持单射） */
+/* 设备 key 最小长度 */
 constexpr uint32_t KVU_DEV_KEY_MIN = 4;
 
 constexpr uint32_t KVU_KEY_MAX = KVS_KEY_MAX_LEN;
 
-/* 设备键：用户 key 原样，不足 4 字节右填 '\0'（单射映射）。
- * 用户 key 为 C 字符串（strlen 计长，无内嵌 '\0'），右填充不破坏单射；
- * List/回调侧按 C 字符串语义自然恢复用户键长。
- * out 容量须 >= KVU_KEY_MAX（255）。返回设备键长度。 */
+/* 设备键：用户 key 不足 4 字节时右填 '\0'（用户 key 无内嵌 '\0'，映射保持单射）。
+ * out 容量须不小于 KVU_KEY_MAX；返回设备键长度。 */
 inline uint32_t EncDevKey(const char *key, uint32_t keyLen, uint8_t *out)
 {
     uint32_t devLen = keyLen < KVU_DEV_KEY_MIN ? KVU_DEV_KEY_MIN : keyLen;
@@ -51,12 +45,9 @@ inline uint32_t EncDevKey(const char *key, uint32_t keyLen, uint8_t *out)
     return devLen;
 }
 
-/* ---- 多设备：key → 设备编号 ----
- * 设备编号 = std::hash<std::string>(key) % 设备数，与读、写缓存的分桶哈希（rcache.cpp、wcache_index.cpp）
- * 是同一个标准库实现；Put/Get/Delete/Stat 对同一 key 恒定选中同一设备，kvu 层不保存任何 key 的放置记录。
- * 哈希对象为用户 key 的原始字节（右填充前）。std::hash 的具体算法由标准库实现决定：同一可执行文件内
- * 结果恒定；更换编译器或标准库版本后同一 key 的归属可能变化，设备上已有数据需重新写入。
- * devCount >= 1，由 kvu_init 保证（成功前不交出上下文）。 */
+/* 设备编号 = std::hash<std::string>(key) % 设备数，同一 key 恒定选中同一设备。
+ * std::hash 的取值随标准库实现变化：更换编译器或标准库版本后，设备上已有数据需重新写入。
+ * devCount >= 1，由 kvu_init 保证。 */
 inline uint32_t KvuDevIndexOf(const char *key, uint32_t keyLen, uint32_t devCount)
 {
     return static_cast<uint32_t>(std::hash<std::string>{}(std::string(key, keyLen)) % devCount);

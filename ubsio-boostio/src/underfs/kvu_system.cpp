@@ -23,7 +23,7 @@
 namespace ock {
 namespace bio {
 namespace {
-/* List 调用方 1000 条封顶（UBSIO 侧事实） */
+/* List 结果条数上限 */
 constexpr size_t KVU_LIST_CAP = 1000;
 
 struct ListCtx {
@@ -36,7 +36,7 @@ int ListCallback(void *user, const char *key, uint64_t size, uint64_t mtime)
     auto *ctx = static_cast<ListCtx *>(user);
     ctx->out->emplace(key, FileSystem::ObjStat{size, static_cast<time_t>(mtime)});
     ctx->count++;
-    return ctx->count >= KVU_LIST_CAP ? 1 : 0; /* 满 1000 条提前终止（回调非 0 即停） */
+    return ctx->count >= KVU_LIST_CAP ? 1 : 0;
 }
 } // namespace
 
@@ -82,15 +82,12 @@ BResult KvuSystem::Put(const char *key, const char *value, const size_t len)
     if (!mInited || key == nullptr || value == nullptr) {
         return BIO_INVALID_PARAM;
     }
-    /* size_t→uint32 截断防御：len 超过 uint32 表达域时前置拒绝（错误码与 kvu_put 一致）。
-     * 单对象长度不设 UBSIO 侧常量上限：整对象一条 KV 直存，长度是否可容纳由设备上报的
-     * max_value_len 裁决（超出时由设备侧拒绝）。 */
+    /* 防止 size_t→uint32 截断 */
     if (len > UINT32_MAX) {
         LOG_ERROR("kvu put len overflow, len:" << len << ".");
         return BIO_INVALID_PARAM;
     }
-    /* mtime 入参被 kvu 层忽略（写入时刻由虚拟对象存储侧记录）；
-     * 保留传参以稳定 kvu_put 签名（UnderFS 契约无 mtime 入参，对齐 Ceph 服务端时间语义） */
+    /* mtime 入参由 kvu_put 忽略 */
     return kvu::kvu_put(mCtx, key, value, static_cast<uint32_t>(len),
                         static_cast<uint64_t>(time(nullptr)));
 }
@@ -120,9 +117,7 @@ BResult KvuSystem::Stat(const char *key, ObjStat &objStat)
     if (!mInited || key == nullptr) {
         return BIO_INVALID_PARAM;
     }
-    /* Stat = 对象元数据查询（kvu_stat，第 17 符号 kvsim_get_kvp_meta）：
-     * 返回设备侧记录的真实长度与 mtime，不按长度过滤（大对象可读；与 Ceph/HDFS
-     * 的 4 MiB Stat 过滤不同，差异登记于设计文档第 5 节） */
+    /* Stat 不按对象长度过滤（与 Ceph/HDFS 后端的 4 MiB 过滤不同） */
     uint64_t size = 0;
     uint64_t mtime = 0;
     int ret = kvu::kvu_stat(mCtx, key, &size, &mtime);
@@ -149,13 +144,10 @@ BResult KvuSystem::List(const char *prefix, std::unordered_map<std::string, ObjS
     return BIO_OK;
 }
 
-/* ---- UfsKvDirect：KV 直连通道（KV 语义模式，设计文档第 3.1 节）----
- * 直调 kvu_* 原生 API：参数校验、上限语义均由 kvu 层原生契约承载（len==0 /
- * 设备 max_value_len / key 长度），此层仅做 ABI 安全防御（size_t→uint32 截断），
- * 无 FileSystem 适配层的语义过滤。 */
+/* ---- UfsKvDirect：KV 直连通道，直接调用 kvu_* 接口 ---- */
 
 namespace {
-/* UfsKvListCb（C ABI 回调）到 kvu_list_cb 的桥接 */
+/* 把 UfsKvListCb 回调桥接到 kvu_list_cb */
 struct KvListBridgeCtx {
     UfsKvListCb cb{nullptr};
     void *user{nullptr};

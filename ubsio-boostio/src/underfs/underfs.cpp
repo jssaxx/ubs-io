@@ -96,9 +96,7 @@ void UfsInitUnderFsConfig(UnderFsConfigInfo config)
     UnderFs::InitUnderFsConfig(bioConfig);
 }
 
-/* ---- KV 直连通道（KV 语义模式，设计文档第 3.1 节）----
- * 闸门 = UnderFs::KvDirect()：enable=false 或后端非 kvu 时返回空，
- * 各方法返回 BIO_UFS_KV_UNSUPPORTED，文件语义路径完全不受影响。 */
+/* ---- KV 直连通道 C ABI：通道未开启时各方法返回 BIO_UFS_KV_UNSUPPORTED ---- */
 
 int32_t UfsKvEnabled()
 {

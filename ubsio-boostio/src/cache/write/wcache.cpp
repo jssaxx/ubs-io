@@ -759,8 +759,7 @@ BResult WCache::EvictFromMemToDiscard(WCacheSliceRefPtr sliceRef, const UbsIoMet
         DecreaseRef();
     };
 
-    /* KV 语义模式（无盘 + KVU 直连）：淘汰前先把整对象写入 underfs，落盘成功后再
-     * 释放内存片；写入失败保留数据并返回错误，由调用方重试，避免静默丢弃。 */
+    /* KV 直连模式无盘：淘汰前先把整对象写入 underfs，失败则保留数据并返回错误。 */
     if (mUfsEnable && mUnderFs != nullptr && mUnderFs->KvEnabled()) {
         BResult ufsRet = EvictToUnderFS(sliceMeta->key, slice, slice->GetLength());
         if (UNLIKELY(ufsRet != BIO_OK)) {

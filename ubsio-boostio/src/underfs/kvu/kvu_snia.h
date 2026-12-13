@@ -14,13 +14,8 @@
 #define BOOSTIO_KVU_SNIA_H
 
 /*
- * SNIA KV Storage API 主机侧 C ABI 声明（kvu 后端实际使用的最小子集）。
- * 声明以 OpenMPDK/KVSSD kv_api.h 为蓝本；本文件仅声明 kvu dlsym 的 16 个 SNIA
- * 符号所需类型与原型，不含完整 SNIA 头；16 个 SNIA 符号之外追加第 17 个 sim 私有
- * 符号 kvsim_get_kvp_meta（对象元数据通道，非 SNIA 标准）。SNIA 真机不在接入范围，
- * 若后续恢复真机路径须以真实 kv_api.h 逐符号比对并评估第 17 符号的降级语义。
- * 注意：libkvapi_sim（test/external_libs/kvapi_sim/kv_snia.h）持有同一符号面的独立副本，
- * 两份声明必须逐符号保持一致。
+ * SNIA KV Storage API 主机侧 C ABI 声明（kvu 使用的最小子集），另含 sim 私有符号 kvsim_get_kvp_meta。
+ * 必须与 libkvapi_sim 侧副本 test/external_libs/kvapi_sim/kv_snia.h 逐符号保持一致。
  */
 
 #include <stdint.h>
@@ -32,7 +27,7 @@ extern "C" {
 
 /* SNIA key 长度硬上限（字节） */
 #define KVS_KEY_MAX_LEN 255
-/* 迭代器掩码长度上限（字节，首字节 256 种组合） */
+/* 迭代器掩码长度上限（字节） */
 #define KVS_MASK_MAX_LEN 256
 
 /* 不透明句柄 */
@@ -40,8 +35,7 @@ typedef struct kvs_device_s *kvs_device_handle_t;
 typedef struct kvs_key_space_s *kvs_key_space_handle_t;
 typedef uint64_t kvs_iterator_handle_t;
 
-/* 设备级返回码。取值为本方案自洽枚举：sim 与 kvu_driver 共享同一份映射；
- * 真机接入时以真实 kv_api.h 枚举值对齐（错误码映射不受影响）。 */
+/* 设备级返回码 */
 typedef enum {
     KVS_SUCCESS = 0,
     KVS_ERR_KEY_NOT_EXIST = 1,
@@ -63,21 +57,21 @@ typedef enum {
     KVS_ERR_MALLOC_FAIL = 17
 } kvs_result_t;
 
-/* 键描述：key 为设备级字节串（非 C 字符串，可含 '\0'） */
+/* key 为字节串，可含 '\0' */
 typedef struct {
     uint8_t *key;
     uint16_t length;
 } kvs_key_t;
 
-/* 值描述：store 时 length 为输入长度；retrieve 时 length 为缓冲容量（输入）
- * 与实际读到长度（输出），offset 必须按 512 对齐。 */
+/* store 时 length 为输入长度；retrieve 时为缓冲容量（输入）与实际读到长度（输出）；
+ * offset 须 512 对齐。 */
 typedef struct {
     uint8_t *value;
     uint32_t length;
     uint32_t offset;
 } kvs_value_t;
 
-/* 存储选项：KVS_STORE_POST = upsert（仅使用默认选项） */
+/* 存储选项；kvu 仅使用 KVS_STORE_POST（upsert） */
 typedef enum {
     KVS_STORE_POST = 0,
     KVS_STORE_NOOVERWRITE = 1,
@@ -93,13 +87,12 @@ typedef struct {
     uint32_t rsv;
 } kvs_option_retrieve_t;
 
-/* 删除选项：kvs_delete_error = 1 时缺键返回 KVS_ERR_KEY_NOT_EXIST（对齐 Ceph 语义） */
+/* 删除选项：kvs_delete_error = 1 时缺键返回 KVS_ERR_KEY_NOT_EXIST */
 typedef struct {
     uint8_t kvs_delete_error;
 } kvs_option_delete_t;
 
-/* 迭代器创建选项：mask 全 0 视为全量枚举；keylen_fixed = 0 时逐条输出
- * [uint32 klen][key bytes]（KVSSD 模拟器已确认格式） */
+/* 迭代器创建选项：keylen_fixed = 0 时逐条输出 [uint32 klen][key bytes] */
 typedef struct {
     uint8_t keylen_fixed;
 } kvs_option_iter_create_t;
@@ -144,7 +137,7 @@ kvs_result_t kvs_create_iterator(kvs_device_handle_t dev, kvs_key_space_handle_t
                                  const kvs_key_t *mask, const kvs_option_iter_create_t *option,
                                  kvs_iterator_handle_t *iter, void *private1, void *private2);
 
-/* 每次返回 1 条：key->key 缓冲承载 [uint32 klen][key bytes]（keylen_fixed=false） */
+/* 每次返回 1 条 [uint32 klen][key bytes]（keylen_fixed=false）；*num_entries 返回写入的字节数 */
 kvs_result_t kvs_iterate_next(kvs_device_handle_t dev, kvs_iterator_handle_t iter, kvs_key_t *key,
                               kvs_value_t *value, const kvs_option_iter_next_t *option,
                               uint32_t *num_entries, void *private1, void *private2);
@@ -152,17 +145,17 @@ kvs_result_t kvs_iterate_next(kvs_device_handle_t dev, kvs_iterator_handle_t ite
 kvs_result_t kvs_delete_iterator(kvs_device_handle_t dev, kvs_iterator_handle_t iter,
                                  void *private1, void *private2);
 
-/* kvs_malloc 宏的底层符号，alignment 按设备要求（kvu 用 4096） */
+/* kvs_malloc 宏的底层符号；kvu 要求 4096 对齐 */
 void *_kvs_malloc(size_t size, size_t alignment, const char *file);
 void *_kvs_zalloc(size_t size, size_t alignment, const char *file);
 void _kvs_free(void *ptr, const char *file);
 
-/* ---- sim 私有扩展：第 17 符号（非 SNIA 标准；对象元数据通道） ---- */
+/* ---- sim 私有扩展（非 SNIA 标准）：对象元数据查询 ---- */
 
 typedef struct {
     uint32_t value_len; /* 对象总长度（字节） */
     uint32_t rsv;       /* 保留对齐 */
-    uint64_t mtime;     /* 写入时刻（秒，store 时由虚拟对象存储记录） */
+    uint64_t mtime;     /* 写入时刻（秒） */
 } kvsim_kvp_meta_t;
 
 kvs_result_t kvsim_get_kvp_meta(kvs_device_handle_t dev, kvs_key_space_handle_t ks,

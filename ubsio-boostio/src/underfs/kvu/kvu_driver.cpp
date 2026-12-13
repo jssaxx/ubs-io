@@ -10,12 +10,7 @@
  * See the Mulan PSL v2 for more details.
  */
 
-/*
- * kvu 真实设备层（产品构建，非 DEBUG_UT）：dlopen libkvapi_sim，dlsym 16 个 SNIA 符号
- * + 第 17 个 sim 私有符号（kvsim_get_kvp_meta，可选），把设备级调用
- * 适配为 KvuDevOps 抽象。UT 构建下本文件不参与编译，
- * 由测试树 kvu_mock.cpp（test/llt/unit-tests/underfs/）提供同一设备抽象的内存实现。
- */
+/* kvu 真实设备层（非 DEBUG_UT）：dlopen libkvapi_sim 并适配为 KvuDevOps。 */
 
 #ifndef DEBUG_UT
 
@@ -34,7 +29,7 @@ namespace ock {
 namespace bio {
 namespace kvu {
 namespace {
-constexpr const char *KVU_DEFAULT_LIB = "libkvapi_sim.so"; /* 唯一交付载体（虚拟对象存储） */
+constexpr const char *KVU_DEFAULT_LIB = "libkvapi_sim.so";
 
 /* dlsym 函数指针类型（与 kvu_snia.h 原型一致） */
 using OpenDeviceFn = kvs_result_t (*)(const char *, kvs_device_handle_t *);
@@ -64,7 +59,7 @@ using KvsMallocFn = void *(*)(size_t, size_t, const char *);
 using KvsZallocFn = void *(*)(size_t, size_t, const char *);
 using KvsFreeFn = void (*)(void *, const char *);
 
-/* 设备操作符号集合：进程内共享（同一 kvu 进程只加载一份 libkvapi） */
+/* 设备库符号表：进程内共享，只加载一份 */
 struct KvsSym {
     void *lib{nullptr};
     OpenDeviceFn openDevice{nullptr};
@@ -80,14 +75,14 @@ struct KvsSym {
     CreateIterFn createIter{nullptr};
     IterNextFn iterNext{nullptr};
     DeleteIterFn deleteIter{nullptr};
-    GetMetaFn getMeta{nullptr}; /* 第 17 符号（sim 私有，可选：缺失时元数据查询报错） */
+    GetMetaFn getMeta{nullptr}; /* 可选符号，缺失时元数据查询报错 */
     KvsMallocFn kvsMalloc{nullptr};
     KvsZallocFn kvsZalloc{nullptr};
     KvsFreeFn kvsFree{nullptr};
     uint32_t refCnt{0};
 };
 
-KvsSym gKvs; /* 单进程单库实例（kvu_init/stop 串行调用） */
+KvsSym gKvs; /* 进程内单实例，kvu_init/kvu_stop 串行访问 */
 
 /* SNIA 返回码 → BResult 映射表 */
 inline BResult MapKvsResult(kvs_result_t r)
@@ -101,8 +96,7 @@ inline BResult MapKvsResult(kvs_result_t r)
         case KVS_ERR_VALUE_OFFSET_INVALID:
             return BIO_INVALID_PARAM;
         case KVS_ERR_VALUE_LEN_INVALID:
-            /* 值长超设备能力：调用方无法预知设备 max_value_len，属载体能力/配置错位而非
-             * 参数错误，按 IO 错误上报（与 L1 mock 设备层返回码一致） */
+            /* 超出设备 max_value_len 属设备能力问题，按 IO 错误上报 */
             return BIO_UFS_IOERR;
         case KVS_ERR_MALLOC_FAIL:
             return BIO_ALLOC_FAIL;
@@ -134,7 +128,7 @@ int DevStore(void *dev, void *ks, const uint8_t *key, uint32_t keyLen, const uin
     v.offset = 0;
     kvs_option_store_t opt;
     opt.stg = KVS_STORE_POST; /* upsert（仅默认选项） */
-    /* 设备缓冲须 4096 对齐：调用方（kvu_store）已用 DevMalloc 分配；防御非对齐时中转 */
+    /* 设备要求缓冲 4096 对齐，非对齐时经 bounce buffer 中转 */
     if (val != nullptr && (reinterpret_cast<uintptr_t>(val) % 4096) != 0) {
         uint8_t *bounce = static_cast<uint8_t *>(DevMalloc(valLen));
         if (bounce == nullptr) {
@@ -157,7 +151,7 @@ int DevStore(void *dev, void *ks, const uint8_t *key, uint32_t keyLen, const uin
 int DevRetrieve(void *dev, void *ks, const uint8_t *key, uint32_t keyLen, uint8_t *buf,
                 uint32_t bufCap, uint32_t *outLen, uint64_t off)
 {
-    if ((off % KVU_SNIA_ALIGN) != 0) { /* kvu_store 已对齐下沉，防御双重保险 */
+    if ((off % KVU_SNIA_ALIGN) != 0) { /* kvu_store 已保证对齐，此处仅作防御 */
         return BIO_INVALID_PARAM;
     }
     kvs_key_t k;
@@ -198,7 +192,7 @@ int DevDelete(void *dev, void *ks, const uint8_t *key, uint32_t keyLen)
     k.key = const_cast<uint8_t *>(key);
     k.length = static_cast<uint16_t>(keyLen);
     kvs_option_delete_t opt;
-    opt.kvs_delete_error = 1; /* 缺键报错 → BIO_NOT_EXISTS，对齐 Ceph 语义 */
+    opt.kvs_delete_error = 1; /* 缺键时返回错误 */
     kvs_result_t r = gKvs.deleteKvp(static_cast<kvs_device_handle_t>(dev),
                                     static_cast<kvs_key_space_handle_t>(ks), &k, &opt, nullptr,
                                     nullptr);
@@ -208,13 +202,13 @@ int DevDelete(void *dev, void *ks, const uint8_t *key, uint32_t keyLen)
 int DevIterCreate(void *dev, void *ks, void **iter)
 {
     kvs_option_iter_create_t opt;
-    opt.keylen_fixed = 0; /* [uint32 klen][key] 格式（蓝本行为） */
+    opt.keylen_fixed = 0; /* 记录格式为 [uint32 klen][key bytes] */
     kvs_iterator_handle_t h = 0;
     kvs_result_t r = gKvs.createIter(static_cast<kvs_device_handle_t>(dev),
                                      static_cast<kvs_key_space_handle_t>(ks), nullptr, &opt, &h,
                                      nullptr, nullptr);
     if (r != KVS_SUCCESS) {
-        return MapKvsResult(r); /* 真机拒绝零掩码时需 256 掩码轮扫适配，sim 载体不受影响 */
+        return MapKvsResult(r);
     }
     *iter = reinterpret_cast<void *>(static_cast<uintptr_t>(h));
     return BIO_OK;
@@ -233,10 +227,10 @@ int DevIterNext(void *dev, void *iter, uint8_t *keyBuf, uint32_t keyBufCap, uint
                                        reinterpret_cast<uintptr_t>(iter)),
                                    &k, nullptr, &opt, &numEntries, nullptr, nullptr);
     if (r == KVS_SUCCESS && numEntries == 0) {
-        return BIO_NOT_EXISTS; /* 枚举结束（自洽 ABI：sim/driver 一致） */
+        return BIO_NOT_EXISTS; /* 枚举结束 */
     }
     if (r == KVS_SUCCESS) {
-        *keyLen = numEntries; /* sim/driver 约定：numEntries 承载缓冲内字节数 */
+        *keyLen = numEntries; /* numEntries 为写入缓冲的字节数 */
     }
     return MapKvsResult(r);
 }
@@ -250,8 +244,7 @@ int DevIterDestroy(void *dev, void *iter)
     return MapKvsResult(r);
 }
 
-/* 对象元数据（第 17 符号 kvsim_get_kvp_meta）：载体缺失该符号时显式报错，
- * 数据面四方法不受影响（降级语义） */
+/* 对象元数据查询（kvsim_get_kvp_meta）；设备库无该符号时报错 */
 int DevGetMeta(void *dev, void *ks, const uint8_t *key, uint32_t keyLen, uint64_t *size,
                uint64_t *mtime)
 {
@@ -288,9 +281,7 @@ void *LoadSym(const char *name)
 
 BResult KvuDevOpenReal(const kvu_params_t *p, const char *device, KvuDevHdl *hdl)
 {
-    /* 多设备：本函数每次打开一块设备（device 为单个设备 URI），kvu_init 按设备列表逐块调用；
-     * 载体库与符号表进程内共享（只加载一份），设备句柄与 keyspace 句柄各自独立。
-     * 1. dlopen（路径来自配置并经 realpath 校验，对齐 LoadHdfsLibrary） */
+    /* 每次打开一块设备；设备库与符号表仅在首次调用时加载 */
     if (gKvs.lib == nullptr) {
         std::string libPath = (p->libPath != nullptr && p->libPath[0] != '\0') ? p->libPath : KVU_DEFAULT_LIB;
         if (libPath[0] == '/') {
@@ -309,7 +300,7 @@ BResult KvuDevOpenReal(const kvu_params_t *p, const char *device, KvuDevHdl *hdl
             return BIO_UFS_IOERR;
         }
 
-        /* 2. dlsym 16 符号（kvs_malloc 宏底层符号 _kvs_*） */
+        /* dlsym 必需符号 */
         if ((gKvs.openDevice = reinterpret_cast<OpenDeviceFn>(LoadSym("kvs_open_device"))) == nullptr ||
             (gKvs.closeDevice = reinterpret_cast<CloseDeviceFn>(LoadSym("kvs_close_device"))) == nullptr ||
             (gKvs.getDeviceInfo = reinterpret_cast<GetDeviceInfoFn>(LoadSym("kvs_get_device_info"))) == nullptr ||
@@ -331,8 +322,7 @@ BResult KvuDevOpenReal(const kvu_params_t *p, const char *device, KvuDevHdl *hdl
             return BIO_UFS_IOERR;
         }
 
-        /* 第 17 符号（sim 私有，可选）：缺失不致命——仅 kvu_stat/kvu_list 的
-         * 元数据查询报 BIO_UFS_IOERR，数据面四方法不受影响 */
+        /* 可选符号：缺失时仅元数据查询报错 */
         gKvs.getMeta = reinterpret_cast<GetMetaFn>(dlsym(gKvs.lib, "kvsim_get_kvp_meta"));
         if (gKvs.getMeta == nullptr) {
             LOG_WARN("kvu optional symbol missing: kvsim_get_kvp_meta (meta queries will fail).");
@@ -340,7 +330,7 @@ BResult KvuDevOpenReal(const kvu_params_t *p, const char *device, KvuDevHdl *hdl
     }
     gKvs.refCnt++;
 
-    /* 3. 打开设备 + 能力查询 */
+    /* 打开设备并查询能力 */
     kvs_device_handle_t dev = nullptr;
     kvs_result_t r = gKvs.openDevice(device, &dev);
     if (r != KVS_SUCCESS) {
@@ -366,7 +356,7 @@ BResult KvuDevOpenReal(const kvu_params_t *p, const char *device, KvuDevHdl *hdl
         return BIO_UFS_IOERR;
     }
 
-    /* 4. keyspace 保证：create（容忍已存在）→ open（禁止 delete_key_space） */
+    /* keyspace 不存在则创建（容忍已存在）后打开；不得调用 kvs_delete_key_space */
     uint16_t ksLen = static_cast<uint16_t>(strlen(p->keyspace));
     r = gKvs.createKeySpace(dev, p->keyspace, ksLen, nullptr, nullptr);
     if (r != KVS_SUCCESS && r != KVS_ERR_KS_EXIST) {

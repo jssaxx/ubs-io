@@ -39,9 +39,7 @@ public:
         return instance;
     }
 
-    /* KV 直连通道闸门（设计文档第 3.1 节）：enable 且实例实现 UfsKvDirect（即 kvu 后端）
-     * 时返回通道指针，否则返回空——文件语义路径完全不受影响。
-     * 后端类型检查由 dynamic_cast 隐含完成（仅 KvuSystem 实现该接口）。 */
+    /* KV 语义模式开启且后端支持时返回 KV 直连通道，否则返回空。 */
     static std::shared_ptr<UfsKvDirect> KvDirect()
     {
         auto conf = UnderFsConfig::Instance();

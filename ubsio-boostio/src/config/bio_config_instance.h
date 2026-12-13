@@ -50,7 +50,7 @@ const auto BIO_TRACE_ENABLE = std::make_pair("bio.trace.enable", "true");
 
 const auto DATA_CRC_ENABLE = std::make_pair("bio.data.crc.enable", "false");
 
-/* kvu 文件块语义模式（原 bio.ssu.* 改名；SSU 设备供给服务不变，仅配置面改名） */
+/* kvu 文件块语义模式 */
 const auto BIO_KVU_FILE_ENABLE = std::make_pair("bio.kvu.file.enable", "false");
 const auto BIO_KVU_FILE_DISK_SIZE_MB = std::make_pair("bio.kvu.file.disk.size_mb", 1024);
 const auto BIO_KVU_FILE_NS_NUM = std::make_pair("bio.kvu.file.ns_num", 1);
@@ -58,7 +58,7 @@ const auto BIO_KVU_FILE_LBA_FORMAT = std::make_pair("bio.kvu.file.lba_format", 5
 const auto BIO_KVU_FILE_ALLOC_STRATEGY = std::make_pair("bio.kvu.file.alloc_strategy", 1);
 const auto BIO_KVU_FILE_HOST_NQN = std::make_pair("bio.kvu.file.host_nqn", "");
 const auto BIO_KVU_FILE_SRC_EID = std::make_pair("bio.kvu.file.src_eid", "");
-/* kvu KV 语义模式开关（KV 直连通道，与 bio.kvu.file.enable 互斥，三模式见设计文档第 3.1 节） */
+/* kvu KV 语义模式开关，与 bio.kvu.file.enable 互斥 */
 const auto BIO_KVU_KV_ENABLE = std::make_pair("bio.kvu.kv.enable", "false");
 
 const auto BIO_CACHE_QOS_ENABLE = std::make_pair("bio.cache.qos.enable", "true");
@@ -101,8 +101,7 @@ const auto BDM_BATCH_READ_STANDALONE_USE_SCRATCH_POOL =
 const auto WCACHE_PARTITION_COUNT = std::make_pair("bio.wcache.partition_count", 1);
 const auto WCACHE_COMPACTION_THRESHOLD = std::make_pair("bio.wcache.compaction_threshold", 30);
 
-/* 默认值 "auto" 为内部哨兵：表示用户未显式配置，由 AutoConfigUnderFs 按 kvu 双开关
- * 推导载体（任一开启 → kvu，双关 → ceph）；用户显式写 auto 会被枚举校验拒绝 */
+/* 默认值 "auto" 为内部哨兵，表示未显式配置；用户显式配置 auto 会被拒绝 */
 const auto UNDERFS_FILE_SYSTEM_TYPE = std::make_pair("bio.underfs.file_system_type", "auto");
 const auto UNDERFS_CEPH_CFG_PATH = std::make_pair("bio.underfs.ceph.cfg.path", "/etc/ceph/ceph.conf");
 const auto UNDERFS_CEPH_CLUSTER = std::make_pair("bio.underfs.ceph.cluster", "ceph");
@@ -112,7 +111,7 @@ const auto UNDERFS_CEPH_POOL = std::make_pair("bio.underfs.ceph.pool", "0:jfspoo
 const auto UNDERFS_HDFS_NAMENODE = std::make_pair("bio.underfs.hdfs.name_node", "default:0");
 const auto UNDERFS_HDFS_WORKING_PATH = std::make_pair("bio.underfs.hdfs.working_path", "/hdfs");
 
-/* Underfs-kvu 配置（3 项；OpenMPDK 模拟器对照参数经外部环境注入） */
+/* Underfs-kvu 配置 */
 const auto UNDERFS_KVU_DEVICE = std::make_pair("bio.underfs.kvu.device", "/dev/kvsim");
 const auto UNDERFS_KVU_LIB_PATH = std::make_pair("bio.underfs.kvu.lib_path", "");
 const auto UNDERFS_KVU_KEYSPACE = std::make_pair("bio.underfs.kvu.keyspace", "ubsio");
@@ -196,8 +195,8 @@ public:
         bool enableCrc = false;
         bool enableTrace = true;
         bool enableQos = true;
-        bool enableKvuFile = false; /* kvu 文件块语义模式（原 enableSsu；默认与配置注册值对齐） */
-        bool enableKvuKv = false;   /* kvu KV 语义模式（KV 直连通道，与 enableKvuFile 互斥） */
+        bool enableKvuFile = false; /* kvu 文件块语义模式 */
+        bool enableKvuKv = false;   /* kvu KV 语义模式，与 enableKvuFile 互斥 */
         uint64_t ssuDiskSizeMb = 1024;
         int32_t ssuNsNum = 1;
         int32_t ssuLbaFormat = 512;
@@ -230,12 +229,9 @@ public:
         std::string workingPath;
     };
 
-    /* Underfs-kvu 配置（3 项 + enable 开关）：lib_path 指向 libkvapi_sim.so（虚拟对象存储，
-     * 唯一交付载体）；空则按驱动默认路径搜索。enable 为 KV 语义模式开关（KV 直连通道），
-     * 由 bio.kvu.kv.enable 填充，经 C ABI 透传至 underfs 动态库（第 3.1 节） */
+    /* Underfs-kvu 配置；libPath 为空时按默认路径搜索设备库 */
     struct KvuConfig {
-        /* 设备 URI（虚拟对象存储，仅注册键）。多设备：逗号分隔，如
-         * "/dev/kvsim0,/dev/kvsim1"，书写顺序即设备编号；key 按哈希固定落在一块设备 */
+        /* 设备 URI；多设备用逗号分隔（如 "/dev/kvsim0,/dev/kvsim1"），书写顺序即设备编号 */
         std::string device = "/dev/kvsim";
         std::string libPath;
         std::string keyspace = "ubsio";
