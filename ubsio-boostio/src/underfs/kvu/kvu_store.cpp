@@ -255,7 +255,7 @@ int kvu_get(kvu_ctx_t *ctx, const char *key, void *buf, uint32_t len, uint64_t o
     uint32_t readCap = len + delta;
 
     /* 已对齐的非空读直接读入调用方缓冲，否则经 bounce buffer 中转 */
-    uint8_t *dst = buf;
+    uint8_t *dst = static_cast<uint8_t *>(buf);
     uint8_t *bounce = nullptr;
     if (delta != 0 || readCap == 0) {
         uint32_t cap = readCap != 0 ? readCap : KVU_SNIA_ALIGN;
