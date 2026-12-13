@@ -48,6 +48,33 @@ inline uint32_t EncDevKey(const char *key, uint32_t keyLen, uint8_t *out)
     memcpy(out, key, keyLen);
     return devLen;
 }
+
+/* ---- 多设备：key → 设备编号的固定哈希 ----
+ * 设备编号 = KvuHashKey(key) % 设备数；Put/Get/Delete/Stat 对同一 key 恒定选中同一设备，
+ * kvu 层不保存任何 key 的放置记录。哈希对象为用户 key 的原始字节（右填充前）。
+ * FNV-1a 64 之后必须做 murmur3 fmix64 终混：FNV-1a 的低 k 位只混合各字节的低 k 位，
+ * 直接取余会让“仅高几位不同的字符不同”的 key（如 obj/a 与 obj/i）全部落到同一设备。
+ * 算法一经发布即固定：设备列表（个数与顺序）不变时，同一 key 的归属不变。 */
+inline uint64_t KvuHashKey(const char *key, uint32_t keyLen)
+{
+    uint64_t h = 0xcbf29ce484222325ULL;
+    for (uint32_t i = 0; i < keyLen; i++) {
+        h ^= static_cast<uint64_t>(static_cast<uint8_t>(key[i]));
+        h *= 0x100000001b3ULL;
+    }
+    h ^= h >> 33;
+    h *= 0xff51afd7ed558ccdULL;
+    h ^= h >> 33;
+    h *= 0xc4ceb9fe1a85ec53ULL;
+    h ^= h >> 33;
+    return h;
+}
+
+/* 设备编号（devCount >= 1；调用方 kvu_init 已保证至少打开一块设备） */
+inline uint32_t KvuDevIndexOf(const char *key, uint32_t keyLen, uint32_t devCount)
+{
+    return static_cast<uint32_t>(KvuHashKey(key, keyLen) % devCount);
+}
 } // namespace kvu
 } // namespace bio
 } // namespace ock

@@ -35,7 +35,7 @@ public:
     /* 读：从 payload 偏移 off 读取 len 字节至 value */
     virtual BResult KvGet(const char *key, char *value, const size_t len, const uint64_t off) = 0;
 
-    /* 删：单设备键删除；不存在返回 BIO_NOT_EXISTS */
+    /* 删：在 key 哈希选中的设备上删除；不存在返回 BIO_NOT_EXISTS */
     virtual BResult KvDelete(const char *key) = 0;
 
     /* 元数据：对象总长与写入时刻（原生 KV 契约，无文件语义过滤） */

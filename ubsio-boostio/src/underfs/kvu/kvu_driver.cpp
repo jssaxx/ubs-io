@@ -286,9 +286,11 @@ void *LoadSym(const char *name)
 
 } // namespace
 
-BResult KvuDevOpenReal(const kvu_params_t *p, KvuDevHdl *hdl)
+BResult KvuDevOpenReal(const kvu_params_t *p, const char *device, KvuDevHdl *hdl)
 {
-    /* 1. dlopen（路径来自配置并经 realpath 校验，对齐 LoadHdfsLibrary） */
+    /* 多设备：本函数每次打开一块设备（device 为单个设备 URI），kvu_init 按设备列表逐块调用；
+     * 载体库与符号表进程内共享（只加载一份），设备句柄与 keyspace 句柄各自独立。
+     * 1. dlopen（路径来自配置并经 realpath 校验，对齐 LoadHdfsLibrary） */
     if (gKvs.lib == nullptr) {
         std::string libPath = (p->libPath != nullptr && p->libPath[0] != '\0') ? p->libPath : KVU_DEFAULT_LIB;
         if (libPath[0] == '/') {
@@ -340,9 +342,9 @@ BResult KvuDevOpenReal(const kvu_params_t *p, KvuDevHdl *hdl)
 
     /* 3. 打开设备 + 能力查询 */
     kvs_device_handle_t dev = nullptr;
-    kvs_result_t r = gKvs.openDevice(p->device, &dev);
+    kvs_result_t r = gKvs.openDevice(device, &dev);
     if (r != KVS_SUCCESS) {
-        LOG_ERROR("kvu open device failed, ret:" << r << ".");
+        LOG_ERROR("kvu open device failed, device:" << device << ", ret:" << r << ".");
         gKvs.refCnt--;
         return BIO_UFS_IOERR;
     }

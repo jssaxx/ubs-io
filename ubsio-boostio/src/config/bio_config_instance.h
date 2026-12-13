@@ -234,7 +234,9 @@ public:
      * 唯一交付载体）；空则按驱动默认路径搜索。enable 为 KV 语义模式开关（KV 直连通道），
      * 由 bio.kvu.kv.enable 填充，经 C ABI 透传至 underfs 动态库（第 3.1 节） */
     struct KvuConfig {
-        std::string device = "/dev/kvsim"; /* 唯一交付载体（虚拟对象存储，device URI 仅注册键） */
+        /* 设备 URI（虚拟对象存储，仅注册键）。多设备：逗号分隔，如
+         * "/dev/kvsim0,/dev/kvsim1"，书写顺序即设备编号；key 按哈希固定落在一块设备 */
+        std::string device = "/dev/kvsim";
         std::string libPath;
         std::string keyspace = "ubsio";
         bool enable = false;

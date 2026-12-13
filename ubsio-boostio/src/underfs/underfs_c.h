@@ -80,7 +80,7 @@ int32_t UfsKvPut(const char *key, const char *value, const size_t len);
 /* 读：从 payload 偏移 off 读取 len 字节至 value */
 int32_t UfsKvGet(const char *key, char *value, const size_t len, const uint64_t off);
 
-/* 删：单设备键删除；不存在返回 BIO_NOT_EXISTS */
+/* 删：在 key 哈希选中的设备上删除；不存在返回 BIO_NOT_EXISTS */
 int32_t UfsKvDelete(const char *key);
 
 /* 元数据：对象总长与写入时刻（原生 KV 契约，mtime 显式返回，无文件语义过滤） */

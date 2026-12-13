@@ -25,11 +25,21 @@
 namespace ock {
 namespace bio {
 namespace kvu {
-/* UT 夹具辅助：清空 mock 设备（每用例“干净盘”）、
- * 直接注入原始设备 KV（构造任意设备侧状态）与设备键计数（删净断言） */
+/* UT 夹具辅助：清空全部 mock 设备（每用例“干净盘”）、设备键计数（删净断言），
+ * 多设备用例所需的按设备观察项（指定设备的键数与打开引用数、累计打开次数、存活迭代器），
+ * 以及故障注入（按设备名注入打开失败、迭代器出错、元数据查询出错、设备 key 上限不足） */
 void KvuMockResetForTest();
-BResult KvuMockRawPutForTest(const uint8_t *key, uint32_t keyLen, const uint8_t *val, uint32_t valLen);
+void KvuMockClearFaultsForTest();
 uint32_t KvuMockRawCountForTest();
+uint32_t KvuMockDevKeyCountForTest(const char *device);
+uint32_t KvuMockDevOpenRefsForTest(const char *device);
+uint64_t KvuMockOpenTotalForTest(); /* 进程内累计成功打开次数（不随复位清零） */
+uint32_t KvuMockLiveIteratorsForTest(); /* 已创建且尚未销毁的迭代器个数 */
+void KvuMockFailOpenForTest(const char *device);
+void KvuMockFailIterCreateForTest(const char *device);
+void KvuMockFailIterNextForTest(const char *device, uint32_t afterRecords);
+void KvuMockFailMetaForTest(const char *device);
+void KvuMockSetMaxKeyLenForTest(const char *device, uint32_t maxKeyLen);
 } // namespace kvu
 } // namespace bio
 } // namespace ock
