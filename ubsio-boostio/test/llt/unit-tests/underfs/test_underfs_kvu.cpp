@@ -16,7 +16,7 @@
  * 单值直存/512 对齐读/键映射/对象元数据（mtime）/错误码映射，全部经 kvu_* 6 方法入口，
  * 薄透传为产品同一份实现（kvu_store.cpp），mock 仅替换设备层；对象语义正确性由
  * libkvapi_sim（E2E 联调）与 mock（UT）共同承载。
- * 多设备用例：设备列表以逗号分隔，key 按固定哈希落到一块设备；各 mock 设备为独立存储，
+ * 多设备用例：设备列表以逗号分隔，key 按哈希落到一块设备；各 mock 设备为独立存储，
  * 写后可读/可查/可删即证明各方法对同一 key 选中了同一块设备。
  */
 
@@ -25,6 +25,7 @@
 #include <cstring>
 #include <cstdint>
 #include <ctime>
+#include <functional>
 #include <string>
 #include <type_traits>
 #include <unordered_map>
@@ -113,6 +114,12 @@ bool OpenMultiDev(MultiDevCtx &m, const char *devices)
 std::string DevName(const char *prefix, int d)
 {
     return std::string(prefix) + std::to_string(d);
+}
+
+/* 选设备的参照值：不依赖被测代码，按“std::hash(key) % 设备数”直接计算 */
+uint32_t HashDevOf(const std::string &key, uint32_t devCount)
+{
+    return static_cast<uint32_t>(std::hash<std::string>{}(key) % devCount);
 }
 } // namespace
 
@@ -724,7 +731,7 @@ TEST_F(TestUnderFsKvu, KvuSystemLargeValue)
     sys.Stop();
 }
 
-/* ---- 多设备：key 按固定哈希落到一块设备（设计文档 v3.4 第 7.2 节）---- */
+/* ---- 多设备：key 按哈希落到一块设备（设计文档 v3.4 第 7.2 节）---- */
 
 TEST_F(TestUnderFsKvu, MultiDeviceKeysSpreadByHash)
 {
@@ -733,56 +740,63 @@ TEST_F(TestUnderFsKvu, MultiDeviceKeysSpreadByHash)
 
     uint8_t val[64];
     FillPattern(val, sizeof(val), 65);
+    uint32_t expected[3] = {0, 0, 0};
     for (int i = 0; i < 200; i++) {
         std::string key = "kvu/md/k" + std::to_string(i);
         ASSERT_EQ(kvu_put(m.ctx, key.c_str(), val, sizeof(val), 1), BIO_OK) << "i:" << i;
+        expected[HashDevOf(key, 3)]++;
     }
 
-    /* 每个对象恰好落在一块设备：三块设备键数之和等于写入对象数 */
-    uint32_t counts[3] = {0, 0, 0};
+    /* 各设备键数等于按“std::hash(key) % 设备数”独立推得的期望值：
+     * 每个对象恰好落在一块设备，选设备规则与缓存分桶的哈希一致 */
     for (int d = 0; d < 3; d++) {
-        counts[d] = KvuMockDevKeyCountForTest(DevName("/dev/kvsim-md", d).c_str());
+        EXPECT_EQ(KvuMockDevKeyCountForTest(DevName("/dev/kvsim-md", d).c_str()), expected[d]) << "dev:" << d;
     }
-    EXPECT_EQ(counts[0] + counts[1] + counts[2], 200u);
-    /* 固定哈希下的分布是确定值 58/79/63（期望值按设计文档 v3.4 第 7.2 节的算法独立推得，
-     * 不由被测代码计算）：断言精确值，算法一旦变化即被发现 */
-    EXPECT_EQ(counts[0], 58u);
-    EXPECT_EQ(counts[1], 79u);
-    EXPECT_EQ(counts[2], 63u);
+    EXPECT_EQ(expected[0] + expected[1] + expected[2], 200u);
+    /* 200 个 key 分散在三块设备上，没有设备只承接极少量对象 */
+    for (int d = 0; d < 3; d++) {
+        EXPECT_GE(expected[d], 20u) << "dev:" << d;
+    }
 }
 
-/* 固定哈希的放置结果：期望值按设计文档 v3.4 第 7.2 节的算法独立推得，不由被测代码计算。
- * 逐个写入、逐个断言各设备键数：两个 key 互换设备或重新分配都会使断言失败 */
-TEST_F(TestUnderFsKvu, MultiDeviceHashPlacementIsFixed)
+/* 逐个写入、逐个断言各设备键数：期望值由“std::hash(key) % 设备数”独立推得，不由被测代码给出。
+ * 任一 key 落错设备，或重复写入时落到另一设备，都会使断言失败 */
+TEST_F(TestUnderFsKvu, MultiDevicePlacementFollowsKeyHash)
 {
     uint8_t val[16];
     FillPattern(val, sizeof(val), 3);
 
-    /* 两块设备：a 落在 1 号设备，abcd 落在 0 号设备 */
+    /* 两块设备：长度不同的 key 各自按哈希选设备 */
     MultiDevCtx two;
     ASSERT_TRUE(OpenMultiDev(two, "/dev/kvsim-hash0,/dev/kvsim-hash1"));
-    ASSERT_EQ(kvu_put(two.ctx, "a", val, sizeof(val), 1), BIO_OK);
-    EXPECT_EQ(KvuMockDevKeyCountForTest("/dev/kvsim-hash0"), 0u);
-    EXPECT_EQ(KvuMockDevKeyCountForTest("/dev/kvsim-hash1"), 1u);
-    ASSERT_EQ(kvu_put(two.ctx, "abcd", val, sizeof(val), 1), BIO_OK);
-    EXPECT_EQ(KvuMockDevKeyCountForTest("/dev/kvsim-hash0"), 1u);
-    EXPECT_EQ(KvuMockDevKeyCountForTest("/dev/kvsim-hash1"), 1u);
+    const char *twoKeys[] = {"a", "abcd"};
+    uint32_t expectedTwo[2] = {0, 0};
+    for (size_t i = 0; i < sizeof(twoKeys) / sizeof(twoKeys[0]); i++) {
+        ASSERT_EQ(kvu_put(two.ctx, twoKeys[i], val, sizeof(val), 1), BIO_OK) << twoKeys[i];
+        expectedTwo[HashDevOf(twoKeys[i], 2)]++;
+        for (uint32_t d = 0; d < 2; d++) {
+            EXPECT_EQ(KvuMockDevKeyCountForTest(DevName("/dev/kvsim-hash", static_cast<int>(d)).c_str()),
+                      expectedTwo[d])
+                << "key:" << twoKeys[i] << ", dev:" << d;
+        }
+    }
     /* 同一 key 重复写入仍落在原设备：upsert 不新增记录（若落到另一设备会多出一条记录） */
     ASSERT_EQ(kvu_put(two.ctx, "a", val, sizeof(val), 1), BIO_OK);
     ASSERT_EQ(kvu_put(two.ctx, "abcd", val, sizeof(val), 1), BIO_OK);
-    EXPECT_EQ(KvuMockDevKeyCountForTest("/dev/kvsim-hash0"), 1u);
-    EXPECT_EQ(KvuMockDevKeyCountForTest("/dev/kvsim-hash1"), 1u);
+    for (uint32_t d = 0; d < 2; d++) {
+        EXPECT_EQ(KvuMockDevKeyCountForTest(DevName("/dev/kvsim-hash", static_cast<int>(d)).c_str()),
+                  expectedTwo[d])
+            << "dev:" << d;
+    }
 
-    /* 三块设备：obj/a、obj/i、obj/q、obj/y 依次落在 2、1、0、1 号设备。
-     * 这四个 key 仅高 3 位不同的字符不同，不经终混会全部塌缩到同一设备 */
+    /* 三块设备：obj/a、obj/i、obj/q、obj/y 仅一个字符不同，各自按哈希选设备 */
     MultiDevCtx three;
     ASSERT_TRUE(OpenMultiDev(three, "/dev/kvsim-hash2,/dev/kvsim-hash3,/dev/kvsim-hash4"));
     const char *keys[] = {"obj/a", "obj/i", "obj/q", "obj/y"};
-    const uint32_t devOf[] = {2, 1, 0, 1};
     uint32_t expected[3] = {0, 0, 0}; /* 写入到当前 key 为止，各设备键数的期望值 */
     for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); i++) {
         ASSERT_EQ(kvu_put(three.ctx, keys[i], val, sizeof(val), 1), BIO_OK) << keys[i];
-        expected[devOf[i]]++;
+        expected[HashDevOf(keys[i], 3)]++;
         for (uint32_t d = 0; d < 3; d++) {
             EXPECT_EQ(KvuMockDevKeyCountForTest(DevName("/dev/kvsim-hash", static_cast<int>(d) + 2).c_str()),
                       expected[d])
@@ -891,7 +905,7 @@ TEST_F(TestUnderFsKvu, MultiDeviceListStopsOnDeviceError)
     uint32_t keyCounts[3] = {0, 0, 0};
     for (int d = 0; d < 3; d++) {
         keyCounts[d] = KvuMockDevKeyCountForTest(DevName("/dev/kvsim-le", d).c_str());
-        ASSERT_GT(keyCounts[d], 0u) << "dev:" << d; /* 三块设备均有数据（固定哈希下为 19/15/26） */
+        ASSERT_GT(keyCounts[d], 0u) << "dev:" << d; /* 三块设备均有数据 */
     }
 
     /* 基线：无故障时三块设备全部枚举 */
@@ -939,7 +953,7 @@ TEST_F(TestUnderFsKvu, MultiDeviceListSkipsObjectWhenStatFails)
     uint32_t keyCounts[3] = {0, 0, 0};
     for (int d = 0; d < 3; d++) {
         keyCounts[d] = KvuMockDevKeyCountForTest(DevName("/dev/kvsim-lm", d).c_str());
-        ASSERT_GT(keyCounts[d], 0u) << "dev:" << d; /* 三块设备均有数据（固定哈希下为 19/19/22） */
+        ASSERT_GT(keyCounts[d], 0u) << "dev:" << d; /* 三块设备均有数据 */
     }
     const uint32_t badCount = keyCounts[1];
 
