@@ -42,10 +42,6 @@ private:
     struct SubmittedBatch;
 
     struct Entry {
-        Entry(const SlicePtr &src, const SlicePtr &dst, BResult *keyResult, WCacheSliceRefPtr &&lease)
-            : from(src), to(dst), result(keyResult), sliceRef(std::move(lease))
-        {
-        }
         Entry(const SlicePtr &src, const SlicePtr &dst, BResult *keyResult, WCacheSliceRefPtr &&lease,
             bool tempRead)
             : from(src), to(dst), result(keyResult), sliceRef(std::move(lease)), useTemp(tempRead)
@@ -112,14 +108,16 @@ public:
     BResult Copy(const char *from, uint64_t start, uint32_t len, const SlicePtr &to) override;
     BResult GetSliceFromSliceIO(SlicePtr &partialSlice, const SlicePtr &wholeSlice, uint64_t offset,
         uint64_t length) override;
+    // Both arguments describe complete cache slots with initialized tail padding.
+    static BResult CopySlot(const SlicePtr &from, const SlicePtr &to);
     static bool CanBatchDiskToMemory(const SlicePtr &from, const SlicePtr &to);
 
 private:
     static bool Validate(const SlicePtr &from, const SlicePtr &to);
     static bool Validate(const SlicePtr &slice);
     static BResult CopyFromDiskToDisk(const SlicePtr &from, const SlicePtr &to);
-    static BResult CopyFromDiskToMemory(const SlicePtr &from, const SlicePtr &to);
-    static BResult CopyFromMemoryToDisk(const SlicePtr &from, const SlicePtr &to);
+    static BResult CopyFromDiskToMemory(const SlicePtr &from, const SlicePtr &to, bool fullSlot = false);
+    static BResult CopyFromMemoryToDisk(const SlicePtr &from, const SlicePtr &to, bool fullSlot = false);
     static BResult CopyFromMemoryToMemory(const SlicePtr &from, const SlicePtr &to);
     static uint64_t MinLen(uint64_t from, uint64_t to);
 };

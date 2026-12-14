@@ -42,6 +42,24 @@ BResult Flow::GetExistingAddrByOffset(uint64_t offset, uint32_t len, std::vector
     return BuildFlowAddrs(offset, len, flowAddr);
 }
 
+BResult Flow::GetSlotAddrs(uint64_t offset, uint32_t length, std::vector<FlowAddr> &addrs, bool existingOnly)
+{
+    const uint64_t alignMask = CACHE_SLOT_ALIGNMENT - 1;
+    if (UNLIKELY(length > CACHE_SLOT_MAX_LENGTH || ((offset | mChunkSize) & alignMask) != 0)) {
+        LOG_ERROR("Invalid slot range, flowId:" << mFlowId << ", offset:" << offset << ", len:" << length <<
+            ", chunkSize:" << mChunkSize);
+        return BIO_INVALID_PARAM;
+    }
+    const uint32_t slotSize = CacheSlotSize(length);
+    auto ret = existingOnly ? GetExistingAddrByOffset(offset, slotSize, addrs) :
+        GetAddrByOffset(offset, slotSize, addrs);
+    if (ret == BIO_OK && !addrs.empty()) {
+        // Chunk boundaries are sector aligned, so padding fits entirely in the last fragment.
+        addrs.back().chunkLen -= slotSize - length;
+    }
+    return ret;
+}
+
 BResult Flow::ValidateAndPreloadRange(uint64_t offset, uint32_t len)
 {
     bool isInvalidRange = false;

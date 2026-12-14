@@ -67,6 +67,9 @@ public:
         return mAddrs;
     }
 
+    // Only for a complete, exclusively owned in-memory cache slot.
+    void ClearSlotPadding() const;
+
     bool IsTheSameWith(const SlicePtr &other);
 
     SlicePtr Split(uint64_t offset, uint64_t length);

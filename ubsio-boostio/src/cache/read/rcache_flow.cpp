@@ -49,16 +49,93 @@ FlowInstancePtr &RCacheFlow::GetDataFlowInstance()
     return mDataFlowInstance;
 }
 
-BResult RCacheFlow::AllocOffset(uint64_t len, uint64_t &offset, uint64_t &indexInFlow)
+namespace {
+class RCacheSlot final : public WCacheSlice {
+public:
+    RCacheSlot(RCacheFlow *owner, uint64_t offset, uint64_t index, uint32_t length, std::vector<FlowAddr> &addrs)
+        : WCacheSlice(owner->GetDataFlow()->GetFlowId(), offset, index, length, addrs,
+              owner->GetDataFlow()->GetFlowType()), mOwner(owner) {}
+    ~RCacheSlot() override
+    {
+        mOwner->AbandonSlot(GetOffsetInFlow(), GetLength());
+    }
+private:
+    RCacheFlowPtr mOwner;
+};
+}
+
+BResult RCacheFlow::AllocateSlot(uint64_t len, WCacheSlicePtr &slice)
 {
+    slice = nullptr;
     WriteLocker<ReadWriteLock> lock(&mLock);
-    offset = mDataFlowInstance->AllocOffset(len, indexInFlow);
-    std::vector<FlowAddr> addr;
-    BResult ret = mDataFlow->GetAddrByOffset(offset, len, addr);
-    if (UNLIKELY(ret != BIO_OK)) {
+    uint64_t index;
+    uint64_t offset = mDataFlowInstance->AllocOffset(len, index);
+    std::vector<FlowAddr> addrs;
+    BResult ret;
+    try {
+        ret = mDataFlow->GetSlotAddrs(offset, static_cast<uint32_t>(len), addrs);
+        if (ret == BIO_OK) {
+            mReservations.emplace(offset, 0);
+            slice = new (std::nothrow) RCacheSlot(this, offset, index, static_cast<uint32_t>(len), addrs);
+            if (slice == nullptr) {
+                ret = BIO_ALLOC_FAIL;
+            }
+        }
+    } catch (const std::bad_alloc &) {
+        ret = BIO_ALLOC_FAIL;
+    }
+    if (ret != BIO_OK) {
+        mReservations.erase(offset);
         mDataFlowInstance->RollbackOffset(len);
+    } else if (slice->GetFlowType() == FLOW_MEMORY) {
+        slice->ClearSlotPadding();
     }
     return ret;
+}
+
+void RCacheFlow::PublishSlot(uint64_t offset)
+{
+    WriteLocker<ReadWriteLock> lock(&mLock);
+    mReservations.erase(offset);
+}
+
+void RCacheFlow::SkipAbandonedSlots()
+{
+    auto it = mReservations.begin();
+    while (it != mReservations.end() && it->first == mDataTruncOffset && it->second != 0) {
+        mDataTruncOffset = it->second;
+        it = mReservations.erase(it);
+    }
+}
+
+void RCacheFlow::AbandonSlot(uint64_t offset, uint32_t length)
+{
+    WriteLocker<ReadWriteLock> lock(&mLock);
+    auto it = mReservations.find(offset);
+    if (it == mReservations.end()) {
+        return; // Published into the eviction queue.
+    }
+    const uint64_t end = offset + CacheSlotSize(length);
+    if (end == mDataFlowInstance->GetOffset()) {
+        mDataFlowInstance->RollbackOffset(length);
+        mReservations.erase(it);
+    } else {
+        it->second = end;
+        SkipAbandonedSlots();
+    }
+}
+
+uint64_t RCacheFlow::GetDataTruncOffset()
+{
+    ReadLocker<ReadWriteLock> lock(&mLock);
+    return mDataTruncOffset;
+}
+
+void RCacheFlow::UpdateDataTruncOffset(uint64_t offset, uint64_t length)
+{
+    WriteLocker<ReadWriteLock> lock(&mLock);
+    mDataTruncOffset = offset + CacheSlotSize(static_cast<uint32_t>(length));
+    SkipAbandonedSlots();
 }
 
 BResult RCacheFlow::Initialize(uint16_t ptId, uint16_t diskId, FlowType flowType, std::vector<uint64_t> flowIds)

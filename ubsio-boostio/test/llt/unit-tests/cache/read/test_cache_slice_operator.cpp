@@ -214,3 +214,24 @@ TEST(TestCacheSlice, SliceKeyValidationRejectsSentinelFields)
     EXPECT_FALSE(SliceKey(1, NO_MAX_VALUE64, FLOW_MEMORY, 3, 4).Validate());
     EXPECT_FALSE(SliceKey(1, 2, FLOW_MEMORY, NO_MAX_VALUE64, 4).Validate());
 }
+
+TEST(TestCacheSlice, RejectsInvalidFlowTypeOnDeserializeAndCrc)
+{
+    std::vector<FlowAddr> addrs;
+    addrs.emplace_back(303, 0, 16);
+    Slice original(16, addrs, FLOW_MEMORY);
+    std::vector<char> data(original.GetSerializeLen());
+    uint64_t serializedLength = 0;
+    ASSERT_EQ(original.Serialize(data.data(), data.size(), serializedLength), BIO_OK);
+
+    FlowType invalidType = FLOW_BUTT;
+    std::memcpy(data.data() + sizeof(uint32_t), &invalidType, sizeof(invalidType));
+    Slice restored;
+    EXPECT_EQ(restored.Deserialize(data.data(), data.size()), BIO_INVALID_PARAM);
+    EXPECT_EQ(restored.GetFlowType(), FLOW_MEMORY);
+
+    Slice invalidSlice(16, addrs, FLOW_BUTT);
+    uint32_t crc = 0;
+    EXPECT_EQ(invalidSlice.CalculateDataCrc(crc, 0, 16), BIO_INVALID_PARAM);
+    EXPECT_EQ(invalidSlice.CalculateDataCrc(crc, 0, 0), BIO_INVALID_PARAM);
+}

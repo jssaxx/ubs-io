@@ -797,7 +797,7 @@ TEST_F(TestBio, test_bio_put_copy_free)
 {
     LOG_INFO("test_bio_put_copy_free");
     uint64_t objectId = 0;
-    CacheSpaceDesc addressDesc;
+    CacheSpaceDesc addressDesc{};
     addressDesc.loc.location[0] = 0;
     addressDesc.allocLoc = 1;
     objectId = NO_10;
@@ -822,8 +822,14 @@ TEST_F(TestBio, test_bio_put_copy_free)
 
     objectId = 11UL;
     addressDesc.loc = { 0, 0 };
-    ret = BioAllocCacheSpace(tenantId, objectId, NO_1024, &addressDesc);
-    EXPECT_EQ(ret, RET_CACHE_OK);
+    ret = BioAllocCacheSpace(tenantId, objectId, 513, &addressDesc);
+    ASSERT_EQ(ret, RET_CACHE_OK);
+    uint64_t bytes = 0;
+    for (uint32_t i = 0; i < addressDesc.addressNum; ++i) {
+        memset(reinterpret_cast<void *>(addressDesc.address[i].address), 'C', addressDesc.address[i].size);
+        bytes += addressDesc.address[i].size;
+    }
+    ASSERT_EQ(bytes, 513U);
 
     BioTracepointParam userParam;
     BioHvsActiveTracePoint(0, "SDK_MIRROR_PT_VIEW_FIND_FAIL", 0, 1, userParam);
@@ -832,11 +838,11 @@ TEST_F(TestBio, test_bio_put_copy_free)
     BioHvsDeactiveTracePoint(0, "SDK_MIRROR_PT_VIEW_FIND_FAIL");
 
     ret = BioPutWithCopyFree(tenantId, "putwithcopyfree3", &addressDesc);
-    EXPECT_EQ(ret, RET_CACHE_EPERM);
+    EXPECT_EQ(ret, RET_CACHE_OK);
 
     BioHvsActiveTracePoint(0, "SDK_MIRROR_PREPARE_PUT_WITH_SPACE_FAIL", 0, 1, userParam);
     ret = BioPutWithCopyFree(tenantId, "putwithcopyfree4", &addressDesc);
-    EXPECT_EQ(ret, RET_CACHE_EPERM);
+    EXPECT_EQ(ret, RET_CACHE_ERROR);
     BioHvsDeactiveTracePoint(0, "SDK_MIRROR_PREPARE_PUT_WITH_SPACE_FAIL");
 
     ret = BioDestroyCache(tenantId);
@@ -1662,32 +1668,32 @@ TEST_F(TestBio, test_bio_qos_rollback)
     BioQos::Instance()->GetQuotaPtr()->RollbackAllocQuotaReq(&ptEntry, successNodeVec, successQuotaVec);
 }
 
-TEST_F(TestBio, test_bio_qos_put_align_size)
+TEST_F(TestBio, cache_slot_offsets_preserve_logical_lengths)
 {
-    LOG_INFO("test_bio_qos_put_align_size");
-    CmPtInfo ptEntry;
-    uint16_t ptId = 1;
-    auto ret = BioClient::Instance()->GetMirror()->GetPtEntry(ptId, ptEntry);
-    EXPECT_EQ(ret, BIO_OK);
+    FlowInstance flow(1);
+    uint64_t index;
+    EXPECT_EQ(flow.AllocOffset(369280, index), 0U);
+    EXPECT_EQ(index, 0U);
+    EXPECT_EQ(flow.AllocOffset(513, index), 369664U);
+    flow.RollbackOffset(513);
+    EXPECT_EQ(flow.AllocOffset(1, index), 369664U);
+    EXPECT_EQ(index, 1U);
+    EXPECT_EQ(flow.GetOffset(), 370176U);
+    EXPECT_EQ(CACHE_SLOT_MAX_LENGTH, 0xFFFFFE00U);
+    EXPECT_EQ(CacheSlotSize(CACHE_SLOT_MAX_LENGTH), CACHE_SLOT_MAX_LENGTH);
 
-    BioClient::Instance()->GetMirror()->SetScene(SCENE_BIGDATA);
-
-    uint64_t length = NO_1024 - NO_1;
-    char *dataBuff = new char[length];
-    ObjLocation location = { 1, 0 };
-    MirrorClient::MirrorPut param = { { NO_1, LOCAL_AFFINITY, WRITE_BACK }, "test_bio_qos_put_align_size", dataBuff,
-                                      length, location, 0 };
-    bool isAllocMem = false;
-    char *value = param.value;
-    ret = BioClient::Instance()->GetMirror()->PutAlignSize(value, param, isAllocMem);
-    EXPECT_EQ(ret, BIO_OK);
-
-    if (isAllocMem) {
-        free(param.value);
-        param.value = value;
-    }
-    delete[] dataBuff;
-    BioClient::Instance()->GetMirror()->SetScene(SCENE_NONE);
+    char dummy = 'A';
+    int ctx = 0;
+    const uint64_t overMaxLen = static_cast<uint64_t>(CACHE_SLOT_MAX_LENGTH) + 1;
+    EXPECT_EQ(BioPut(G_TENANT_ID, "oversize-put", &dummy, overMaxLen, g_Location), RET_CACHE_EPERM);
+    EXPECT_EQ(BioPut(G_TENANT_ID, "oversize-put", &dummy, UINT32_MAX, g_Location), RET_CACHE_EPERM);
+    EXPECT_EQ(BioAsyncPut(G_TENANT_ID, "oversize-async-put", &dummy, overMaxLen, g_Location, nullptr, nullptr),
+        RET_CACHE_EPERM);
+    EXPECT_EQ(BioLoad(G_TENANT_ID, "oversize-load", 0, overMaxLen, g_Location, nullptr, &ctx), RET_CACHE_EPERM);
+    Bio bio(G_TENANT_ID, LOCAL_AFFINITY, WRITE_BACK);
+    CacheSpaceDesc spaceDesc{};
+    EXPECT_EQ(bio.AllocSpace(1, 0, spaceDesc), RET_CACHE_EPERM);
+    EXPECT_EQ(bio.AllocSpace(1, overMaxLen, spaceDesc), RET_CACHE_EPERM);
 }
 
 TEST_F(TestBio, test_check_get_underfs_config_resp)
