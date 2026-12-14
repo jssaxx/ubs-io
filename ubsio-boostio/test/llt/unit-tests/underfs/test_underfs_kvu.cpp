@@ -188,7 +188,8 @@ TEST_F(TestUnderFsKvu, GetOffsetVariants)
         }
         std::vector<uint8_t> out(readLen);
         ASSERT_EQ(kvu_get(mCtx, "kvu/offs", out.data(), readLen, off), BIO_OK) << "off:" << off;
-        EXPECT_TRUE(CheckPattern(out.data(), readLen, 9)) << "off:" << off;
+        /* 期望按对象偏移对照源缓冲：CheckPattern 的期望自索引 0 起，不适用于非 0 偏移 */
+        EXPECT_EQ(memcmp(out.data(), val.data() + off, readLen), 0) << "off:" << off;
     }
 
     /* off >= totalLen：读 0 有效字节返回 BIO_OK（越界交集语义） */
@@ -200,7 +201,7 @@ TEST_F(TestUnderFsKvu, GetOffsetVariants)
     uint64_t tailOff = len - 10;
     uint8_t tail[32] = {0};
     ASSERT_EQ(kvu_get(mCtx, "kvu/offs", tail, sizeof(tail), tailOff), BIO_OK);
-    EXPECT_TRUE(CheckPattern(tail, 10, 9));
+    EXPECT_EQ(memcmp(tail, val.data() + tailOff, 10), 0);
 }
 
 /* ---- 用例 3：Stat 语义（缺键、超限拒绝） ---- */
