@@ -308,7 +308,7 @@ std::pair<TaskFlags::iterator, bool> InsertPreloadFlag(TaskFlags *flags, uint64_
     return flags->insert({static_cast<uint16_t>(nodeSet), running});
 }
 
-CmPtCopy *AllocatePreloadCopies(CopyAllocator &, std::size_t count)
+CmPtCopy *AllocatePreloadCopies(CopyAllocator *, std::size_t count, const void *)
 {
     if (FailPreloadAllocation()) {
         throw std::bad_alloc();
@@ -414,8 +414,9 @@ protected:
             target = reinterpret_cast<const void *>(insert);
             replacement = reinterpret_cast<const void *>(InsertPreloadFlag);
         } else {
-            auto allocate = static_cast<CmPtCopy *(*)(CopyAllocator &, std::size_t)>(
-                &std::allocator_traits<CopyAllocator>::allocate);
+            // libstdc++ can inline allocator_traits::allocate even in a debug build.
+            auto allocate =
+                static_cast<CmPtCopy *(CopyAllocator::*)(std::size_t, const void *)>(&CopyAllocator::allocate);
             target = reinterpret_cast<const void *>(allocate);
             replacement = reinterpret_cast<const void *>(AllocatePreloadCopies);
         }
