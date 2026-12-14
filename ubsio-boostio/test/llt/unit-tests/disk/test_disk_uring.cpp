@@ -10,7 +10,6 @@
  * See the Mulan PSL v2 for more details.
  */
 
-#include <fcntl.h>
 #include <semaphore.h>
 #include <sys/wait.h>
 #include <time.h>
@@ -39,28 +38,27 @@ constexpr char FORCE_SYNC_ENV[] = "BOOSTIO_TEST_FORCE_SYNC_IO";
 
 class TempUringDisk {
 public:
-    TempUringDisk() : path("./bio_ut_bdm_uring_" + std::to_string(getpid()))
-    {
-        static_cast<void>(unlink(path.c_str()));
-    }
-
     ~TempUringDisk()
     {
-        static_cast<void>(unlink(path.c_str()));
+        if (!path.empty()) {
+            static_cast<void>(unlink(path.c_str()));
+        }
     }
 
-    bool Create() const
+    bool Create()
     {
-        int fd = open(path.c_str(), O_CREAT | O_RDWR, 0600);
+        char name[] = "./bio_ut_bdm_uring_XXXXXX";
+        int fd = mkstemp(name);
         if (fd < 0) {
             return false;
         }
+        path = name;
         int ret = ftruncate(fd, URING_TEST_DISK_LEN);
         static_cast<void>(close(fd));
         return ret == 0;
     }
 
-    std::string path;
+    std::string path{};
 };
 
 struct UringCallbackContext {
@@ -316,6 +314,80 @@ void VerifyAlignedSlotAndRangeIo(uint32_t bdmId, uint64_t chunkId)
     free(splitMemARaw);
     free(splitMemBRaw);
 }
+
+void VerifyVirtualDiskAttach()
+{
+    constexpr uint32_t slotCount = BDM_VIRTUAL_LAYOUT_SLOT_NUM - 1;
+    constexpr uint32_t slotIndex = 1;
+    constexpr uint32_t missingId = 0;
+    constexpr uint32_t onlineId = 1;
+    constexpr uint32_t initialCount = 2;
+    constexpr uint64_t regionSize = URING_TEST_DISK_LEN / BDM_VIRTUAL_LAYOUT_SLOT_NUM;
+    TempUringDisk online;
+    TempUringDisk extra;
+    TempUringDisk replacement;
+    ASSERT_TRUE(online.Create());
+    ASSERT_TRUE(extra.Create());
+    ASSERT_TRUE(replacement.Create());
+
+    DiskDevices disks{};
+    disks.num = initialCount;
+    disks.diskCaps[missingId] = URING_TEST_DISK_LEN;
+    // A regular file as parent guarantees ENOTDIR without touching any external path.
+    ASSERT_GT(sprintf_s(disks.list[missingId].path, DISK_PATH_LEN, "%s/missing", online.path.c_str()), 0);
+    ASSERT_EQ(strcpy_s(disks.list[onlineId].path, DISK_PATH_LEN, online.path.c_str()), EOK);
+    EXPECT_EQ(BdmStartVirtual(&disks, URING_TEST_CHUNK_LEN, slotCount, slotCount), BDM_CODE_INVALID_PARAM);
+    disks.diskCaps[onlineId] = URING_TEST_CHUNK_LEN;
+    EXPECT_EQ(BdmStartVirtual(&disks, URING_TEST_CHUNK_LEN, slotIndex, slotCount), BDM_CODE_INVALID_PARAM);
+    EXPECT_EQ(BdmGetDiskCount(), 0U);
+    disks.diskCaps[onlineId] = URING_TEST_DISK_LEN;
+    ASSERT_EQ(BdmStartVirtual(&disks, URING_TEST_CHUNK_LEN, slotIndex, slotCount), BDM_CODE_OK);
+    EXPECT_EQ(BdmGetDiskCount(), 1U);
+    EXPECT_EQ(BdmGetDiskStatus(missingId), BDM_DISK_STATE_FAULT);
+    EXPECT_EQ(BdmGetDiskStatus(onlineId), BDM_DISK_STATE_NORMAL);
+
+    uint32_t id = BDM_INVALID_ID;
+    uint64_t capacity = 0;
+    EXPECT_EQ(BdmAttachDiskAt(&extra.path[0], URING_TEST_CHUNK_LEN, URING_TEST_DISK_LEN, initialCount, &capacity),
+              BDM_CODE_INVALID_PARAM);
+    EXPECT_EQ(BdmAttachDisk(&extra.path[0], URING_TEST_CHUNK_LEN, URING_TEST_CHUNK_LEN, &id, &capacity),
+              BDM_CODE_INVALID_PARAM);
+    EXPECT_EQ(id, BDM_INVALID_ID);
+    EXPECT_EQ(BdmGetDiskCount(), 1U);
+    ASSERT_EQ(BdmAttachDisk(&extra.path[0], URING_TEST_CHUNK_LEN, URING_TEST_DISK_LEN, &id, &capacity), BDM_CODE_OK);
+    EXPECT_EQ(id, initialCount);
+    EXPECT_EQ(capacity, regionSize);
+    EXPECT_EQ(BdmGetDiskCount(), initialCount);
+    uint64_t total = 0;
+    uint64_t used = 0;
+    ASSERT_EQ(BdmGetCapacity(id, &total, &used), BDM_CODE_OK);
+    EXPECT_EQ(used, 0U);
+    EXPECT_GT(total, 0U);
+    EXPECT_LE(total, regionSize);
+
+    // An attach retry returns the same id and the usable capacity, without consuming another slot.
+    id = BDM_INVALID_ID;
+    ASSERT_EQ(BdmAttachDisk(&extra.path[0], URING_TEST_CHUNK_LEN, URING_TEST_DISK_LEN, &id, &capacity), BDM_CODE_OK);
+    EXPECT_EQ(id, initialCount);
+    EXPECT_EQ(capacity, total);
+    EXPECT_EQ(BdmUpdate(&extra.path[0], URING_TEST_CHUNK_LEN, URING_TEST_DISK_LEN), BDM_CODE_OK);
+    EXPECT_EQ(BdmGetDiskCount(), initialCount);
+
+    ASSERT_EQ(BdmAttachDiskAt(&replacement.path[0], URING_TEST_CHUNK_LEN, URING_TEST_DISK_LEN, missingId, &capacity),
+              BDM_CODE_OK);
+    EXPECT_EQ(BdmGetDiskStatus(missingId), BDM_DISK_STATE_NORMAL);
+    EXPECT_EQ(BdmGetDiskCount(), initialCount + 1);
+    EXPECT_EQ(capacity, total);
+    uint64_t chunk = 0;
+    ASSERT_EQ(BdmAlloc(missingId, 1, 0, URING_TEST_CHUNK_LEN, &chunk), BDM_CODE_OK);
+    char path[BDM_NAME_LEN]{};
+    uint64_t offset = 0;
+    ASSERT_EQ(BdmParseChunkId(chunk, &offset, path), BDM_CODE_OK);
+    EXPECT_EQ(replacement.path, path);
+    EXPECT_GE(offset, slotIndex * regionSize);
+    EXPECT_LE(offset + URING_TEST_CHUNK_LEN, (slotIndex + 1) * regionSize);
+    EXPECT_EQ(BdmFree(missingId, URING_TEST_CHUNK_LEN, chunk), BDM_CODE_OK);
+}
 } // namespace
 
 extern "C" void __gcov_dump(void);
@@ -478,6 +550,7 @@ void RunUringScenario()
     EXPECT_EQ(BdmDestroy(createdId), BDM_CODE_OK);
     free(writeBuffer);
     free(readBuffer);
+    VerifyVirtualDiskAttach();
     EXPECT_EQ(BdmExit(), BDM_CODE_OK);
 }
 
