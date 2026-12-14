@@ -842,6 +842,8 @@ BResult BioClientAgent::SendBatchGetKeyDiskAddrRequestLocal(BatchParseKeyAddrReq
         infos[i].result = rsp->infos[i].result;
         if (rsp->infos[i].result == BIO_OK) {
             if (UNLIKELY(rsp->infos[i].count > CHUNK_ADDR_MAX_SIZE)) {
+                CLIENT_LOG_ERROR("Disk address count exceeds limit, index:" << i << ", count:" << rsp->infos[i].count
+                                                                            << ", limit:" << CHUNK_ADDR_MAX_SIZE);
                 infos[i].count = 0;
                 infos[i].result = BIO_INVALID_PARAM;
                 continue;
