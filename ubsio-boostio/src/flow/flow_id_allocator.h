@@ -29,6 +29,7 @@ using FlowIdAllocatorPtr = Ref<FlowIdAllocator>;
 class FlowIdAllocator {
 public:
     FlowIdAllocator() = default;
+
     ~FlowIdAllocator() = default;
 
     static FlowIdAllocatorPtr &Instance()
@@ -69,10 +70,10 @@ public:
     DEFINE_REF_COUNT_FUNCTIONS;
 
 private:
-    std::atomic<uint64_t> mNextFlowId{ 0 };
+    std::atomic<uint64_t> mNextFlowId{0};
     DEFINE_REF_COUNT_VARIABLE;
 };
-}
-}
+} // namespace bio
+} // namespace ock
 
 #endif // BOOSTIO_BIO_FLOW_ID_ALLOCATOR_H

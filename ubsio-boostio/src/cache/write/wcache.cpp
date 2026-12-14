@@ -13,16 +13,16 @@
 #include "wcache.h"
 
 #include <utility>
-#include "unistd.h"
-#include "cache_slice_operator.h"
-#include "securec.h"
-#include "flow_manager.h"
-#include "cache_flow.h"
-#include "bio_trace.h"
-#include "cache_overload_ctrl.h"
 #include "bio_config_instance.h"
 #include "bio_crc_util.h"
 #include "bio_server.h"
+#include "bio_trace.h"
+#include "cache_flow.h"
+#include "cache_overload_ctrl.h"
+#include "cache_slice_operator.h"
+#include "flow_manager.h"
+#include "securec.h"
+#include "unistd.h"
 
 namespace ock {
 namespace bio {
@@ -31,7 +31,7 @@ constexpr uint32_t EVICT_DISK_HLEVEL = 98;
 constexpr uint32_t MAX_EVICT_CONSULT_SIZE = 50;
 
 BResult WCache::Init(const ExecutorServicePtr evictService[MAX_WCACHE_TIER], const RCacheManagerPtr rCacheManager,
-    bool isRecover)
+                     bool isRecover)
 {
     BResult ret = BIO_INNER_ERR;
     mHasDiskCache = BioConfig::Instance()->GetDaemonConfig().hasDiskCache;
@@ -77,7 +77,8 @@ BResult WCache::Init(const ExecutorServicePtr evictService[MAX_WCACHE_TIER], con
 }
 
 void WCache::RegOp(GetLocDiskStatus getLocDiskStatus, CheckLocRole locRole, const GetGlobEvictOffset evictOffset,
-    EvictCallback evictCallback, const RetryCallback retryCallback, FlushMetaEventCallback flushMetaEventCallback)
+                   EvictCallback evictCallback, const RetryCallback retryCallback,
+                   FlushMetaEventCallback flushMetaEventCallback)
 {
     mGetLocDiskStatus = getLocDiskStatus;
     mLocRole = locRole;
@@ -117,7 +118,7 @@ BResult WCache::GetWCacheSlice(const SliceKey &sliceKey, WCacheSlicePtr &slice)
 }
 
 BResult WCache::Put(const Key &key, const WCacheSlicePtr &srcSlice, const SliceReader &sliceReader,
-    WCacheSliceRefPtr &destSliceRef, CacheAttr &attr)
+                    WCacheSliceRefPtr &destSliceRef, CacheAttr &attr)
 {
     IncFlyIo();
     auto ret = PutImpl(key, srcSlice, sliceReader, destSliceRef, attr);
@@ -134,7 +135,7 @@ BResult WCache::Put(const Key &key, const WCacheSlicePtr &srcSlice, const SliceR
 }
 
 BResult WCache::PutImpl(const Key &key, const WCacheSlicePtr &srcSlice, const SliceReader &sliceReader,
-    WCacheSliceRefPtr &destSliceRef, CacheAttr &attr)
+                        WCacheSliceRefPtr &destSliceRef, CacheAttr &attr)
 {
     BResult ret = BIO_OK;
     // 1. degraded write through to underFS.
@@ -197,8 +198,8 @@ BResult WCache::StartEvictSlice(const Key &key, WCacheSliceRefPtr &destSliceRef,
         BIO_TRACE_END(WCACHE_TRACE_PUT_DISK_BACK, ret);
         if (UNLIKELY(ret != BIO_OK)) {
             mCacheTiers[WCACHE_MEMORY]->RetryEvictQueue(sliceRef);
-            LOG_DEBUG("Put key, flowId:" << sliceRef->GetSlice()->GetFlowId() <<
-                ", IndexInFlow:" << sliceRef->GetSlice()->GetIndexInFlow());
+            LOG_DEBUG("Put key, flowId:" << sliceRef->GetSlice()->GetFlowId()
+                                         << ", IndexInFlow:" << sliceRef->GetSlice()->GetIndexInFlow());
             if (mFlushMetaEventCallback != nullptr) {
                 mFlushMetaEventCallback(metaEventBatch);
             }
@@ -258,20 +259,21 @@ BResult WCache::PutSetIoStrategy(RealIoStrategy &ioStrategy, CacheAttr &attr)
     uint64_t memWcache = FlowManager::GetCacheUsedSize(FLOW_WCACHE, FLOW_MEMORY, 0);
     uint64_t memRcache = FlowManager::GetCacheUsedSize(FLOW_RCACHE, FLOW_MEMORY, 0);
 
-    LOG_TRACE("Total mem:" << (config.memCap / NO_1MB) << ", used:" << (memUsed / NO_1MB) <<
-        ", wcache:" << (memWcache / NO_1MB) << ", rcache:" << (memRcache / NO_1MB) << ", strategy:" << ioStrategy);
+    LOG_TRACE("Total mem:" << (config.memCap / NO_1MB) << ", used:" << (memUsed / NO_1MB)
+                           << ", wcache:" << (memWcache / NO_1MB) << ", rcache:" << (memRcache / NO_1MB)
+                           << ", strategy:" << ioStrategy);
 
     uint64_t diskConfig = (static_cast<uint64_t>(config.diskWriteRatio * config.diskCaps[mDiskId])) / NO_10;
     uint64_t diskWcache = FlowManager::GetCacheUsedSize(FLOW_WCACHE, FLOW_DISK, mDiskId);
     uint64_t diskRcache = FlowManager::GetCacheUsedSize(FLOW_RCACHE, FLOW_DISK, mDiskId);
     uint64_t diskUsed = diskWcache + diskRcache;
 
-    LOG_TRACE("Total disk:" << (config.diskCaps[mDiskId] / NO_1MB) << ", used:" << (diskUsed / NO_1MB) <<
-        ", wcache:" << (diskWcache / NO_1MB) << ", rcache:" << (diskRcache / NO_1MB) << ", strategy:" <<
-        ioStrategy << ", diskId:" << mDiskId);
+    LOG_TRACE("Total disk:" << (config.diskCaps[mDiskId] / NO_1MB) << ", used:" << (diskUsed / NO_1MB)
+                            << ", wcache:" << (diskWcache / NO_1MB) << ", rcache:" << (diskRcache / NO_1MB)
+                            << ", strategy:" << ioStrategy << ", diskId:" << mDiskId);
 
     bool isMemSatisfied = ((memUsed < (config.memCap * EVICT_MEM_HLEVEL / NO_100)) &&
-        (memWcache < (memConfig * EVICT_MEM_HLEVEL / NO_100)));
+                           (memWcache < (memConfig * EVICT_MEM_HLEVEL / NO_100)));
     bool isDiskSatisfied = (diskWcache < (diskConfig * EVICT_DISK_HLEVEL / NO_100));
 
     if (isMemSatisfied && isDiskSatisfied && (attr.strategy == WRITE_BACK)) {
@@ -291,7 +293,7 @@ BResult WCache::PutSetIoStrategy(RealIoStrategy &ioStrategy, CacheAttr &attr)
 }
 
 BResult WCache::PutByPass(const Key &key, const WCacheSlicePtr &srcSlice, const SliceReader &sliceReader,
-    WCacheSliceRefPtr &destSliceRef, CacheAttr &attr)
+                          WCacheSliceRefPtr &destSliceRef, CacheAttr &attr)
 {
     if (!mIsMaster) {
         LOG_DEBUG("Degrade in standy node, key:" << key << " flowId:" << mFlowId);
@@ -341,17 +343,17 @@ BResult WCache::Delete(const Key &key, const WCacheSliceRefPtr &sliceRef)
     if (slice->GetFlowType() == FLOW_MEMORY) {
         auto ret = mCacheTiers[WCACHE_MEMORY]->GetMetaSlice(slice->GetIndexInFlow(), metaSlice);
         ChkTrue(ret == BIO_OK, ret,
-            "Failed to get meta slice, flowId:" << slice->GetFlowId() << ", flowIndex:" << slice->GetIndexInFlow() <<
-            ", flowOffset:" << slice->GetOffsetInFlow());
+                "Failed to get meta slice, flowId:" << slice->GetFlowId() << ", flowIndex:" << slice->GetIndexInFlow()
+                                                    << ", flowOffset:" << slice->GetOffsetInFlow());
     } else {
         auto ret = mCacheTiers[WCACHE_DISK]->GetMetaSlice(slice->GetIndexInFlow(), metaSlice);
         ChkTrue(ret == BIO_OK, ret,
-            "Failed to get meta slice, flowId:" << slice->GetFlowId() << ", flowIndex:" << slice->GetIndexInFlow() <<
-            ", flowOffset:" << slice->GetOffsetInFlow());
+                "Failed to get meta slice, flowId:" << slice->GetFlowId() << ", flowIndex:" << slice->GetIndexInFlow()
+                                                    << ", flowOffset:" << slice->GetOffsetInFlow());
     }
 
-    LOG_DEBUG("Delete key:" << key << ", flowId:" << slice->GetFlowId() << ", flowIndex:" << slice->GetIndexInFlow() <<
-        ", flowOffset:" << slice->GetOffsetInFlow());
+    LOG_DEBUG("Delete key:" << key << ", flowId:" << slice->GetFlowId() << ", flowIndex:" << slice->GetIndexInFlow()
+                            << ", flowOffset:" << slice->GetOffsetInFlow());
     WFlowSliceMeta sliceMeta;
     auto ret = mSliceOperator.Copy(metaSlice.Get(), (char *)&sliceMeta, sizeof(WFlowSliceMeta));
     ChkTrue(ret == BIO_OK, ret, "Slice copy failed.");
@@ -615,12 +617,10 @@ bool WCache::IsEmptyEvict(WCacheTierType type)
         return false;
     }
 
-    if (!mCacheTiers[type]->IsEmptyEvictSliceQueue() ||
-        mEvictRef[type] == true) {
-        LOG_TRACE("Evict slice queue status:" << !mCacheTiers[type]->IsEmptyEvictSliceQueue() <<
-            ", type:" << type << ", flowId:" << mFlowId);
-        LOG_TRACE("Evict task status:" << mEvictRef[type] <<
-            ", type:" << type << ", flowId:" << mFlowId);
+    if (!mCacheTiers[type]->IsEmptyEvictSliceQueue() || mEvictRef[type] == true) {
+        LOG_TRACE("Evict slice queue status:" << !mCacheTiers[type]->IsEmptyEvictSliceQueue() << ", type:" << type
+                                              << ", flowId:" << mFlowId);
+        LOG_TRACE("Evict task status:" << mEvictRef[type] << ", type:" << type << ", flowId:" << mFlowId);
         return false;
     }
 
@@ -646,8 +646,9 @@ BResult WCache::EvictFromMemToDiskImpl(WCacheSliceRefPtr sliceRef, bool isFront)
     BIO_TRACE_END(WCACHE_TRACE_ED_GETMETASLICE, ret);
     if (UNLIKELY(ret != BIO_OK)) {
         BIO_TRACE_END(WCACHE_TRACE_EVICT2DISK_SUM, ret);
-        LOG_ERROR("Failed to get meta data slice from memory tier, ret:" << ret << "indexInFlow:" << indexInFlow <<
-            ", offset:" << offset << ", length:" << length << ", flowId:" << mFlowId << ".");
+        LOG_ERROR("Failed to get meta data slice from memory tier, ret:"
+                  << ret << "indexInFlow:" << indexInFlow << ", offset:" << offset << ", length:" << length
+                  << ", flowId:" << mFlowId << ".");
         return ret;
     }
 
@@ -660,8 +661,9 @@ BResult WCache::EvictFromMemToDiskImpl(WCacheSliceRefPtr sliceRef, bool isFront)
     BIO_TP_END;
     if (UNLIKELY(ret != BIO_OK)) {
         BIO_TRACE_END(WCACHE_TRACE_EVICT2DISK_SUM, ret);
-        LOG_ERROR("Failed to get meta data slice from disk tier, ret:" << ret << "indexInFlow:" << indexInFlow <<
-            ", offset:" << offset << ", length:" << length << ", flowId:" << mFlowId << ".");
+        LOG_ERROR("Failed to get meta data slice from disk tier, ret:" << ret << "indexInFlow:" << indexInFlow
+                                                                       << ", offset:" << offset << ", length:" << length
+                                                                       << ", flowId:" << mFlowId << ".");
         return ret;
     }
 
@@ -681,8 +683,9 @@ BResult WCache::EvictFromMemToDiskImpl(WCacheSliceRefPtr sliceRef, bool isFront)
         return ret;
     }
 
-    LOG_DEBUG("Evict memory to disk, flowId:" << slice->GetFlowId() << ", indexInFlow:" << indexInFlow << ", offset:" <<
-        offset << ", length:" << length << ", Glob:" << mFlowId << ", isFront:" << isFront);
+    LOG_DEBUG("Evict memory to disk, flowId:" << slice->GetFlowId() << ", indexInFlow:" << indexInFlow
+                                              << ", offset:" << offset << ", length:" << length << ", Glob:" << mFlowId
+                                              << ", isFront:" << isFront);
 
     // when update slice finished, then release resource of flow.
     IncreaseRef();
@@ -718,8 +721,9 @@ BResult WCache::EvictFromMemToDiscard(WCacheSliceRefPtr sliceRef, const UbsIoMet
     auto &memCache = mCacheTiers[WCACHE_MEMORY];
     auto ret = memCache->GetMetaSlice(slice->GetIndexInFlow(), metaSlice);
     ChkTrue(ret == BIO_OK, ret,
-        "Failed to get memory meta slice, flowId:" << slice->GetFlowId() << ", flowIndex:" <<
-        slice->GetIndexInFlow() << ", flowOffset:" << slice->GetOffsetInFlow());
+            "Failed to get memory meta slice, flowId:" << slice->GetFlowId()
+                                                       << ", flowIndex:" << slice->GetIndexInFlow()
+                                                       << ", flowOffset:" << slice->GetOffsetInFlow());
 
     std::shared_ptr<WFlowSliceMeta> sliceMeta = nullptr;
     try {
@@ -779,13 +783,14 @@ BResult WCache::EvictToUnderFS(const char *key, WCacheSlicePtr &slice, const siz
         free(value);
     }
     if (ret != BIO_OK) {
-        LOG_ERROR("Failed to put data slice to underFs, ret:" << ret <<", key:" << key << ", length:" << length << ".");
+        LOG_ERROR("Failed to put data slice to underFs, ret:" << ret << ", key:" << key << ", length:" << length
+                                                              << ".");
     }
     return ret;
 }
 
 BResult WCache::EvictFromDiskToUnderFsImpl(WCacheSliceRefPtr sliceRef, bool isMaster, bool isFront,
-    const UbsIoMetaEventBatchPtr &batch)
+                                           const UbsIoMetaEventBatchPtr &batch)
 {
     // 1. 获取待淘汰对象的data slice和meta slice.
     auto &diskCache = mCacheTiers[WCACHE_DISK];
@@ -797,17 +802,18 @@ BResult WCache::EvictFromDiskToUnderFsImpl(WCacheSliceRefPtr sliceRef, bool isMa
     WCacheSlicePtr metaSlice = nullptr;
     auto ret = diskCache->GetMetaSlice(dataSlice->GetIndexInFlow(), metaSlice);
     ChkTrue(ret == BIO_OK, ret,
-        "Failed to to evict from disk to underfs, flowId:" << dataSlice->GetFlowId() << ", index:" <<
-        dataSlice->GetIndexInFlow() << ", offset:" << dataSlice->GetOffsetInFlow());
+            "Failed to to evict from disk to underfs, flowId:" << dataSlice->GetFlowId()
+                                                               << ", index:" << dataSlice->GetIndexInFlow()
+                                                               << ", offset:" << dataSlice->GetOffsetInFlow());
 
-    LOG_DEBUG("Evict flowId:" << dataSlice->GetFlowId() << ", index:" << dataSlice->GetIndexInFlow() << ", offset:" <<
-        dataSlice->GetOffsetInFlow() << ", Glob:" << mFlowId << ", isFront:" << isFront);
+    LOG_DEBUG("Evict flowId:" << dataSlice->GetFlowId() << ", index:" << dataSlice->GetIndexInFlow() << ", offset:"
+                              << dataSlice->GetOffsetInFlow() << ", Glob:" << mFlowId << ", isFront:" << isFront);
 
     // 2. 读取Slice的元数据并校验元数据有效性.
     std::shared_ptr<WFlowSliceMeta> sliceMeta = nullptr;
     try {
         sliceMeta = std::make_shared<WFlowSliceMeta>();
-    } catch (const std::bad_alloc& e) {
+    } catch (const std::bad_alloc &e) {
         return BIO_ALLOC_FAIL;
     }
     ret = mSliceOperator.Copy(metaSlice.Get(), (char *)sliceMeta.get(), sizeof(WFlowSliceMeta));
@@ -873,7 +879,7 @@ BResult WCache::EvictFromMemToDisk(WCacheSliceRefPtr sliceRef, bool isFront, con
 }
 
 BResult WCache::EvictFromDiskToUnderFs(WCacheSliceRefPtr sliceRef, bool isMaster, bool isFront,
-    const UbsIoMetaEventBatchPtr &batch)
+                                       const UbsIoMetaEventBatchPtr &batch)
 {
     if (!isFront && !sliceRef->OpLock()) {
         return BIO_INNER_RETRY;
@@ -897,11 +903,11 @@ BResult WCache::AllocRCacheResource(const WCacheSlicePtr &srcSlice, WCacheSliceP
 
     if (UNLIKELY(dstSlice == nullptr)) {
         memAddr = malloc(srcSlice->GetLength());
-        ChkTrue(memAddr != nullptr, BIO_ALLOC_FAIL, "Alloc aligned memory failed, length:" <<
-            srcSlice->GetLength() << ".");
+        ChkTrue(memAddr != nullptr, BIO_ALLOC_FAIL,
+                "Alloc aligned memory failed, length:" << srcSlice->GetLength() << ".");
         isRCache = false;
-        MrInfo mrInfo = { reinterpret_cast<uint64_t>(memAddr), srcSlice->GetLength() };
-        std::vector<FlowAddr> addrVec = { FlowAddr(mrInfo) };
+        MrInfo mrInfo = {reinterpret_cast<uint64_t>(memAddr), srcSlice->GetLength()};
+        std::vector<FlowAddr> addrVec = {FlowAddr(mrInfo)};
         dstSlice = MakeRef<WCacheSlice>(0, 0, 0, srcSlice->GetLength(), addrVec, FLOW_MEMORY);
     }
 
@@ -926,7 +932,7 @@ BResult WCache::AllocRCacheResource(const WCacheSlicePtr &srcSlice, WCacheSliceP
     if (BioConfig::Instance()->GetDaemonConfig().enableCrc) {
         ret = dstSlice->VerifyDataCrc(srcSlice->GetDataCrc(), 0, dstSlice->GetLength(), dstSlice.Get());
         if (ret != BIO_OK) {
-            LOG_ERROR("Evict to rcache verify the crc failed, ret: "<< ret << ".");
+            LOG_ERROR("Evict to rcache verify the crc failed, ret: " << ret << ".");
             if (memAddr != nullptr) {
                 free(memAddr);
             }
@@ -1011,8 +1017,9 @@ BResult WCache::EvictAllMemSliceToDisk()
         auto ret = EvictFromMemToDisk(sliceRef);
         if (ret != BIO_OK) {
             mCacheTiers[WCACHE_MEMORY]->RetryEvictQueue(sliceRef);
-            LOG_WARN("Evict all mem slice memory, need delayed internal retry, flowId:" <<
-                sliceRef->GetSlice()->GetFlowId() << ", IndexInFlow:" << sliceRef->GetSlice()->GetIndexInFlow());
+            LOG_WARN("Evict all mem slice memory, need delayed internal retry, flowId:"
+                     << sliceRef->GetSlice()->GetFlowId()
+                     << ", IndexInFlow:" << sliceRef->GetSlice()->GetIndexInFlow());
             mRetryCallback(mFlowId, WCACHE_MEMORY);
             return ret;
         }
@@ -1040,8 +1047,8 @@ BResult WCache::EvictAllMemSliceToDiscard()
         auto ret = EvictFromMemToDisk(sliceRef, false, metaEventBatch);
         if (ret != BIO_OK) {
             mCacheTiers[WCACHE_MEMORY]->RetryEvictQueue(sliceRef);
-            LOG_WARN("Discard memory slice failed, need delayed internal retry, flowId:" << slice->GetFlowId() <<
-                ", IndexInFlow:" << slice->GetIndexInFlow());
+            LOG_WARN("Discard memory slice failed, need delayed internal retry, flowId:"
+                     << slice->GetFlowId() << ", IndexInFlow:" << slice->GetIndexInFlow());
             mRetryCallback(mFlowId, WCACHE_MEMORY);
             if (mFlushMetaEventCallback != nullptr) {
                 mFlushMetaEventCallback(metaEventBatch);
@@ -1138,13 +1145,13 @@ BResult WCache::FlushMem()
     ChkTrueNot(metaEventBatch != nullptr, BIO_ALLOC_FAIL);
     WCacheSliceRefPtr sliceRef = mCacheTiers[WCACHE_MEMORY]->GetEvictSlice();
     while (sliceRef != nullptr) {
-        LOG_DEBUG("Expired clear memory, flowId:" << sliceRef->GetSlice()->GetFlowId() << ", IndexInFlow:" <<
-            sliceRef->GetSlice()->GetIndexInFlow());
+        LOG_DEBUG("Expired clear memory, flowId:" << sliceRef->GetSlice()->GetFlowId()
+                                                  << ", IndexInFlow:" << sliceRef->GetSlice()->GetIndexInFlow());
         auto ret = EvictFromMemToDisk(sliceRef, false, metaEventBatch);
         if (ret != BIO_OK) {
             mCacheTiers[WCACHE_MEMORY]->RetryEvictQueue(sliceRef);
-            LOG_DEBUG("Flush memory fail, flowId:" << sliceRef->GetSlice()->GetFlowId() <<
-                ", IndexInFlow:" << sliceRef->GetSlice()->GetIndexInFlow());
+            LOG_DEBUG("Flush memory fail, flowId:" << sliceRef->GetSlice()->GetFlowId()
+                                                   << ", IndexInFlow:" << sliceRef->GetSlice()->GetIndexInFlow());
             mEvictRef[WCACHE_MEMORY] = false;
             if (mFlushMetaEventCallback != nullptr) {
                 mFlushMetaEventCallback(metaEventBatch);
@@ -1219,13 +1226,13 @@ BResult WCache::ExpiredClearMem()
     mCacheTiers[WCACHE_MEMORY]->SetIsNormal(false);
     WCacheSliceRefPtr sliceRef = mCacheTiers[WCACHE_MEMORY]->GetEvictSlice();
     while (sliceRef != nullptr) {
-        LOG_DEBUG("Expired clear memory, flowId:" << sliceRef->GetSlice()->GetFlowId() << ", IndexInFlow:" <<
-            sliceRef->GetSlice()->GetIndexInFlow());
+        LOG_DEBUG("Expired clear memory, flowId:" << sliceRef->GetSlice()->GetFlowId()
+                                                  << ", IndexInFlow:" << sliceRef->GetSlice()->GetIndexInFlow());
         auto ret = ExpiredClearMemImpl(sliceRef);
         if (ret != BIO_OK) {
             mCacheTiers[WCACHE_MEMORY]->RetryEvictQueue(sliceRef);
-            LOG_DEBUG("Expired clear memory fail, flowId:" << sliceRef->GetSlice()->GetFlowId() <<
-                ", IndexInFlow:" << sliceRef->GetSlice()->GetIndexInFlow());
+            LOG_DEBUG("Expired clear memory fail, flowId:" << sliceRef->GetSlice()->GetFlowId() << ", IndexInFlow:"
+                                                           << sliceRef->GetSlice()->GetIndexInFlow());
             mEvictRef[WCACHE_MEMORY] = false;
             return ret;
         }
@@ -1304,5 +1311,5 @@ uint64_t WCache::GetTruncateIndex()
     return mCacheTiers[WCACHE_MEMORY]->GetTruncateIndex();
 }
 
-}
-}
+} // namespace bio
+} // namespace ock

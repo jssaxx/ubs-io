@@ -10,15 +10,15 @@
  * See the Mulan PSL v2 for more details.
  */
 
-#include <unistd.h>
-#include <stdlib.h>
-#include <sys/types.h>
-#include <sys/stat.h>
-#include "bdm_common.h"
-#include "bdm_obj.h"
-#include "bdm_disk.h"
-#include "securec.h"
 #include "bdm_core.h"
+#include <stdlib.h>
+#include <sys/stat.h>
+#include <sys/types.h>
+#include <unistd.h>
+#include "bdm_common.h"
+#include "bdm_disk.h"
+#include "bdm_obj.h"
+#include "securec.h"
 
 #if defined(__aarch64__) || defined(__arm__)
 #include "kunpeng_cpu_checker.h"
@@ -27,8 +27,8 @@
 #endif
 
 #define CHUNK_ID_TO_BDMID(chunkId) (((chunkId) >> 48UL) & 0xFFFF)
-#define ENCODE_CHUNK_ID(chunkId, bdmId) ((((uint64_t)(bdmId) & 0xFFFF) << 48UL) | ((chunkId) & 0xFFFFFFFFFFFF))
-#define DENCODE_CHUNK_ID(chunkId) ((chunkId) & 0xFFFFFFFFFFFF)
+#define ENCODE_CHUNK_ID(chunkId, bdmId) ((((uint64_t)(bdmId)&0xFFFF) << 48UL) | ((chunkId)&0xFFFFFFFFFFFF))
+#define DENCODE_CHUNK_ID(chunkId) ((chunkId)&0xFFFFFFFFFFFF)
 
 uint32_t g_bdmInit = 0UL;
 uint32_t g_bdmStart = 0UL;
@@ -132,7 +132,7 @@ int32_t BdmParseChunkId(uint64_t chunkId, uint64_t *offset, char *path)
 int32_t BdmRead(uint64_t chunkId, uint64_t offset, void *buf, uint64_t len)
 {
     if (UNLIKELY(len == 0 || len > BDM_MAX_CHUNK_LENGTH || offset > BDM_MAX_CHUNK_LENGTH ||
-        len + offset > BDM_MAX_CHUNK_LENGTH)) {
+                 len + offset > BDM_MAX_CHUNK_LENGTH)) {
         BDM_LOGERROR(0, "read invalid, length(%llu) offset(%llu).", len, offset);
         return BDM_CODE_INVALID_PARAM;
     }
@@ -165,7 +165,7 @@ int32_t BdmRead(uint64_t chunkId, uint64_t offset, void *buf, uint64_t len)
 int32_t BdmWrite(uint64_t chunkId, uint64_t offset, void *buf, uint64_t len)
 {
     if (UNLIKELY(len == 0 || len > BDM_MAX_CHUNK_LENGTH || offset > BDM_MAX_CHUNK_LENGTH ||
-        len + offset > BDM_MAX_CHUNK_LENGTH)) {
+                 len + offset > BDM_MAX_CHUNK_LENGTH)) {
         BDM_LOGERROR(0, "write invalid  length(%llu), offset(%llu).", len, offset);
         return BDM_CODE_INVALID_PARAM;
     }
@@ -198,7 +198,7 @@ int32_t BdmWrite(uint64_t chunkId, uint64_t offset, void *buf, uint64_t len)
 int32_t BdmReadAsync(uint64_t chunkId, uint64_t offset, void *buf, uint64_t len, BdmIoCtx *ioCtx)
 {
     if (UNLIKELY(len == 0 || len > BDM_MAX_CHUNK_LENGTH || offset > BDM_MAX_CHUNK_LENGTH ||
-        len + offset > BDM_MAX_CHUNK_LENGTH)) {
+                 len + offset > BDM_MAX_CHUNK_LENGTH)) {
         BDM_LOGERROR(0, "async read invalid  length(%llu), offset(%llu).", len, offset);
         return BDM_CODE_INVALID_PARAM;
     }
@@ -219,7 +219,7 @@ int32_t BdmReadAsync(uint64_t chunkId, uint64_t offset, void *buf, uint64_t len,
         return BDM_CODE_ERR;
     }
 
-    BdmAsyncOpsReq req = { 0 };
+    BdmAsyncOpsReq req = {0};
     req.objPtr = (uintptr_t)bdm;
     req.chunkId = DENCODE_CHUNK_ID(chunkId);
     req.offset = offset;
@@ -237,7 +237,7 @@ int32_t BdmReadAsync(uint64_t chunkId, uint64_t offset, void *buf, uint64_t len,
 int32_t BdmWriteAsync(uint64_t chunkId, uint64_t offset, void *buf, uint64_t len, BdmIoCtx *ioCtx)
 {
     if (UNLIKELY(len == 0 || len > BDM_MAX_CHUNK_LENGTH || offset > BDM_MAX_CHUNK_LENGTH ||
-        len + offset > BDM_MAX_CHUNK_LENGTH)) {
+                 len + offset > BDM_MAX_CHUNK_LENGTH)) {
         BDM_LOGERROR(0, "async write invalid  length(%llu), offset(%llu).", len, offset);
         return BDM_CODE_INVALID_PARAM;
     }
@@ -258,7 +258,7 @@ int32_t BdmWriteAsync(uint64_t chunkId, uint64_t offset, void *buf, uint64_t len
         return BDM_CODE_ERR;
     }
 
-    BdmAsyncOpsReq req = { 0 };
+    BdmAsyncOpsReq req = {0};
     req.objPtr = (uintptr_t)bdm;
     req.chunkId = DENCODE_CHUNK_ID(chunkId);
     req.offset = offset;
@@ -288,9 +288,9 @@ static bool BdmValidateBatchIo(BdmBatchIo *io, bool isRead)
     }
 
     if (UNLIKELY(io->len == 0 || io->len > BDM_MAX_CHUNK_LENGTH || io->offset > BDM_MAX_CHUNK_LENGTH ||
-        io->len + io->offset > BDM_MAX_CHUNK_LENGTH)) {
-        BDM_LOGERROR(0, "batch async %s invalid length(%llu), offset(%llu).", isRead ? "read" : "write",
-            io->len, io->offset);
+                 io->len + io->offset > BDM_MAX_CHUNK_LENGTH)) {
+        BDM_LOGERROR(0, "batch async %s invalid length(%llu), offset(%llu).", isRead ? "read" : "write", io->len,
+                     io->offset);
         BdmCompleteBatchIo(io, BDM_CODE_INVALID_PARAM);
         return false;
     }
@@ -353,8 +353,8 @@ static int32_t BdmSubmitBatchAsync(BdmBatchIo *ios, uint32_t ioNum, bool isRead)
     }
 
     if (canUseBatch && batchBdm != NULL) {
-        int32_t (*batchFunc)(BdmAsyncOpsReq *, uint32_t) =
-            isRead ? batchBdm->ops.readBatchAsync : batchBdm->ops.writeBatchAsync;
+        int32_t (*batchFunc)(BdmAsyncOpsReq *, uint32_t) = isRead ? batchBdm->ops.readBatchAsync :
+                                                                    batchBdm->ops.writeBatchAsync;
         if (batchFunc != NULL) {
             int32_t ret = batchFunc(reqs, reqNum);
             free(reqs);
@@ -437,7 +437,7 @@ BdmDiskState BdmGetDiskStatus(uint32_t bdmId)
 }
 
 int32_t BdmGetNextUsedChunkId(uint32_t bdmId, uint64_t *chunkId, uint64_t *chunkSize, uint64_t *bucketId,
-    uint64_t *bucketOffset)
+                              uint64_t *bucketOffset)
 {
     if (UNLIKELY(chunkId == NULL || chunkSize == NULL || bucketId == NULL || bucketOffset == NULL)) {
         return BDM_CODE_ERR;
@@ -529,7 +529,7 @@ static int32_t BdmDevicesCreate(uint32_t diskId, char *name, uint64_t capacity, 
         return BDM_CODE_ERR;
     }
 
-    BdmCreatePara para = { 0 };
+    BdmCreatePara para = {0};
     int32_t ret = strncpy_s(para.name, BDM_NAME_LEN, name, strlen(name));
     if (UNLIKELY(ret != BDM_CODE_OK)) {
         BDM_LOGERROR(0, "Sprintf device name failed, ret(%d).", ret);
@@ -554,7 +554,8 @@ static int32_t BdmDevicesCreate(uint32_t diskId, char *name, uint64_t capacity, 
         return ret;
     }
 
-    BDM_LOGINFO(0, "Create disk success, DiskId(%u) BdmId(%u) chunkSize(%lu) capacity(%lu).", diskId, bdmId, chunkSize, capacity);
+    BDM_LOGINFO(0, "Create disk success, DiskId(%u) BdmId(%u) chunkSize(%lu) capacity(%lu).", diskId, bdmId, chunkSize,
+                capacity);
     return ret;
 }
 
@@ -582,8 +583,7 @@ int32_t BdmStart(DiskDevices *diskList, uint64_t chunkSize)
         return BDM_CODE_ERR;
     }
     if (UNLIKELY(diskList->num > DISK_DEV_NUM)) {
-        BDM_LOGERROR(0, "Disk device num input failed, diskNum(%u), limit(%u).", diskList->num,
-            (uint32_t)DISK_DEV_NUM);
+        BDM_LOGERROR(0, "Disk device num input failed, diskNum(%u), limit(%u).", diskList->num, (uint32_t)DISK_DEV_NUM);
         return BDM_CODE_INVALID_PARAM;
     }
     if (chunkSize < BDM_MIN_CHUNK_LENGTH || chunkSize > BDM_MAX_CHUNK_LENGTH) { // chunkSize必须满足[1M, 16M].

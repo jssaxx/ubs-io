@@ -16,8 +16,8 @@
 #include <semaphore.h>
 #include "bio_execution.h"
 #include "bio_lock.h"
-#include "bio_ref.h"
 #include "bio_log.h"
+#include "bio_ref.h"
 #include "cm.h"
 
 namespace ock {
@@ -73,10 +73,15 @@ public:
     BResult NotifyPtChangeEvent(const std::map<uint16_t, CmPtInfo> &ptInfos, AfterPtEventProcess pFunc);
 
     void JobAddFinishList(CmPtTaskPtr ptTask, CmPtInfo &ptInfo);
+
     void JobAddRetryList(CmPtTaskPtr ptTask, CmPtInfo &ptInfo);
+
     bool JobPreCheck(CmPtInfo &ptInfo);
+
     BResult JobPreHandle(CmPtInfo &ptInfo, uint16_t &curIndex, bool &curExist);
+
     BResult JobExpiredClear(CmPtInfo &ptInfo);
+
     BResult JobSyncData(CmPtInfo &ptInfo);
 
     DEFINE_REF_COUNT_FUNCTIONS
@@ -84,7 +89,9 @@ public:
 private:
     void RunTaskThread(CmPtTaskPtr ptTask);
     void RunTaskThreadImpl(CmPtTaskPtr ptTask);
+
     void RunTaskThreadFinish(CmPtTaskPtr ptTask);
+
     void RunJobThread(CmPtTaskPtr ptTask, CmPtInfo ptInfo);
 
     void UpdatePt(CmPtInfo &ptInfo);
@@ -94,12 +101,12 @@ private:
 private:
     ReadWriteLock mLock;
     std::map<uint16_t, CmPtInfo> mPtInfos;
-    ExecutorServicePtr mTaskService{ nullptr };
-    ExecutorServicePtr mJobService{ nullptr };
-    bool mInited{ false };
+    ExecutorServicePtr mTaskService{nullptr};
+    ExecutorServicePtr mJobService{nullptr};
+    bool mInited{false};
 
     DEFINE_REF_COUNT_VARIABLE
 };
-}
-}
+} // namespace bio
+} // namespace ock
 #endif // MIRROR_SERVER_CRB_H

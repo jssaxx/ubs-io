@@ -26,18 +26,18 @@ typedef struct {
     const char *cluster;
     const char *user;
     const char *poolName;
-}CephConfig;
+} CephConfig;
 
 typedef struct {
     const char *nameNode;
     const char *workingPath;
-}HdfsConfig;
+} HdfsConfig;
 
 typedef struct {
     const char *underFsType;
     CephConfig cephConfig;
     HdfsConfig hdfsConfig;
-}UnderFsConfigInfo;
+} UnderFsConfigInfo;
 
 int32_t UfsInit();
 
@@ -54,7 +54,6 @@ int32_t UfsStat(const char *key, ObjStatInfo *objStat);
 int32_t UfsList(const char *prefix, ObjStatInfo **objStat, int *objNum);
 
 void UfsInitUnderFsConfig(UnderFsConfigInfo config);
-
 
 #ifdef __cplusplus
 }

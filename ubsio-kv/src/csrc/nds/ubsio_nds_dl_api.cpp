@@ -10,15 +10,15 @@
  * See the Mulan PSL v2 for more details.
  */
 
+#include "ubsio_nds_dl_api.h"
+#include <dlfcn.h>
 #include <cstdint>
 #include <cstdio>
-#include <string>
-#include <dlfcn.h>
-#include <iostream>
 #include <cstring>
-#include "ubsio_kvc_log.h"
+#include <iostream>
+#include <string>
 #include "ubsio_kvc_def.h"
-#include "ubsio_nds_dl_api.h"
+#include "ubsio_kvc_log.h"
 
 namespace ock {
 namespace ubsio {
@@ -37,7 +37,6 @@ NdsUnregmemFunc NdsApi::pNdsUnregmem = nullptr;
 NdsReadFunc NdsApi::pNdsRead = nullptr;
 NdsReadvBatchFunc NdsApi::pNdsReadvBatch = nullptr;
 
-
 int32_t NdsApi::LoadLibrary()
 {
     std::lock_guard<std::mutex> guard(gMutex);
@@ -45,14 +44,10 @@ int32_t NdsApi::LoadLibrary()
         return 0;
     }
 
-    const char* libPaths[] = {
-        "libnds_file.so",
-        "/usr/lib64/libnds_file.so",
-        "/usr/lib/libnds_file.so"
-    };
+    const char *libPaths[] = {"libnds_file.so", "/usr/lib64/libnds_file.so", "/usr/lib/libnds_file.so"};
 
-    void* handle = nullptr;
-    for (const char* path : libPaths) {
+    void *handle = nullptr;
+    for (const char *path : libPaths) {
         handle = dlopen(path, RTLD_LAZY | RTLD_GLOBAL);
         if (handle != nullptr) {
             LOG_INFO("Successfully loaded libnds_file.so from: " << path);
@@ -103,5 +98,5 @@ void NdsApi::CleanupLibrary()
     gLoaded = false;
 }
 
-}  // namespace ubsio
-}  // namespace ock
+} // namespace ubsio
+} // namespace ock

@@ -16,14 +16,16 @@ extern "C" {
 #endif
 
 int32_t cli_agent_init(uint32_t current_pid, char *app_name);
+
 void cli_agent_sync_status(void);
+
 int32_t cli_agent_destroy(uint32_t current_pid);
 
-#define CLI_RET_UNKNOWN_ARG   1
+#define CLI_RET_UNKNOWN_ARG 1
 
-#define CLI_MAX_COMMAND_LEN   20
-#define CLI_MAX_CMD_DESC_LEN  64
-#define CLI_MAX_ERR_MSG_LEN   80
+#define CLI_MAX_COMMAND_LEN 20
+#define CLI_MAX_CMD_DESC_LEN 64
+#define CLI_MAX_ERR_MSG_LEN 80
 
 typedef void (*CliCommandHandler)(int32_t argc, char *argv[]);
 typedef void (*CliCommandHelpHandler)(char *command, int32_t show_detail);
@@ -48,19 +50,31 @@ typedef struct {
 } CliOption;
 
 void cli_print(const char *format, ...);
+
 void cli_print_buffer(const char *format, ...);
+
 void cli_send_buffer(const char *buffer, uint32_t size);
+
 void cli_show_usage_and_error(const char *format, ...);
+
 int32_t cli_get_input(char *prompt, char *input, uint32_t max_input_len);
+
 int32_t cli_register_command(CliCommand *cmd_info);
+
 void cli_unregister_command(char *command_name);
 
 int32_t cli_get_option(int32_t argc, char *argv[], const char *option_string, CliOption *opt_info);
+
 void cli_set_option(uint32_t *opt_bits, int32_t option_value);
+
 int32_t cli_test_option(uint32_t opt_bits, int32_t option_value);
+
 int32_t cli_get_param_u64(const char *param, uint64_t *data);
+
 int32_t cli_get_param_u32(const char *param, uint32_t *data);
+
 int32_t cli_get_param_pointer(const char *param, void **pointer);
+
 void cli_print_memory(void *addr, uint32_t len);
 
 #ifdef __cplusplus

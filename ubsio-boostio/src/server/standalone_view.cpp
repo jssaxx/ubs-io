@@ -10,12 +10,12 @@
  * See the Mulan PSL v2 for more details.
  */
 
+#include "standalone_view.h"
 #include <algorithm>
 #include <cstdint>
 #include <vector>
 #include "bdm_core.h"
 #include "bio_log.h"
-#include "standalone_view.h"
 
 namespace ock {
 namespace bio {
@@ -28,8 +28,8 @@ CmDiskStatus ToCmDiskStatus(uint16_t diskId)
     return BdmGetDiskStatus(diskId) == BDM_DISK_STATE_NORMAL ? CM_DISK_NORMAL : CM_DISK_FAULT;
 }
 
-BResult BuildPtDiskMap(const std::vector<int64_t> &diskCaps, uint32_t diskNum, uint32_t ptNum,
-    bool hasDiskCache, std::vector<uint16_t> &diskByPt)
+BResult BuildPtDiskMap(const std::vector<int64_t> &diskCaps, uint32_t diskNum, uint32_t ptNum, bool hasDiskCache,
+                       std::vector<uint16_t> &diskByPt)
 {
     diskByPt.clear();
     diskByPt.reserve(ptNum);
@@ -39,8 +39,8 @@ BResult BuildPtDiskMap(const std::vector<int64_t> &diskCaps, uint32_t diskNum, u
     }
 
     if (diskCaps.size() < diskNum) {
-        LOG_ERROR("Standalone disk capacity config is incomplete, diskNum:" << diskNum <<
-            ", diskCapNum:" << diskCaps.size() << ".");
+        LOG_ERROR("Standalone disk capacity config is incomplete, diskNum:" << diskNum << ", diskCapNum:"
+                                                                            << diskCaps.size() << ".");
         return BIO_INVALID_PARAM;
     }
 
@@ -65,14 +65,14 @@ BResult BuildPtDiskMap(const std::vector<int64_t> &diskCaps, uint32_t diskNum, u
         }
     }
     if (diskByPt.size() != ptNum) {
-        LOG_ERROR("Standalone pt disk map size mismatch, ptNum:" << ptNum << ", diskMapSize:" << diskByPt.size() <<
-            ".");
+        LOG_ERROR("Standalone pt disk map size mismatch, ptNum:" << ptNum << ", diskMapSize:" << diskByPt.size()
+                                                                 << ".");
         return BIO_ERR;
     }
 
     return BIO_OK;
 }
-}
+} // namespace
 
 BResult StandaloneView::Build(const BioConfigPtr &config, CmNodeId &localNid, NodeView &nodeView, PtView &ptView)
 {
@@ -102,7 +102,7 @@ BResult StandaloneView::Build(const BioConfigPtr &config, CmNodeId &localNid, No
     for (uint16_t diskId = 0; diskId < diskNum; ++diskId) {
         CmDiskStatus diskStatus = hasDiskCache ? ToCmDiskStatus(diskId) : CM_DISK_NORMAL;
         hasNormalDisk = hasNormalDisk || diskStatus == CM_DISK_NORMAL;
-        disks.push_back({ diskId, diskStatus });
+        disks.push_back({diskId, diskStatus});
     }
     if (!hasNormalDisk) {
         LOG_ERROR("Standalone mode requires at least one normal cache disk.");
@@ -130,13 +130,13 @@ BResult StandaloneView::Build(const BioConfigPtr &config, CmNodeId &localNid, No
         CmDiskStatus diskStatus = disks[diskId].diskStatus;
         CmCopyState copyState = diskStatus == CM_DISK_NORMAL ? CM_COPY_RUNNING : CM_COPY_DOWN;
         CmPtState ptState = diskStatus == CM_DISK_NORMAL ? CM_PT_NORMAL : CM_PT_FAULT;
-        std::vector<CmPtCopy> copys = { { STANDALONE_NODE_ID, diskId, copyState } };
+        std::vector<CmPtCopy> copys = {{STANDALONE_NODE_ID, diskId, copyState}};
         ptView.emplace(ptId, CmPtInfo(STANDALONE_PT_VERSION, ptId, ptState, STANDALONE_NODE_ID, diskId, copys));
     }
 
-    LOG_INFO("Standalone view build success, nodeId:" << localNid.VNodeId() << ", ptNum:" << ptView.size() <<
-        ", diskNum:" << diskNum << ".");
+    LOG_INFO("Standalone view build success, nodeId:" << localNid.VNodeId() << ", ptNum:" << ptView.size()
+                                                      << ", diskNum:" << diskNum << ".");
     return BIO_OK;
 }
-}
-}
+} // namespace bio
+} // namespace ock

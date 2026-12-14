@@ -10,18 +10,18 @@
  * See the Mulan PSL v2 for more details.
  */
 
+#include "dl_biosdk_api.h"
+#include <dlfcn.h>
 #include <stdint.h>
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
 #include <cstdlib>
-#include <string>
-#include <dlfcn.h>
-#include <iostream>
 #include <cstring>
-#include "ubsio_kvc_log.h"
+#include <iostream>
+#include <string>
 #include "ubsio_kvc_def.h"
-#include "dl_biosdk_api.h"
+#include "ubsio_kvc_log.h"
 
 namespace {
 constexpr int32_t KVC_NO_DEVICE_ID = -1;
@@ -45,7 +45,7 @@ bool GetKvcWorkerMode(WorkerMode &mode)
 
     std::string configuredMode(envMode);
     std::transform(configuredMode.begin(), configuredMode.end(), configuredMode.begin(),
-        [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
+                   [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
     if (configuredMode == KVC_MODE_STANDALONE) {
         mode = WorkerMode::STANDALONE;
         return true;
@@ -56,7 +56,7 @@ bool GetKvcWorkerMode(WorkerMode &mode)
     }
     return false;
 }
-}
+} // namespace
 
 namespace ock {
 namespace ubsio {
@@ -111,7 +111,7 @@ int32_t DlBioSdkApi::LoadLibrary()
     DL_LOAD_SYM(pBioDelete, BioDeleteFunc, bioSdkHandle, "BioDelete");
     DL_LOAD_SYM(pBioBatchGetKeyDiskAddr, BioBatchGetKeyDiskAddrFunc, bioSdkHandle, "BioBatchGetKeyDiskAddr");
     DL_LOAD_SYM(pBioRegisterMetaEventCallback, BioRegisterMetaEventCallbackFunc, bioSdkHandle,
-        "BioRegisterMetaEventCallback");
+                "BioRegisterMetaEventCallback");
 
     gLoaded = true;
     return 0;
@@ -187,7 +187,7 @@ int32_t DlBioSdkApi::KvBioInit(int32_t devId)
     uint64_t tenantId = 1;
     AffinityStrategy affinity = LOCAL_AFFINITY;
     WriteStrategy strategy = WRITE_BACK;
-    ret = CreateCache({ tenantId, affinity, strategy });
+    ret = CreateCache({tenantId, affinity, strategy});
     if (ret == RET_CACHE_EXISTS) {
         LOG_INFO("boostio cache already exist");
         return 0;
@@ -201,5 +201,5 @@ int32_t DlBioSdkApi::KvBioInit(int32_t devId)
     return 0;
 }
 
-}  // namespace ubsio
-}  // namespace ock
+} // namespace ubsio
+} // namespace ock

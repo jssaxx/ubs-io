@@ -55,8 +55,8 @@ void HTracerDumpSetEnable(bool isEnable)
     HTracerService::mDumpEnable = isEnable;
 }
 
-}
-}
+} // namespace htracer
+} // namespace ock
 
 extern "C" bool HTracerIsEnableC(void)
 {

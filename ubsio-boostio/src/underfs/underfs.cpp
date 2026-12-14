@@ -62,12 +62,12 @@ int32_t UfsList(const char *prefix, ObjStatInfo **objStat, int *objNum)
     if (UNLIKELY(ret != BIO_OK)) {
         return ret;
     }
-    *objStat = (ObjStatInfo *) malloc(sizeof(ObjStatInfo) * (listObjs.size()));
+    *objStat = (ObjStatInfo *)malloc(sizeof(ObjStatInfo) * (listObjs.size()));
     if (*objStat == nullptr) {
         return BIO_UFS_IOERR;
     }
     uint32_t index = 0;
-    for (auto &obj: listObjs) {
+    for (auto &obj : listObjs) {
         CopyKey((*objStat)[index].key, obj.first.c_str(), MAX_KEY_SIZE);
         (*objStat)[index].size = obj.second.size;
         (*objStat)[index].time = obj.second.time;

@@ -9,7 +9,7 @@
  * IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
  */
- 
+
 #ifndef UBSIO_KVC_STREAM_MANAGER_H
 #define UBSIO_KVC_STREAM_MANAGER_H
 
@@ -21,12 +21,14 @@ namespace ubsio {
 
 class KvcStreamManager {
 public:
-    static void* GetAclStream();
+    static void *GetAclStream();
+
     static void DestroyAclStream();
+
     static int32_t InitAclStream(int32_t deviceId);
 
 private:
-    static void* stream_;
+    static void *stream_;
     static std::mutex mutex_;
 };
 

@@ -107,7 +107,7 @@ TEST(TestStandaloneMemoryPool, test_alloc_free_concurrent)
     ASSERT_NE(pool, nullptr);
     ASSERT_EQ(pool->Start(IO_SIZE_4K, IO_SIZE_4K * blockCount), BIO_OK);
 
-    std::atomic<uint32_t> failed{ 0 };
+    std::atomic<uint32_t> failed{0};
     std::vector<std::thread> workers;
     workers.reserve(threadCount);
     for (uint32_t idx = 0; idx < threadCount; idx++) {

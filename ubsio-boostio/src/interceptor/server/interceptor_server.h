@@ -13,11 +13,11 @@
 #ifndef BOOSTIO_INTERCEPTOR_SERVER_H
 #define BOOSTIO_INTERCEPTOR_SERVER_H
 
-#include <utility>
 #include <cstdint>
+#include <utility>
 
-#include "bio_err.h"
 #include "bio_client_net.h"
+#include "bio_err.h"
 
 namespace ock {
 namespace bio {
@@ -32,18 +32,24 @@ public:
     BResult Initialize();
 
     BResult HandleInterceptorRead(ServiceContext &ctx);
+
     BResult HandleInterceptorWrite(ServiceContext &ctx);
+
     BResult HandleInterceptorAllocPage(ServiceContext &ctx);
+
     BResult HandleInterceptorLargeWrite(ServiceContext &ctx);
 
     bool CheckInterceptorLargeWriteReq(InterceptorLargePwriteIn *req);
+
     bool CheckInterceptorAllocPageReq(InterceptorAllocPageReq *req);
+
     bool CheckInterceptorWriteReq(InterceptorPwriteIn *req);
+
     bool CheckInterceptorReadReq(InterceptorPreadIn *req);
 
 private:
     BResult RegisterOpcode();
 };
-}
-}
+} // namespace bio
+} // namespace ock
 #endif // BOOSTIO_INTERCEPTOR_SERVER_H

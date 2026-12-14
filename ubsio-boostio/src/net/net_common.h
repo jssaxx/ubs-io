@@ -13,17 +13,17 @@
 #ifndef NET_COMMON_H
 #define NET_COMMON_H
 
-#include <map>
 #include <functional>
+#include <map>
 #include <utility>
 
+#include "bio_def.h"
+#include "bio_err.h"
+#include "bio_ref.h"
+#include "bio_str_util.h"
+#include "bio_types.h"
 #include "hcom/hcom_service.h"
 #include "hcom/hcom_service_context.h"
-#include "bio_err.h"
-#include "bio_types.h"
-#include "bio_ref.h"
-#include "bio_def.h"
-#include "bio_str_util.h"
 #include "net_log.h"
 
 namespace ock {
@@ -47,10 +47,12 @@ struct Callback {
     CbFunc cb;
     void *cbCtx;
     Callback() : cb([](void *ctx, void *resp, uint32_t len, int32_t result) {}), cbCtx(nullptr) {}
+
     Callback(CbFunc func, void *ctx) : cb(std::move(func)), cbCtx(ctx) {}
 };
 
-enum class ConnectMode {
+enum class ConnectMode
+{
     CONNECT_IPC = 0,
     CONNECT_RPC = 1,
 };
@@ -65,10 +67,14 @@ union NetNode {
     uint64_t whole = 0;
 
     NetNode() = default;
+
     NetNode(uint32_t inNid, uint32_t inPid) : nid(inNid), pid(inPid) {}
+
     explicit NetNode(uint64_t p) : whole(p) {}
+
     NetNode(const NetNode &inNid) : nid(inNid.nid), pid(inNid.pid) {}
-    NetNode &operator = (const NetNode &inNid)
+
+    NetNode &operator=(const NetNode &inNid)
     {
         whole = inNid.whole;
         return *this;
@@ -84,17 +90,31 @@ struct ConnectInfo {
     bool isSelfPoll;
 
     ConnectInfo() = default;
+
     ConnectInfo(uint32_t srcId, uint32_t srcPid, uint32_t nid, std::string ip, uint16_t port, uint16_t times)
-        : srcId(srcId, srcPid), peerId(nid, 0), ip(std::move(ip)), port(port), retryTimes(times), isSelfPoll(false)
-    {}
+        : srcId(srcId, srcPid),
+          peerId(nid, 0),
+          ip(std::move(ip)),
+          port(port),
+          retryTimes(times),
+          isSelfPoll(false)
+    {
+    }
+
     ConnectInfo(uint32_t srcId, uint32_t srcPid, uint32_t nid)
-        : srcId(srcId, srcPid), peerId(nid, 0), port(0), retryTimes(NO_3), isSelfPoll(false)
-    {}
+        : srcId(srcId, srcPid),
+          peerId(nid, 0),
+          port(0),
+          retryTimes(NO_3),
+          isSelfPoll(false)
+    {
+    }
 };
 
 using AsyncConnHandler = std::function<void(uintptr_t userCtx, int32_t ret, ConnectInfo &info)>;
 
-enum class Role {
+enum class Role
+{
     NET_CLIENT = 0,
     NET_SERVER = 1,
     NET_BUTT = 2,
@@ -113,15 +133,16 @@ struct NetOptions {
     Role role = Role::NET_BUTT;                          /* net service role */
     ServiceProtocol protocol = ServiceProtocol::UNKNOWN; /* net protocol */
     // Net TLS configs
-    bool enableTls = false;                              /* tls switch */
-    std::string certificationPath;                       /* certification path */
-    std::string caCerPath;                               /* caCer path */
-    std::string caCrlPath;                               /* caCrl path */
-    std::string privateKeyPath;                          /* private key path */
-    std::string privateKeyPassword;                      /* private key password */
-    std::string decrypterLibPath;                        /* decrypter lib path */
+    bool enableTls = false;         /* tls switch */
+    std::string certificationPath;  /* certification path */
+    std::string caCerPath;          /* caCer path */
+    std::string caCrlPath;          /* caCrl path */
+    std::string privateKeyPath;     /* private key path */
+    std::string privateKeyPassword; /* private key password */
+    std::string decrypterLibPath;   /* decrypter lib path */
 
     NetOptions() = default;
+
     ~NetOptions() = default;
 
     void FillNetBaseConfigs(uint16_t hdlCnt, uint16_t connCnt, Role netRole, ServiceProtocol netProtocol)
@@ -133,8 +154,8 @@ struct NetOptions {
     }
 
     void FillNetTlsConfigs(bool enable, const std::string &certPath, const std::string &tlsCaCerPath,
-        const std::string &tlsCaCrlPath, const std::string &priKeyPath, const std::string &priKeyPw,
-        const std::string &decLibPath)
+                           const std::string &tlsCaCrlPath, const std::string &priKeyPath, const std::string &priKeyPw,
+                           const std::string &decLibPath)
     {
         enableTls = enable;
         certificationPath = certPath;
@@ -158,7 +179,9 @@ union NetConnPayload {
     uint64_t whole = 0;
 
     NetConnPayload() : srcNodeId(0, 0) {}
+
     explicit NetConnPayload(const NetNode &sId) : srcNodeId(sId.nid, sId.pid) {}
+
     explicit NetConnPayload(uint64_t p) : whole(p) {}
 
     std::string ToPayloadStr(const std::string &prefix) const
@@ -198,7 +221,9 @@ union NetChannelUpCtx {
     uint64_t whole = 0;
 
     NetChannelUpCtx() = default;
+
     explicit NetChannelUpCtx(uint64_t w) : whole(w) {}
+
     NetChannelUpCtx(const NetNode &pId, bool isCtrlPanel, bool accepted)
     {
         peerId = static_cast<uint16_t>(pId.nid);
@@ -219,12 +244,13 @@ struct NetMrInfo {
     uint64_t key = 0;      /* RDMA key */
 
     NetMrInfo() = default;
+
     NetMrInfo(uintptr_t addr, uint64_t s, uint64_t k) : address(addr), size(s), key(k) {}
 };
 
 class NetEngine;
 using NetEnginePtr = Ref<NetEngine>;
-}
-}
+} // namespace bio
+} // namespace ock
 
 #endif // NET_COMMON_H

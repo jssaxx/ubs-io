@@ -13,9 +13,9 @@
 #ifndef UBSIO_KVC_H
 #define UBSIO_KVC_H
 
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
-#include <cstddef>
 
 #ifdef __cplusplus
 extern "C" {
@@ -35,7 +35,8 @@ int32_t UbsioKvCacheInit(int32_t devId);
 
 #ifndef UBSIO_META_EVENT_C_DEFINED
 #define UBSIO_META_EVENT_C_DEFINED
-typedef enum {
+typedef enum
+{
     UBSIO_META_RECOVER_C = 0,
     UBSIO_META_DELETE_C = 1,
 } UbsioMetaEventTypeC;
@@ -57,10 +58,10 @@ typedef void (*UbsioMetaEventCallbackC)(void *context, const UbsioMetaEventC *ev
  */
 int32_t UbsioKvCacheRegisterMetaEventCallback(UbsioMetaEventCallbackC callback, void *context);
 
- /** 
+/**
   * @brief Exit UBS-IO KV Cache 
-  */ 
- void UbsioKvCacheExit(void);
+  */
+void UbsioKvCacheExit(void);
 
 /**
  * @brief Put data of object with key into UBS-IO KV Cache
@@ -74,7 +75,7 @@ int32_t UbsioKvCacheRegisterMetaEventCallback(UbsioMetaEventCallbackC callback, 
  */
 int32_t UbsioKvCachePut(const char *key, void *buf, size_t length, uint32_t flags);
 
- /** 
+/**
   * @brief Put multiple data objects into UBS-IO KV Cache 
   * This data operation default supports async 
   * 
@@ -85,16 +86,11 @@ int32_t UbsioKvCachePut(const char *key, void *buf, size_t length, uint32_t flag
   * @param results        [out] result of data to be put in data buffers 
   * @param flags          [in] Optional flags, reserved 
   * @return 0 if successful 
-  */ 
- int32_t UbsioKvCacheBatchPut(const char **keys, 
-                              uint32_t keysCount, 
-                              void **bufs, 
-                              size_t *lengths, 
-                              int *results, 
-                              uint32_t flags);
+  */
+int32_t UbsioKvCacheBatchPut(const char **keys, uint32_t keysCount, void **bufs, size_t *lengths, int *results,
+                             uint32_t flags);
 
-
- /** 
+/**
   * @brief Get data of object by key from UBS-IO KV Cache 
   * This data operation default supports async 
   * 
@@ -103,8 +99,8 @@ int32_t UbsioKvCachePut(const char *key, void *buf, size_t length, uint32_t flag
   * @param length           [in] data size 
   * @param options          [in] options for get policy 
   * @return 0 if successful 
-  */ 
- int32_t UbsioKvCacheGet(const char *key, void *buf, size_t length, uint32_t flags);
+  */
+int32_t UbsioKvCacheGet(const char *key, void *buf, size_t length, uint32_t flags);
 
 /**
  * @brief Get multiple data objects by keys from UBS-IO KV Cache
@@ -121,11 +117,7 @@ int32_t UbsioKvCachePut(const char *key, void *buf, size_t length, uint32_t flag
  * @param flags          [in] Optional flags, reserved
  * @return 0 if successful
  */
-int32_t UbsioKvCacheBatchGet(const char **keys,
-                             uint32_t keysCount,
-                             void **bufs,
-                             size_t *lengths,
-                             int *results,
+int32_t UbsioKvCacheBatchGet(const char **keys, uint32_t keysCount, void **bufs, size_t *lengths, int *results,
                              uint32_t flags);
 
 /**
@@ -148,23 +140,17 @@ int32_t UbsioKvCacheBatchGet(const char **keys,
  * @param flags          [in] Optional flags, reserved
  * @return 0 if successful
  */
-int32_t UbsioKvCacheBatchGetDirect(const char **keys,
-                                   uint32_t keysCount,
-                                   void ***bufs,
-                                   size_t **lengths,
-                                   uint32_t lengthsRows,
-                                   uint32_t lengthsCols,
-                                   int *results,
-                                   uint32_t flags);
+int32_t UbsioKvCacheBatchGetDirect(const char **keys, uint32_t keysCount, void ***bufs, size_t **lengths,
+                                   uint32_t lengthsRows, uint32_t lengthsCols, int *results, uint32_t flags);
 
- /** 
+/**
   * @brief Determine whether the key is within the UBS-IO KV Cache 
   * 
   * @param key              [in] key of data, less than 256 
   * @param flags            [in] optional flags, reserved 
   * @return 0 if successfully 
-  */ 
- bool UbsioKvCacheExist(const char *key, uint32_t flags);
+  */
+bool UbsioKvCacheExist(const char *key, uint32_t flags);
 
 /**
  * @brief Determine whether the list of keys is within the UBS-IO KV Cache
@@ -176,16 +162,16 @@ int32_t UbsioKvCacheBatchGetDirect(const char **keys,
  */
 int32_t UbsioKvCacheBatchExist(const char **keys, uint32_t keysCount, bool *results, uint32_t flags);
 
- /** 
+/**
   * @brief Delete the object with key from UBS-IO KV Cache 
   * 
   * @param key              [in] key of data, less than 256 
   * @param flags            [in] optional flags, reserved 
   * @return  0 if successful 
-  */ 
- int32_t UbsioKvCacheDelete(const char *key, uint32_t flags);
+  */
+int32_t UbsioKvCacheDelete(const char *key, uint32_t flags);
 
- /** 
+/**
   * @brief Delete multiple keys from the UBS-IO KV Cache 
   * 
   * @param keys             [in] List of keys to be deteled from the UBS-IO KV Cache 
@@ -193,20 +179,20 @@ int32_t UbsioKvCacheBatchExist(const char **keys, uint32_t keysCount, bool *resu
   * @param results          [out] Results of each delete operation 
   * @param flags            [in] Flags for the operation 
   * @return 0 if successfully, positive value if error happens 
-  */ 
- int32_t UbsioKvCacheBatchDelete(const char **keys, uint32_t keysCount, int32_t *results, uint32_t flags);
+  */
+int32_t UbsioKvCacheBatchDelete(const char **keys, uint32_t keysCount, int32_t *results, uint32_t flags);
 
- /** 
+/**
   * @brief Get the length of object 
   * 
   * @param key              [in]  key of data, less than 256 
   * @param length           [out] size of data 
   * @param flags            [in]  optional flags, reserved 
   * @return  0 if successful 
-  */ 
- int32_t UbsioKvCacheGetLength(const char *key, size_t *length, uint32_t flags);
+  */
+int32_t UbsioKvCacheGetLength(const char *key, size_t *length, uint32_t flags);
 
- /** 
+/**
   * @brief Get multiple keys length from the UBS-IO KV Cache 
   * 
   * @param keys             [in] List of keys to be deteled from the UBS-IO KV Cache 
@@ -215,8 +201,9 @@ int32_t UbsioKvCacheBatchExist(const char **keys, uint32_t keysCount, bool *resu
   * @param results          [out] Results of each get length operation 
   * @param flags            [in] Flags for the operation 
   * @return 0 if successfully, positive value if error happens 
-  */ 
- int32_t UbsioKvCacheBatchGetLength(const char **keys, uint32_t keysCount, size_t *lengths, int32_t *results, uint32_t flags);
+  */
+int32_t UbsioKvCacheBatchGetLength(const char **keys, uint32_t keysCount, size_t *lengths, int32_t *results,
+                                   uint32_t flags);
 
 /**
  * @brief Free shm address within the UBS-IO KV Cache

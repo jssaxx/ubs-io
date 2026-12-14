@@ -133,13 +133,13 @@ public:
         uint16_t handleRequestThreadNum = 8;
         uint16_t handleRequestQueueSize = 1024;
         bool enableTls = true;
-        std::string tlsCaCertPath = "/path/CA/cacert.pem";                  /* CA根证书 */
-        std::string tlsCaCrlPath = "";                                      /* 吊销列表文件，可选，如果无吊销证书可以不设置 */
-        std::string tlsServerCertPath = "/path/server/servercert.pem";      /* server工作证书 */
-        std::string tlsServerKeyPath = "/path/server/serverkey.pem";        /* server公钥 */
-        std::string tlsServerKeyPassPath = "";                              /* server端私钥密文文件 */
-        std::string decrypterLibPath = "";                                  /* server端解密函数文件 */
-        std::string opensslLibDir = "";                                     /* openssl lib 目录 */
+        std::string tlsCaCertPath = "/path/CA/cacert.pem"; /* CA根证书 */
+        std::string tlsCaCrlPath = ""; /* 吊销列表文件，可选，如果无吊销证书可以不设置 */
+        std::string tlsServerCertPath = "/path/server/servercert.pem"; /* server工作证书 */
+        std::string tlsServerKeyPath = "/path/server/serverkey.pem";   /* server公钥 */
+        std::string tlsServerKeyPassPath = "";                         /* server端私钥密文文件 */
+        std::string decrypterLibPath = "";                             /* server端解密函数文件 */
+        std::string opensslLibDir = "";                                /* openssl lib 目录 */
     };
 
     struct CmConfig {
@@ -316,12 +316,12 @@ private:
     BResult SelectStandaloneDisksByDeviceCount(uint16_t diskNum);
 
     BResult ApplyStandaloneDiskSelection(const std::vector<uint32_t> &diskIndexes, uint16_t configuredDiskNum,
-        const std::string &selectionLog);
+                                         const std::string &selectionLog);
 
 private:
     struct StandaloneDeviceInfo {
-        bool configured{ false };
-        uint32_t deviceId{ 0 };
+        bool configured{false};
+        uint32_t deviceId{0};
     };
 
     NetConfig mNetConfig;
@@ -329,10 +329,10 @@ private:
     DaemonConfig mDaemonConfig;
     ClientConfig mClientConfig;
     UnderFsConfig mUnderFsConfig;
-    bool mInited{ false };
-    uint32_t mStandaloneDiskIndex{ 0 };
+    bool mInited{false};
+    uint32_t mStandaloneDiskIndex{0};
     StandaloneDeviceInfo mStandaloneDeviceInfo;
 };
-}
-}
+} // namespace bio
+} // namespace ock
 #endif // BOOSTIO_BIO_CONFIG_INSTANCE_H

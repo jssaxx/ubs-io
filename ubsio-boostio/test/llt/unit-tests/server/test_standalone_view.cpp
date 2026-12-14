@@ -66,7 +66,7 @@ BioConfigPtr MakeViewConfig(uint32_t diskNum, int32_t ptNum)
 }
 
 void ExpectPtOnDisk(const StandaloneView::PtView &ptView, uint16_t ptId, uint16_t diskId, CmPtState state,
-    CmCopyState copyState)
+                    CmCopyState copyState)
 {
     auto iter = ptView.find(ptId);
     ASSERT_NE(iter, ptView.end());
@@ -79,7 +79,7 @@ void ExpectPtOnDisk(const StandaloneView::PtView &ptView, uint16_t ptId, uint16_
     EXPECT_EQ(iter->second.copys[0].diskId, diskId);
     EXPECT_EQ(iter->second.copys[0].state, copyState);
 }
-}
+} // namespace
 
 TEST(TestStandaloneView, build_rejects_null_and_empty_disk_config)
 {
@@ -96,7 +96,7 @@ TEST(TestStandaloneView, build_rejects_null_and_empty_disk_config)
 
 TEST(TestStandaloneView, build_creates_single_node_view_and_ordered_pt_view)
 {
-    DiskStatusGuard guard({ 0, 1 });
+    DiskStatusGuard guard({0, 1});
     BdmSetDiskUsedStatus(0, true);
     BdmSetDiskUsedStatus(1, true);
 
@@ -127,7 +127,7 @@ TEST(TestStandaloneView, build_creates_single_node_view_and_ordered_pt_view)
 
 TEST(TestStandaloneView, build_assigns_pt_count_by_disk_capacity)
 {
-    DiskStatusGuard guard({ 0, 1 });
+    DiskStatusGuard guard({0, 1});
     BdmSetDiskUsedStatus(0, true);
     BdmSetDiskUsedStatus(1, true);
 
@@ -178,7 +178,7 @@ TEST(TestStandaloneView, build_without_disk_cache_uses_virtual_disk)
 
 TEST(TestStandaloneView, build_marks_pt_fault_when_target_disk_is_fault)
 {
-    DiskStatusGuard guard({ 0, 1 });
+    DiskStatusGuard guard({0, 1});
     BdmSetDiskUsedStatus(0, true);
     BdmSetDiskUsedStatus(1, false);
 

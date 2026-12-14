@@ -21,15 +21,18 @@ extern "C" {
 #endif
 
 bool HTracerIsEnableC(void);
+
 uint64_t HTracerNowNsC(void);
+
 void HTracerDelayBeginC(int32_t tpId, const char *tpName);
+
 void HTracerDelayEndC(int32_t tpId, uint64_t startNs, int32_t retCode);
 
 #ifdef __cplusplus
 }
 #endif
 
-#define HTRACER_C_TRACE_ID(serviceId, innerId) ((((serviceId) & 0xFFFF) << 16) | ((innerId) & 0xFFFF))
+#define HTRACER_C_TRACE_ID(serviceId, innerId) ((((serviceId)&0xFFFF) << 16) | ((innerId)&0xFFFF))
 
 #define BDM_DISK_TRACE_WRITE_SYNC_C HTRACER_C_TRACE_ID(0, 200)
 #define BDM_DISK_TRACE_READ_SYNC_C HTRACER_C_TRACE_ID(0, 201)

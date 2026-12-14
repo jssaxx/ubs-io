@@ -13,9 +13,9 @@
 #ifndef NET_CHANNEL_MGR_H
 #define NET_CHANNEL_MGR_H
 
+#include <list>
 #include <unordered_map>
 #include <utility>
-#include <list>
 #include "bio_tracepoint_helper.h"
 #include "net_common.h"
 
@@ -26,6 +26,7 @@ struct ChannelInfo {
     ChannelPtr channel;
 
     ChannelInfo() = default;
+
     ChannelInfo(NetNode dst, ChannelPtr ch) : id(dst), channel(std::move(ch)) {}
 };
 
@@ -34,18 +35,22 @@ struct ChannelNode {
     ChannelPtr channel;
 
     ChannelNode() : id(0, 0), channel(nullptr) {}
+
     ChannelNode(NetNode dst, ChannelPtr ch) : id(dst), channel(std::move(ch)) {}
 };
 
 class NetChannelMgr {
 public:
     NetChannelMgr() = default;
+
     ~NetChannelMgr() = default;
 
     BResult Initialize();
+
     void UnInitialize();
 
     BResult AddChannel(const NetNode &dstNid, ChannelPtr &ch, uint8_t plane);
+
     BResult RemoveChannel(const NetNode &dstNid, const ChannelPtr &ch);
 
     inline BResult GetChannel(uint32_t dstNid, uint32_t pid, ChannelPtr &ch)
@@ -95,6 +100,6 @@ private:
 };
 
 using NetChannelMgrPtr = Ref<NetChannelMgr>;
-}
-}
+} // namespace bio
+} // namespace ock
 #endif // NET_CHANNEL_MGR_H

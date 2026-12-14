@@ -20,13 +20,17 @@ extern "C" {
 #endif
 
 Calculator CreateViewCalculator(uint16_t maxNodeNum, uint16_t maxPtNum, uint16_t copyNum, uint16_t minCopyNum);
+
 void DestroyViewCalculator(Calculator calculator);
+
 int32_t ViewCalculatorInitial(Calculator calculator, NodeInfoList *nodeList, NodeStateList *stateList,
-    PtEntryList *ptEntryList);
+                              PtEntryList *ptEntryList);
+
 int32_t ViewCalculatorRebalance(Calculator calculator, NodeInfoList *nodeList, NodeStateList *stateList,
-    PtEntryList *ptEntryList, CmNodeEvent *cmNodeEvent);
+                                PtEntryList *ptEntryList, CmNodeEvent *cmNodeEvent);
+
 int32_t ViewCalculatorNeedRebalance(Calculator calculator, NodeInfoList *nodeList, NodeStateList *stateList,
-    PtEntryList *ptEntryList);
+                                    PtEntryList *ptEntryList);
 
 #ifdef __cplusplus
 }

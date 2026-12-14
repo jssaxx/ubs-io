@@ -16,18 +16,20 @@
 #include <cstdint>
 #include <new>
 #include "bio_ref.h"
-#include "flow.h"
 #include "cache_def.h"
+#include "flow.h"
 
 namespace ock {
 namespace bio {
-enum RCacheTierType {
+enum RCacheTierType
+{
     READ_CACHE_TIER_MEM = 0,
     READ_CACHE_TIER_DISK = 1,
     READ_CACHE_TIER_BUTT
 };
 
-enum RCacheTrunkListType {
+enum RCacheTrunkListType
+{
     RCACHE_TRUNK_LIST_TYPE_TRUNCATE = 0,
     RCACHE_TRUNK_LIST_TYPE_BUTT
 };
@@ -56,8 +58,8 @@ public:
 
     ~RCacheChunk() = default;
 
-    RCacheChunkPtr prev[RCACHE_TRUNK_LIST_TYPE_BUTT] = { nullptr };
-    RCacheChunkPtr next[RCACHE_TRUNK_LIST_TYPE_BUTT] = { nullptr };
+    RCacheChunkPtr prev[RCACHE_TRUNK_LIST_TYPE_BUTT] = {nullptr};
+    RCacheChunkPtr next[RCACHE_TRUNK_LIST_TYPE_BUTT] = {nullptr};
 
     inline Key GetKey()
     {
@@ -123,7 +125,7 @@ private:
 
     DEFINE_REF_COUNT_VARIABLE
 };
-}
-}
+} // namespace bio
+} // namespace ock
 
 #endif // BOOSTIO_RCACHE_CHUNK_H

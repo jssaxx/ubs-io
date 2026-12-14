@@ -10,15 +10,15 @@
  * See the Mulan PSL v2 for more details.
  */
 
+#include "dl_acl_api.h"
+#include <dlfcn.h>
 #include <cstdint>
 #include <cstdio>
-#include <string>
-#include <dlfcn.h>
-#include <iostream>
 #include <cstring>
-#include "ubsio_kvc_log.h"
+#include <iostream>
+#include <string>
 #include "ubsio_kvc_def.h"
-#include "dl_acl_api.h"
+#include "ubsio_kvc_log.h"
 
 namespace ock {
 namespace ubsio {
@@ -46,7 +46,6 @@ AclrtMemcpy2dAsyncFunc ACLApi::pAclrtMemcpy2dAsync = nullptr;
 AclrtMemsetFunc ACLApi::pAclrtMemset = nullptr;
 RtGetDeviceInfoFunc ACLApi::pRtGetDeviceInfo = nullptr;
 
-
 int32_t ACLApi::LoadLibrary()
 {
     std::lock_guard<std::mutex> guard(gMutex);
@@ -70,8 +69,8 @@ int32_t ACLApi::LoadLibrary()
     DL_LOAD_SYM(pAclrtGetDevice, AclrtGetDeviceFunc, aclHandle, "aclrtGetDevice");
     DL_LOAD_SYM(pAclrtSetDevice, AclrtSetDeviceFunc, aclHandle, "aclrtSetDevice");
     DL_LOAD_SYM(pAclrtCreateStream, AclrtCreateStreamFunc, aclHandle, "aclrtCreateStream");
-    DL_LOAD_SYM(pAclrtCreateStreamWithConfig, AclrtCreateStreamWithConfigFunc,
-        aclHandle, "aclrtCreateStreamWithConfig");
+    DL_LOAD_SYM(pAclrtCreateStreamWithConfig, AclrtCreateStreamWithConfigFunc, aclHandle,
+                "aclrtCreateStreamWithConfig");
     DL_LOAD_SYM(pAclrtDestroyStream, AclrtDestroyStreamFunc, aclHandle, "aclrtDestroyStream");
     DL_LOAD_SYM(pAclrtSynchronizeStream, AclrtSynchronizeStreamFunc, aclHandle, "aclrtSynchronizeStream");
     DL_LOAD_SYM(pAclrtMalloc, AclrtMallocFunc, aclHandle, "aclrtMalloc");
@@ -121,5 +120,5 @@ void ACLApi::CleanupLibrary()
     gLoaded = false;
 }
 
-}  // namespace ubsio
-}  // namespace ock
+} // namespace ubsio
+} // namespace ock

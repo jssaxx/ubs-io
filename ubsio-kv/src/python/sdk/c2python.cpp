@@ -12,16 +12,16 @@
 
 #include <Python.h>
 #include <pybind11/pybind11.h>
-#include <pybind11/stl.h>
 #include <pybind11/pytypes.h>
+#include <pybind11/stl.h>
 #include <unistd.h>
 #include <utility>
+#include "ubsio_kvc_def.h"
+#include "ubsio_kvc_err.h"
+#include "ubsio_kvc_log.h"
 #include "ubsio_kvc_operation.h"
 #include "ubsio_kvc_stream_manager.h"
 #include "ubsio_nds_manager.h"
-#include "ubsio_kvc_log.h"
-#include "ubsio_kvc_def.h"
-#include "ubsio_kvc_err.h"
 
 using namespace ock::ubsio;
 using namespace ock::ubsio::nds;
@@ -343,16 +343,13 @@ int PyKvcNdsUnregmem(uintptr_t addr, size_t length)
     return g_ndsManager.UnRegisterMemory(reinterpret_cast<const void *>(addr), length);
 }
 
-int PyKvcNdsRead(const std::string &key,
-                 const std::vector<uintptr_t> &buffers,
-                 const std::vector<size_t> &sizes)
+int PyKvcNdsRead(const std::string &key, const std::vector<uintptr_t> &buffers, const std::vector<size_t> &sizes)
 {
     py::gil_scoped_release release;
     return g_ndsManager.DirectRead(key, buffers, sizes);
 }
 
-int PyKvcNdsBatchRead(const std::vector<std::string> &keys,
-                      const std::vector<std::vector<uintptr_t>> &buffers,
+int PyKvcNdsBatchRead(const std::vector<std::string> &keys, const std::vector<std::vector<uintptr_t>> &buffers,
                       const std::vector<std::vector<size_t>> &sizes)
 {
     py::gil_scoped_release release;

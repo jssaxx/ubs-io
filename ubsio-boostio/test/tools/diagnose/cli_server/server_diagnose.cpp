@@ -10,31 +10,31 @@
  * See the Mulan PSL v2 for more details.
  */
 
-#include <chrono>
-#include <cstdlib>
+#include "server_diagnose.h"
+#include <fcntl.h>
+#include <semaphore.h>
+#include <unistd.h>
 #include <algorithm>
 #include <atomic>
 #include <cerrno>
+#include <chrono>
+#include <cstdlib>
 #include <cstring>
-#include <fcntl.h>
 #include <iostream>
 #include <memory>
 #include <new>
-#include <semaphore.h>
 #include <sstream>
 #include <thread>
-#include <unistd.h>
 #include <vector>
-#include "htracer.h"
+#include "bdm_core.h"
 #include "bio_client.h"
 #include "bio_config_instance.h"
-#include "bio_log.h"
-#include "bdm_core.h"
-#include "bio_server.h"
 #include "bio_functions.h"
+#include "bio_log.h"
+#include "bio_server.h"
 #include "cache_overload_ctrl.h"
+#include "htracer.h"
 #include "wcache_statistic.h"
-#include "server_diagnose.h"
 
 using namespace ock::bio;
 
@@ -103,8 +103,8 @@ struct BdmBenchRequest {
     uint64_t startNs = 0;
     uint64_t index = 0;
     int32_t ret = BDM_CODE_ERR;
-    std::atomic<bool> inFlight { false };
-    std::atomic<bool> done { false };
+    std::atomic<bool> inFlight{false};
+    std::atomic<bool> done{false};
     sem_t *completionSem = nullptr;
     std::vector<uint64_t> *latencies = nullptr;
 };
@@ -174,7 +174,7 @@ uint32_t BdmBenchCollectCompleted(BdmBenchRequest *reqs, uint32_t ioDepth, uint6
 }
 
 uint32_t BdmBenchCollectFreeSlots(BdmBenchRequest *reqs, uint32_t ioDepth, uint32_t batchSize,
-    std::vector<uint32_t> &slots)
+                                  std::vector<uint32_t> &slots)
 {
     slots.clear();
     slots.reserve(batchSize);
@@ -218,7 +218,7 @@ void BdmBenchCalcStats(BdmBenchResult &result, const std::vector<uint64_t> &late
 }
 
 int32_t BdmBenchSubmitOne(const std::vector<uint64_t> &chunks, uint64_t bs, uint64_t chunkSize, bool isRead,
-    uint64_t index, BdmBenchRequest &req)
+                          uint64_t index, BdmBenchRequest &req)
 {
     uint64_t byteOffset = index * bs;
     uint64_t chunkIndex = byteOffset / chunkSize;
@@ -236,8 +236,8 @@ int32_t BdmBenchSubmitOne(const std::vector<uint64_t> &chunks, uint64_t bs, uint
 }
 
 int32_t BdmBenchSubmitBatchSlots(const std::vector<uint64_t> &chunks, uint64_t bs, uint64_t chunkSize, bool isRead,
-    uint64_t startIndex, uint32_t reqNum, BdmBenchRequest *reqs, const std::vector<uint32_t> &slots,
-    std::vector<BdmBatchIo> &ios)
+                                 uint64_t startIndex, uint32_t reqNum, BdmBenchRequest *reqs,
+                                 const std::vector<uint32_t> &slots, std::vector<BdmBatchIo> &ios)
 {
     ios.clear();
     ios.reserve(reqNum);
@@ -255,7 +255,7 @@ int32_t BdmBenchSubmitBatchSlots(const std::vector<uint64_t> &chunks, uint64_t b
         req.ioCtx.ctx = &req;
         req.startNs = BdmBenchNowNs();
 
-        BdmBatchIo io = { chunks[chunkIndex], chunkOffset, req.buf, bs, &req.ioCtx };
+        BdmBatchIo io = {chunks[chunkIndex], chunkOffset, req.buf, bs, &req.ioCtx};
         ios.emplace_back(io);
     }
 
@@ -263,7 +263,7 @@ int32_t BdmBenchSubmitBatchSlots(const std::vector<uint64_t> &chunks, uint64_t b
 }
 
 void BdmBenchCompleteSubmitErrorSlots(BdmBenchRequest *reqs, const std::vector<uint32_t> &slots, uint32_t reqNum,
-    int32_t ret)
+                                      int32_t ret)
 {
     for (uint32_t i = 0; i < reqNum; i++) {
         BdmBenchRequest &req = reqs[slots[i]];
@@ -273,7 +273,7 @@ void BdmBenchCompleteSubmitErrorSlots(BdmBenchRequest *reqs, const std::vector<u
 }
 
 int32_t BdmBenchRunAsyncIo(const std::vector<uint64_t> &chunks, uint64_t bs, uint64_t totalBytes, uint64_t chunkSize,
-    uint32_t ioDepth, bool isRead, bool collectStats, BdmBenchResult &result)
+                           uint32_t ioDepth, bool isRead, bool collectStats, BdmBenchResult &result)
 {
     if (chunks.empty() || ioDepth == 0) {
         return BDM_CODE_INVALID_PARAM;
@@ -352,7 +352,7 @@ int32_t BdmBenchRunAsyncIo(const std::vector<uint64_t> &chunks, uint64_t bs, uin
 }
 
 int32_t BdmBenchRunBatchIo(const std::vector<uint64_t> &chunks, uint64_t bs, uint64_t totalBytes, uint64_t chunkSize,
-    uint32_t ioDepth, uint32_t batchSize, bool isRead, bool collectStats, BdmBenchResult &result)
+                           uint32_t ioDepth, uint32_t batchSize, bool isRead, bool collectStats, BdmBenchResult &result)
 {
     if (chunks.empty() || ioDepth == 0 || batchSize == 0 || batchSize > ioDepth) {
         return BDM_CODE_INVALID_PARAM;
@@ -457,7 +457,8 @@ int32_t BdmBenchRunBatchIo(const std::vector<uint64_t> &chunks, uint64_t bs, uin
 }
 
 int32_t BdmBenchRunIo(const std::vector<uint64_t> &chunks, uint64_t bs, uint64_t totalBytes, uint64_t chunkSize,
-    uint32_t ioDepth, bool isRead, bool collectStats, bool useBatch, uint32_t batchSize, BdmBenchResult &result)
+                      uint32_t ioDepth, bool isRead, bool collectStats, bool useBatch, uint32_t batchSize,
+                      BdmBenchResult &result)
 {
     if (useBatch) {
         return BdmBenchRunBatchIo(chunks, bs, totalBytes, chunkSize, ioDepth, batchSize, isRead, collectStats, result);
@@ -467,23 +468,27 @@ int32_t BdmBenchRunIo(const std::vector<uint64_t> &chunks, uint64_t bs, uint64_t
 
 std::vector<uint64_t> BdmVerifyLengths()
 {
-    return { 4097ULL, 12345ULL, BDM_BENCH_MB + 1ULL, 4ULL * BDM_BENCH_MB - 1ULL,
-        4ULL * BDM_BENCH_MB + 1ULL, 8ULL * BDM_BENCH_MB - 1ULL };
+    return {4097ULL,
+            12345ULL,
+            BDM_BENCH_MB + 1ULL,
+            4ULL * BDM_BENCH_MB - 1ULL,
+            4ULL * BDM_BENCH_MB + 1ULL,
+            8ULL * BDM_BENCH_MB - 1ULL};
 }
 
 std::vector<uint32_t> BdmVerifyBatches()
 {
-    return { 1U, 32U, 600U, 16U * 1024U };
+    return {1U, 32U, 600U, 16U * 1024U};
 }
 
 std::vector<uint64_t> BdmVerifyOffsets()
 {
-    return { 0ULL, 1ULL, 123ULL, 4097ULL };
+    return {0ULL, 1ULL, 123ULL, 4097ULL};
 }
 
 template <typename T>
 bool BdmVerifyParseList(const std::vector<std::string> &cmds, size_t index, const std::vector<T> &defaults,
-    std::vector<T> &values)
+                        std::vector<T> &values)
 {
     if (cmds.size() <= index || cmds[index] == "all") {
         values = defaults;
@@ -493,7 +498,7 @@ bool BdmVerifyParseList(const std::vector<std::string> &cmds, size_t index, cons
         return false;
     }
     try {
-        values = { static_cast<T>(std::stoull(cmds[index])) };
+        values = {static_cast<T>(std::stoull(cmds[index]))};
     } catch (std::exception &) {
         return false;
     }
@@ -524,7 +529,7 @@ int32_t BdmVerifyWait(BdmBenchRequest *reqs, uint32_t count, sem_t &completionSe
 }
 
 int32_t BdmVerifyBatchRead(uint64_t chunkId, uint64_t offset, uint64_t len, uint32_t batch, char *expected,
-    uint32_t &bufferSlots, uint64_t &errors)
+                           uint32_t &bufferSlots, uint64_t &errors)
 {
     constexpr uint64_t maxVerifyBufferBytes = 512ULL * BDM_BENCH_MB;
     bufferSlots = static_cast<uint32_t>(std::max<uint64_t>(1ULL, maxVerifyBufferBytes / len));
@@ -572,7 +577,7 @@ int32_t BdmVerifyBatchRead(uint64_t chunkId, uint64_t offset, uint64_t len, uint
             return BDM_CODE_ERR;
         }
         initedReqs++;
-        ios[i] = { chunkId, offset, req.buf, len, &req.ioCtx };
+        ios[i] = {chunkId, offset, req.buf, len, &req.ioCtx};
     }
 
     int32_t ret = BdmReadBatchAsync(ios.data(), batch);
@@ -600,10 +605,10 @@ int32_t BdmVerifyBatchRead(uint64_t chunkId, uint64_t offset, uint64_t len, uint
     }
     return ret;
 }
-}
+} // namespace
 
 bool ock::bio::diagnose::BioServerCommand::mInited = false;
-void* ock::bio::diagnose::BioServerCommand::mHandler = nullptr;
+void *ock::bio::diagnose::BioServerCommand::mHandler = nullptr;
 CliRegCmdFuncPtr ock::bio::diagnose::BioServerCommand::mRegOp = nullptr;
 CliUnRegCmdFuncPtr ock::bio::diagnose::BioServerCommand::mUnRegOp = nullptr;
 CliPrintBufFuncPtr ock::bio::diagnose::BioServerCommand::mPrintOp = nullptr;
@@ -611,7 +616,7 @@ CliSendBufFuncPtr ock::bio::diagnose::BioServerCommand::mSendOp = nullptr;
 
 int32_t diagnose::BioServerCommand::LoadSymbols()
 {
-    const char* soFileName = "libcli_agent.so";
+    const char *soFileName = "libcli_agent.so";
     mHandler = dlopen(soFileName, RTLD_NOW);
     if (mHandler == nullptr) {
         LOG_ERROR("Failed to open library() " << soFileName << " dlopen, error " << dlerror());
@@ -718,8 +723,8 @@ void diagnose::BioServerCommand::BioServerHandleShow(const std::vector<std::stri
             uint64_t totalCap = 0;
             uint64_t usedCap = 0;
             BdmGetCapacity(i, &totalCap, &usedCap);
-            mPrintOp("%-10d%-20s%-10s%-20llu%-20llu \n",
-                i, daemonConfig.diskList[i].c_str(), "normal", totalCap, usedCap);
+            mPrintOp("%-10d%-20s%-10s%-20llu%-20llu \n", i, daemonConfig.diskList[i].c_str(), "normal", totalCap,
+                     usedCap);
         }
         return;
     } else if (cmdType == "net") {
@@ -727,16 +732,16 @@ void diagnose::BioServerCommand::BioServerHandleShow(const std::vector<std::stri
             mPrintOp("Input parameters failed!, num:%u.\n", cmds.size());
             return;
         }
-        std::string protoStr[4U] = { "RDMA", "TCP", "UDS", "SHM" };
-        std::string modeStr[2U] = { "BUSY_POLLING", "EVENT_POLLING" };
+        std::string protoStr[4U] = {"RDMA", "TCP", "UDS", "SHM"};
+        std::string modeStr[2U] = {"BUSY_POLLING", "EVENT_POLLING"};
         uint32_t executorNum = 0;
         NetOptions option;
         BioServer::Instance()->GetNetEngine()->Show(executorNum, option);
         mPrintOp("Boostio rpc info: \n");
         mPrintOp("  ip: %s:%u, protocol:%s, mode:%s, workers_count:%u, request_executor:%u, memory_size:%luGB\n",
-            option.ipMask.c_str(), option.port, protoStr[option.protocol].c_str(),
-            (option.isBusyLoop) ? modeStr[0].c_str() : modeStr[1].c_str(), option.handlerCount, executorNum,
-            (option.memorySize / NO_1024 / NO_1024 / NO_1024));
+                 option.ipMask.c_str(), option.port, protoStr[option.protocol].c_str(),
+                 (option.isBusyLoop) ? modeStr[0].c_str() : modeStr[1].c_str(), option.handlerCount, executorNum,
+                 (option.memorySize / NO_1024 / NO_1024 / NO_1024));
     } else if (cmdType == "resources") {
         if (cmds.size() != 2) {
             mPrintOp("Input parameters failed!, num:%u.\n", cmds.size());
@@ -745,10 +750,10 @@ void diagnose::BioServerCommand::BioServerHandleShow(const std::vector<std::stri
         CacheResDescription desc;
         Cache::Instance().GetCacheResources(desc, WRITE_CACHE);
         mPrintOp("WCACHE(MB): mem %lu used %lu disk %lu used %lu \n", desc.memCapacity / NO_1048576,
-            desc.memUsedSize / NO_1048576, desc.diskCapacity / NO_1048576, desc.diskUsedSize / NO_1048576);
+                 desc.memUsedSize / NO_1048576, desc.diskCapacity / NO_1048576, desc.diskUsedSize / NO_1048576);
         Cache::Instance().GetCacheResources(desc, READ_CACHE);
         mPrintOp("RCACHE(MB): mem %lu used %lu disk %lu used %lu \n", desc.memCapacity / NO_1048576,
-            desc.memUsedSize / NO_1048576, desc.diskCapacity / NO_1048576, desc.diskUsedSize / NO_1048576);
+                 desc.memUsedSize / NO_1048576, desc.diskCapacity / NO_1048576, desc.diskUsedSize / NO_1048576);
     } else if (cmdType == "pt") {
         if (cmds.size() != 2) {
             mPrintOp("Input parameters failed!, num:%u.\n", cmds.size());
@@ -959,7 +964,7 @@ void diagnose::BioServerCommand::HandleRCacheGet(const std::vector<std::string> 
     uint64_t offset = 0;
     uint64_t length = 0;
     auto const_key = cmds[1].c_str();
-    char* key = const_cast<char*>(const_key);
+    char *key = const_cast<char *>(const_key);
     try {
         ptId = std::stoull(cmds[2]);
         offset = std::stoull(cmds[3]);
@@ -1000,8 +1005,8 @@ void diagnose::BioServerCommand::HandleRCacheGet(const std::vector<std::string> 
     if (ret != RET_CACHE_OK) {
         mPrintOp("Get key from cache failed, ret:%d, key:%s\n", ret, key);
     } else {
-        mPrintOp("Get value success, key:%s, ptId:%llu, offset:%llu, length:%llu, realLen:%llu.\n",
-                     key, ptId, offset, length, realLength);
+        mPrintOp("Get value success, key:%s, ptId:%llu, offset:%llu, length:%llu, realLen:%llu.\n", key, ptId, offset,
+                 length, realLength);
         if (fwrite(ptr, sizeof(char), realLength, fp) != realLength) {
             mPrintOp("fwrite value to file failed, errno:%d.\n", errno);
         }
@@ -1020,7 +1025,7 @@ void diagnose::BioServerCommand::HandleRCacheDelete(const std::vector<std::strin
 
     uint64_t ptId = 0;
     auto const_key = cmds[2].c_str();
-    char* key = const_cast<char*>(const_key);
+    char *key = const_cast<char *>(const_key);
     try {
         ptId = std::stoull(cmds[1]);
     } catch (std::exception e) {
@@ -1091,13 +1096,13 @@ void diagnose::BioServerCommand::HandleBdmPerf(const std::vector<std::string> &c
     uint64_t chunkSize = daemonConfig.segment;
     if (bs == 0 || ioDepth == 0 || totalBytes == 0 || rounds == 0 || chunkSize == 0) {
         mPrintOp("Invalid input, bs:%llu, ioDepth:%u, totalBytes:%llu, rounds:%u, chunkSize:%llu.\n", bs, ioDepth,
-            totalBytes, rounds, chunkSize);
+                 totalBytes, rounds, chunkSize);
         return;
     }
     if (bs > chunkSize || (chunkSize % bs) != 0 || (bs % 4096ULL) != 0 || (totalBytes % bs) != 0) {
         mPrintOp("Invalid input, require bs <= chunkSize, chunkSize %% bs == 0, bs aligned to 4KB, "
                  "and size %% bs == 0. bs:%llu, chunkSize:%llu, totalBytes:%llu.\n",
-            bs, chunkSize, totalBytes);
+                 bs, chunkSize, totalBytes);
         return;
     }
     if (useBatch && (batchSize == 0 || batchSize > ioDepth)) {
@@ -1109,16 +1114,15 @@ void diagnose::BioServerCommand::HandleBdmPerf(const std::vector<std::string> &c
         return;
     }
     if (bdmCount == 0 || bdmStart >= BdmGetDiskCount() || bdmStart + bdmCount > BdmGetDiskCount()) {
-        mPrintOp("Invalid bdm range, bdmStart:%u, bdmCount:%u, diskCount:%u.\n", bdmStart, bdmCount,
-            BdmGetDiskCount());
+        mPrintOp("Invalid bdm range, bdmStart:%u, bdmCount:%u, diskCount:%u.\n", bdmStart, bdmCount, BdmGetDiskCount());
         return;
     }
 
     mPrintOp("BDM perf start, engine:%s, rw:%s, bs:%llu, ioDepth:%u, size:%llu, rounds:%u, dropCaches:%u, "
              "batch:%u, batchSize:%u, "
              "chunkSize:%llu, bdmStart:%u, bdmCount:%u.\n",
-        BdmBenchEngineName(), cmds[1].c_str(), bs, ioDepth, totalBytes, rounds, dropCaches ? 1U : 0U,
-        useBatch ? 1U : 0U, batchSize, chunkSize, bdmStart, bdmCount);
+             BdmBenchEngineName(), cmds[1].c_str(), bs, ioDepth, totalBytes, rounds, dropCaches ? 1U : 0U,
+             useBatch ? 1U : 0U, batchSize, chunkSize, bdmStart, bdmCount);
 
     for (uint32_t round = 0; round < rounds; round++) {
         uint64_t chunkNum = (totalBytes + chunkSize - 1) / chunkSize;
@@ -1146,7 +1150,7 @@ void diagnose::BioServerCommand::HandleBdmPerf(const std::vector<std::string> &c
         if (isRead) {
             BdmBenchResult fillResult;
             ret = BdmBenchRunIo(chunks, bs, totalBytes, chunkSize, ioDepth, false, false, useBatch, batchSize,
-                fillResult);
+                                fillResult);
             if (ret != BDM_CODE_OK) {
                 mPrintOp("BDM read prefill failed, round:%u, ret:%d, errors:%llu.\n", round, ret, fillResult.errors);
                 for (auto chunkId : chunks) {
@@ -1164,9 +1168,9 @@ void diagnose::BioServerCommand::HandleBdmPerf(const std::vector<std::string> &c
         ret = BdmBenchRunIo(chunks, bs, totalBytes, chunkSize, ioDepth, isRead, true, useBatch, batchSize, result);
         mPrintOp("BDM perf round:%u result:%d, engine:%s, rw:%s, batch:%u, batchSize:%u, elapsed:%.2f ms, "
                  "throughput:%.4f MB/s, IOPS:%.2f, avg:%.2f us, p50:%.2f us, p99:%.2f us, errors:%llu.\n",
-            round, ret, BdmBenchEngineName(), cmds[1].c_str(), useBatch ? 1U : 0U, batchSize,
-            static_cast<double>(result.elapsedNs) / 1000000.0, result.mbps, result.iops, result.avgUs, result.p50Us,
-            result.p99Us, result.errors);
+                 round, ret, BdmBenchEngineName(), cmds[1].c_str(), useBatch ? 1U : 0U, batchSize,
+                 static_cast<double>(result.elapsedNs) / 1000000.0, result.mbps, result.iops, result.avgUs,
+                 result.p50Us, result.p99Us, result.errors);
 
         for (auto chunkId : chunks) {
             BdmFree(BdmBenchChunkBdmId(chunkId), chunkSize, chunkId);
@@ -1213,17 +1217,16 @@ void diagnose::BioServerCommand::HandleBdmVerify(const std::vector<std::string> 
     uint64_t chunkSize = daemonConfig.segment;
     if (rounds == 0 || chunkSize == 0 || BdmGetDiskCount() == 0) {
         mPrintOp("Invalid verify environment, rounds:%u, chunkSize:%llu, diskCount:%u.\n", rounds, chunkSize,
-            BdmGetDiskCount());
+                 BdmGetDiskCount());
         return;
     }
     if (bdmCount == 0 || bdmStart >= BdmGetDiskCount() || bdmStart + bdmCount > BdmGetDiskCount()) {
-        mPrintOp("Invalid bdm range, bdmStart:%u, bdmCount:%u, diskCount:%u.\n", bdmStart, bdmCount,
-            BdmGetDiskCount());
+        mPrintOp("Invalid bdm range, bdmStart:%u, bdmCount:%u, diskCount:%u.\n", bdmStart, bdmCount, BdmGetDiskCount());
         return;
     }
 
     mPrintOp("BDM verify start, engine:%s, chunkSize:%llu, rounds:%u, bdmStart:%u, bdmCount:%u.\n",
-        BdmBenchEngineName(), chunkSize, rounds, bdmStart, bdmCount);
+             BdmBenchEngineName(), chunkSize, rounds, bdmStart, bdmCount);
     for (uint32_t round = 0; round < rounds; round++) {
         for (uint64_t keyLen : lengths) {
             if (keyLen == 0 || keyLen > chunkSize) {
@@ -1244,7 +1247,7 @@ void diagnose::BioServerCommand::HandleBdmVerify(const std::vector<std::string> 
             int32_t ret = BdmAlloc(bdmId, bucketId, 0, chunkSize, &chunkId);
             if (ret != BDM_CODE_OK) {
                 mPrintOp("BDM verify alloc failed, round:%u, keyLen:%llu, bdmId:%u, ret:%d.\n", round, keyLen, bdmId,
-                    ret);
+                         ret);
                 free(writeBuf);
                 return;
             }
@@ -1269,7 +1272,7 @@ void diagnose::BioServerCommand::HandleBdmVerify(const std::vector<std::string> 
             sem_destroy(&writeReq.sem);
             if (ret != BDM_CODE_OK || writeErrors != 0) {
                 mPrintOp("BDM verify write failed, round:%u, engine:%s, keyLen:%llu, ret:%d, errors:%llu.\n", round,
-                    BdmBenchEngineName(), keyLen, ret, writeErrors);
+                         BdmBenchEngineName(), keyLen, ret, writeErrors);
                 BdmFree(BdmBenchChunkBdmId(chunkId), chunkSize, chunkId);
                 free(writeBuf);
                 return;
@@ -1289,9 +1292,9 @@ void diagnose::BioServerCommand::HandleBdmVerify(const std::vector<std::string> 
                     uint64_t elapsedNs = BdmBenchNowNs() - startNs;
                     mPrintOp("BDM verify case round:%u engine:%s keyLen:%llu offset:%llu readLen:%llu batch:%u "
                              "bufferSlots:%u ret:%d memcmp:%s elapsed:%.2f ms errors:%llu.\n",
-                        round, BdmBenchEngineName(), keyLen, offset, readLen, batch, bufferSlots, ret,
-                        (ret == BDM_CODE_OK && errors == 0) ? "OK" : "FAIL",
-                        static_cast<double>(elapsedNs) / 1000000.0, errors);
+                             round, BdmBenchEngineName(), keyLen, offset, readLen, batch, bufferSlots, ret,
+                             (ret == BDM_CODE_OK && errors == 0) ? "OK" : "FAIL",
+                             static_cast<double>(elapsedNs) / 1000000.0, errors);
                     if (ret != BDM_CODE_OK || errors != 0) {
                         BdmFree(BdmBenchChunkBdmId(chunkId), chunkSize, chunkId);
                         free(writeBuf);
@@ -1342,7 +1345,7 @@ void diagnose::BioServerCommand::BioServerDebugProcess(int argc, char *argv[]) n
 
         if ((tier != 0 && tier != 1) || (value < 0 || value > 100)) {
             mPrintOp("Input parameters failed!, water level tier:%s %s should in range(0-100)\n", cmds[1].c_str(),
-                         cmds[2].c_str());
+                     cmds[2].c_str());
             return;
         }
         HandleModifyEvictWaterLevel(tier, value);
@@ -1377,13 +1380,13 @@ void diagnose::BioServerCommand::BioServerDebugProcess(int argc, char *argv[]) n
             return;
         }
         HandleServerTrace(cmds);
-    } else if (cmdType == "RCachePut"){
+    } else if (cmdType == "RCachePut") {
         if (cmds.size() != 5) {
             mPrintOp("Input parameters failed!, num:%u.\n", cmds.size());
             return;
         }
         HandleRCachePut(cmds);
-    } else if (cmdType == "RCacheGet"){
+    } else if (cmdType == "RCacheGet") {
         if (cmds.size() != 6) {
             mPrintOp("Input parameters failed!, num:%u.\n", cmds.size());
             return;

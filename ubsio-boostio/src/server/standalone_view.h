@@ -39,7 +39,7 @@ public:
     // disks have already been narrowed to the current process' selected disks.
     static BResult Build(const BioConfigPtr &config, CmNodeId &localNid, NodeView &nodeView, PtView &ptView);
 };
-}
-}
+} // namespace bio
+} // namespace ock
 
 #endif // STANDALONE_VIEW_H

@@ -11,11 +11,11 @@
  */
 
 #include "batch_get_strategy.h"
+#include <cstring>
+#include <vector>
 #include "dl_biosdk_api.h"
 #include "ubsio_kvc_err.h"
 #include "ubsio_kvc_log.h"
-#include <cstring>
-#include <vector>
 
 namespace ock {
 namespace ubsio {
@@ -23,16 +23,16 @@ namespace ubsio {
 int32_t BatchGetStandalone::Execute(const BatchGetContext &ctx)
 {
     // STANDALONE: zero-copy, pass user buffers directly to SDK
-    return DlBioSdkApi::BatchGet(ctx.tenantId, ctx.keys, ctx.count, ctx.offsets, ctx.lengths,
-        ctx.locations, reinterpret_cast<uintptr_t *>(ctx.userBufs), ctx.realLengths, ctx.results);
+    return DlBioSdkApi::BatchGet(ctx.tenantId, ctx.keys, ctx.count, ctx.offsets, ctx.lengths, ctx.locations,
+                                 reinterpret_cast<uintptr_t *>(ctx.userBufs), ctx.realLengths, ctx.results);
 }
 
 int32_t BatchGetSeparates::Execute(const BatchGetContext &ctx)
 {
     // SEPARATES: SDK returns its own registered memory, need copy + free
     std::vector<uintptr_t> sdkBuffers(ctx.count, 0);
-    CResult ret = DlBioSdkApi::BatchGet(ctx.tenantId, ctx.keys, ctx.count, ctx.offsets, ctx.lengths,
-        ctx.locations, sdkBuffers.data(), ctx.realLengths, ctx.results);
+    CResult ret = DlBioSdkApi::BatchGet(ctx.tenantId, ctx.keys, ctx.count, ctx.offsets, ctx.lengths, ctx.locations,
+                                        sdkBuffers.data(), ctx.realLengths, ctx.results);
     if (ret != CResult::RET_CACHE_OK) {
         return UBSIO_KVC_ERR;
     }
@@ -42,10 +42,8 @@ int32_t BatchGetSeparates::Execute(const BatchGetContext &ctx)
             continue;
         }
         if (sdkBuffers[i] == 0 || ctx.realLengths[i] == 0 || ctx.realLengths[i] > ctx.lengths[i]) {
-            LOG_ERROR("Invalid batch get buffer, index:" << i
-                << ", address:" << sdkBuffers[i]
-                << ", realLength:" << ctx.realLengths[i]
-                << ", bufferLength:" << ctx.lengths[i]);
+            LOG_ERROR("Invalid batch get buffer, index:" << i << ", address:" << sdkBuffers[i] << ", realLength:"
+                                                         << ctx.realLengths[i] << ", bufferLength:" << ctx.lengths[i]);
             ctx.results[i] = UBSIO_KVC_ERR;
             continue;
         }
@@ -54,8 +52,8 @@ int32_t BatchGetSeparates::Execute(const BatchGetContext &ctx)
 
     CResult freeRet = DlBioSdkApi::BatchGetFree(ctx.tenantId, sdkBuffers.data(), ctx.count);
     if (UNLIKELY(freeRet != CResult::RET_CACHE_OK)) {
-        LOG_ERROR("Free batch get sdk buffers failed, ret:" << freeRet
-            << ", count:" << ctx.count << ", possible SDK memory leak.");
+        LOG_ERROR("Free batch get sdk buffers failed, ret:" << freeRet << ", count:" << ctx.count
+                                                            << ", possible SDK memory leak.");
     }
     return UBSIO_KVC_OK;
 }

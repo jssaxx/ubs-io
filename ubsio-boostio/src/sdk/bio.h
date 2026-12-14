@@ -14,12 +14,12 @@
 #define BIO_H
 
 #include <functional>
-#include <string>
 #include <memory>
+#include <string>
 #include <unordered_map>
 #include <vector>
-#include "bio_cache_statistics.h"
 #include "bio_c.h"
+#include "bio_cache_statistics.h"
 
 namespace ock {
 namespace bio {
@@ -84,7 +84,7 @@ public:
      * @return: return RETURN_CACHE_OK mean success, others, return non-zero value
      */
     CResult Get(const char *key, uint64_t offset, uint64_t length, const ObjLocation &location, char *value,
-        uint64_t &realLength);
+                uint64_t &realLength);
 
     /**
      * @brief: Batch Get value
@@ -100,8 +100,7 @@ public:
      * @return: return RETURN_CACHE_OK mean success, others, return non-zero value
      */
     CResult BatchGet(const char **keys, const uint32_t count, uint64_t *offsets, uint64_t *lengths,
-                     ObjLocation *locations, uintptr_t *valueAddrs,
-                     uint64_t *realLengths, int32_t *results);
+                     ObjLocation *locations, uintptr_t *valueAddrs, uint64_t *realLengths, int32_t *results);
 
     /**
      * @brief: release the address returned by batchget.
@@ -201,7 +200,7 @@ public:
      */
     CResult NotifyUpdatePrepare();
 
-     /**
+    /**
      * @brief: Notify prepare for update
      *
      * @return: return RETURN_CACHE_OK mean success, others, return non-zero value
@@ -238,10 +237,12 @@ public:
      * @return: return RETURN_CACHE_OK mean success, others, return non-zero value
      */
     CResult AsyncPut(const char *key, const char *value, uint64_t length, const ObjLocation &location,
-        AsyncPutParam &param);
+                     AsyncPutParam &param);
 
     Bio(uint64_t id, AffinityStrategy affinity, WriteStrategy strategy)
-        : mTenantId(id), mAffinity(affinity), mStrategy(strategy){};
+        : mTenantId(id),
+          mAffinity(affinity),
+          mStrategy(strategy){};
 
     ~Bio() = default;
 
@@ -315,6 +316,6 @@ public:
      */
     static void DestroyCache(uint64_t tenantId);
 };
-}
-}
+} // namespace bio
+} // namespace ock
 #endif

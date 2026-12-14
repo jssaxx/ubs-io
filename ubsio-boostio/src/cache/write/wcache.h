@@ -20,11 +20,11 @@
 #include "cache_def.h"
 #include "cache_slice.h"
 #include "cache_slice_operator.h"
+#include "cm.h"
 #include "flow.h"
+#include "rcache_manager.h"
 #include "ufs_helper.h"
 #include "wcache_tier.h"
-#include "rcache_manager.h"
-#include "cm.h"
 
 namespace ock {
 namespace bio {
@@ -33,30 +33,38 @@ using WCachePtr = Ref<WCache>;
 class WCache {
 public:
     WCache(uint64_t procId, uint64_t flowId, uint16_t ptId, uint64_t ptv, uint16_t diskId, bool isDegrade)
-        : mProcId(procId), mFlowId(flowId), mPtId(ptId), mPtv(ptv), mDiskId(diskId), mIsDegrade(isDegrade)
-    {}
+        : mProcId(procId),
+          mFlowId(flowId),
+          mPtId(ptId),
+          mPtv(ptv),
+          mDiskId(diskId),
+          mIsDegrade(isDegrade)
+    {
+    }
 
     using EvictCallback = std::function<BResult(uint16_t ptId, const Key &key, WCacheSliceRefPtr sliceRef,
-        const UbsIoMetaEventBatchPtr &batch)>;
+                                                const UbsIoMetaEventBatchPtr &batch)>;
     using RetryCallback = std::function<void(uint64_t flowId, WCacheTierType cacheTier)>;
     using FlushMetaEventCallback = std::function<void(const UbsIoMetaEventBatchPtr &batch)>;
 
     BResult Init(const ExecutorServicePtr evictService[MAX_WCACHE_TIER], const RCacheManagerPtr rCacheManager,
-        bool isRecover);
+                 bool isRecover);
+
     void Exit();
 
     void RegOp(GetLocDiskStatus getLocDiskStatus, CheckLocRole locRole, const GetGlobEvictOffset evictOffset,
-        EvictCallback evictCallback, const RetryCallback retryCallback, FlushMetaEventCallback flushMetaEventCallback);
+               EvictCallback evictCallback, const RetryCallback retryCallback,
+               FlushMetaEventCallback flushMetaEventCallback);
 
     static void GetCacheResource(uint64_t &memCap, uint64_t &memUsed, uint64_t &diskCap, uint64_t &diskUsed);
 
     BResult GetWCacheSlice(const SliceKey &sliceKey, WCacheSlicePtr &slice);
 
     BResult Put(const Key &key, const WCacheSlicePtr &srcSlice, const SliceReader &sliceReader,
-        WCacheSliceRefPtr &destSliceRef, CacheAttr &attr);
+                WCacheSliceRefPtr &destSliceRef, CacheAttr &attr);
 
     BResult PutImpl(const Key &key, const WCacheSlicePtr &srcSlice, const SliceReader &sliceReader,
-        WCacheSliceRefPtr &destSliceRef, CacheAttr &attr);
+                    WCacheSliceRefPtr &destSliceRef, CacheAttr &attr);
 
     BResult Delete(const Key &key, const WCacheSliceRefPtr &sliceRef);
 
@@ -153,51 +161,67 @@ public:
     BResult Recover(RecoverCallback recoverCallback);
 
     void Flush(const WCachePtr &self);
+
     void ExpiredClear(const WCachePtr &self);
+
     void ProcAndCacheBrokenExpiredClear();
+
     bool IsEmptyEvict(WCacheTierType type);
 
     uint64_t GetTruncateIndex();
+
     BResult AllocRCacheResource(const WCacheSlicePtr &srcSlice, WCacheSlicePtr &dstSlice, bool &isRCache);
 
     DEFINE_REF_COUNT_FUNCTIONS;
 
 private:
     BResult EvictAllMemSliceToDisk();
+
     BResult EvictAllMemSliceToDiscard();
+
     BResult EvictAllDiskSliceToUnderFs();
 
     BResult EvictFromMemToDisk(WCacheSliceRefPtr sliceRef, bool isFront = false,
-        const UbsIoMetaEventBatchPtr &batch = nullptr);
+                               const UbsIoMetaEventBatchPtr &batch = nullptr);
+
     BResult EvictFromMemToDiscard(WCacheSliceRefPtr sliceRef, const UbsIoMetaEventBatchPtr &batch = nullptr);
+
     BResult EvictFromDiskToUnderFs(WCacheSliceRefPtr sliceRef, bool isMaster, bool isFront = false,
-        const UbsIoMetaEventBatchPtr &batch = nullptr);
+                                   const UbsIoMetaEventBatchPtr &batch = nullptr);
 
     BResult EvictFromMemToDiskImpl(WCacheSliceRefPtr sliceRef, bool isFront);
+
     BResult EvictFromDiskToUnderFsImpl(WCacheSliceRefPtr sliceRef, bool isMaster, bool isFront,
-        const UbsIoMetaEventBatchPtr &batch = nullptr);
+                                       const UbsIoMetaEventBatchPtr &batch = nullptr);
 
     BResult EvictSlice(WCacheSliceRefPtr &sliceRef);
+
     void FreeRCacheResource(bool &isRCache, WCacheSlicePtr &slice);
+
     void EvictToRCache(const WCacheSlicePtr &srcSlice, const Key &key, WCacheSlicePtr &slice, bool &isRCache);
+
     BResult EvictToUnderFS(const char *key, WCacheSlicePtr &slice, const size_t length);
 
     bool EvictMemSatisfiedCond();
+
     bool EvictDiskSatisfiedCond();
 
     BResult FlushMem();
+
     BResult FlushDisk();
 
     BResult ExpiredClearMemImpl(WCacheSliceRefPtr sliceRef);
+
     BResult ExpiredClearMem();
 
     BResult ExpiredClearDiskImpl(WCacheSliceRefPtr sliceRef);
+
     BResult ExpiredClearDisk();
 
     BResult PutSetIoStrategy(RealIoStrategy &ioStrategy, CacheAttr &attr);
 
     BResult PutByPass(const Key &key, const WCacheSlicePtr &srcSlice, const SliceReader &sliceReader,
-        WCacheSliceRefPtr &destSliceRef, CacheAttr &attr);
+                      WCacheSliceRefPtr &destSliceRef, CacheAttr &attr);
 
     BResult StartEvictSlice(const Key &key, WCacheSliceRefPtr &destSliceRef, CacheAttr &attr);
 
@@ -211,11 +235,11 @@ private:
     uint64_t mPtv;
     uint16_t mDiskId;
     bool mIsDegrade;
-    bool mIsMaster{ true };
-    std::atomic<bool> mIsNormal { true };
-    bool mIsForced { false };
-    bool mUfsEnable{ false };
-    bool mHasDiskCache{ true };
+    bool mIsMaster{true};
+    std::atomic<bool> mIsNormal{true};
+    bool mIsForced{false};
+    bool mUfsEnable{false};
+    bool mHasDiskCache{true};
 
     EvictCallback mEvictCallback;
     RetryCallback mRetryCallback;
@@ -228,9 +252,9 @@ private:
     ExecutorServicePtr mEvictService[MAX_WCACHE_TIER];
     std::atomic<bool> mEvictRef[MAX_WCACHE_TIER];
 
-    GetLocDiskStatus mGetLocDiskStatus{ nullptr };
-    CheckLocRole mLocRole{ nullptr };
-    GetGlobEvictOffset mGlobEvictOffset{ nullptr };
+    GetLocDiskStatus mGetLocDiskStatus{nullptr};
+    CheckLocRole mLocRole{nullptr};
+    GetGlobEvictOffset mGlobEvictOffset{nullptr};
 
     RCacheManagerPtr mRCacheManager;
     UfsHelperPtr mUnderFs;
@@ -239,8 +263,7 @@ private:
 
     DEFINE_REF_COUNT_VARIABLE;
 };
-}
-}
-
+} // namespace bio
+} // namespace ock
 
 #endif // BOOSTIO_WCACHE_H

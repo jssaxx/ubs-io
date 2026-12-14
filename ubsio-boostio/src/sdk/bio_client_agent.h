@@ -14,14 +14,14 @@
 #define BIO_CLIENT_AGENT_H
 
 #include <mutex>
-#include "cm.h"
-#include "net_engine.h"
-#include "message.h"
-#include "cache_slice.h"
-#include "bio_err.h"
-#include "bio_tracepoint_helper.h"
-#include "bio_ref.h"
 #include "bio.h"
+#include "bio_err.h"
+#include "bio_ref.h"
+#include "bio_tracepoint_helper.h"
+#include "cache_slice.h"
+#include "cm.h"
+#include "message.h"
+#include "net_engine.h"
 
 namespace ock {
 namespace bio {
@@ -83,6 +83,7 @@ public:
     using RegisterMetaEventCallbackFuncPtr = int32_t (*)(UbsioMetaEventCallbackC, void *);
 
     BioClientAgent() : mLocalNid(CmNodeId(0, UINT16_MAX)), localPid(static_cast<uint32_t>(getpid())) {}
+
     ~BioClientAgent() = default;
 
     static BioClientAgentPtr &Instance()
@@ -92,6 +93,7 @@ public:
     }
 
     BResult Initialize(WorkerMode mode);
+
     void Exit();
 
     void SetStandaloneDevice(uint32_t deviceId);
@@ -135,16 +137,15 @@ public:
 
     BResult GetPtView(uint64_t &curPtTimes, std::map<uint16_t, CmPtInfo> &ptView);
 
-    BResult CreateFlowLocal(pid_t procId, CmPtInfo &ptEntry, uint16_t ptId, uint16_t opType,
-                            FlowInfo &flowInfo);
+    BResult CreateFlowLocal(pid_t procId, CmPtInfo &ptEntry, uint16_t ptId, uint16_t opType, FlowInfo &flowInfo);
 
     BResult DestroyFlowLocal(pid_t procId, CmPtInfo &ptEntry, uint16_t ptId, uint64_t flowId);
 
-    BResult CreateDataMessageMemPool(pid_t procId, uint64_t &memPoolSize, int32_t &memFd,
-                                     uint64_t &offset, uint64_t &blockSize);
+    BResult CreateDataMessageMemPool(pid_t procId, uint64_t &memPoolSize, int32_t &memFd, uint64_t &offset,
+                                     uint64_t &blockSize);
 
     BResult PrepareResource(CmPtInfo &ptEntry, uint64_t flowId, uint64_t offset, uint64_t index, uint64_t length,
-        GetSliceResponse **rsp);
+                            GetSliceResponse **rsp);
 
     // Put to the local server. Direct modes call the exported Put function and
     // invoke callback synchronously. SEPARATES mode sends an IPC request.
@@ -154,9 +155,9 @@ public:
     // the exported Get function; server writes data to that address directly.
     BResult GetLocal(GetRequest &req, char *value, uint64_t &realLen);
 
-    BResult BatchGetKeyDiskAddrLocal(BatchParseKeyAddrRequest *req, uint32_t reqLen, KeyAddrInfo* infos);
+    BResult BatchGetKeyDiskAddrLocal(BatchParseKeyAddrRequest *req, uint32_t reqLen, KeyAddrInfo *infos);
 
-    void BatchGetLocal(BatchGetRequest *req,  uint32_t reqLen, Callback callback);
+    void BatchGetLocal(BatchGetRequest *req, uint32_t reqLen, Callback callback);
 
     BResult GetLocal(GetRequest &req, char *value, Callback callback);
 
@@ -186,8 +187,7 @@ public:
 
     BResult GetTracePointsLocal(GetTracePointsRequest &req, GetTracePointsResponse &rsp);
 
-    BResult GetTracePointsLocal(GetTracePointsRequest &req,
-                                std::map<uint16_t, TraceDatabase> &nodesTracePoints);
+    BResult GetTracePointsLocal(GetTracePointsRequest &req, std::map<uint16_t, TraceDatabase> &nodesTracePoints);
 
     BResult SendGetNodeInfoRequest(uint16_t masterPtId, uint16_t slavePtId, FileLocationQueryRsp &rsp);
 
@@ -198,10 +198,15 @@ public:
 
 private:
     BResult InitUpgradeOperation();
+
     BResult InitOperation();
+
     void *LoadFunction(const char *name);
+
     void UnloadServerLibrary();
+
     void ResetLoadedOperations();
+
     void ResetStandaloneDeviceInfo();
     // Direct mode means client and server share one process address space.
     // CONVERGENCE still has NetEngine, STANDALONE does not.
@@ -217,7 +222,7 @@ private:
 
     BResult SendGetRequestLocal(GetRequest &req, char *value, uint64_t &realLen);
 
-    BResult SendBatchGetKeyDiskAddrRequestLocal(BatchParseKeyAddrRequest *req, uint32_t reqLen, KeyAddrInfo* infos);
+    BResult SendBatchGetKeyDiskAddrRequestLocal(BatchParseKeyAddrRequest *req, uint32_t reqLen, KeyAddrInfo *infos);
 
     BResult SendBatchGetRequestLocal(BatchGetRequest *req, int32_t *results, uint64_t *realLengths, uint32_t reqLen);
 
@@ -228,6 +233,7 @@ private:
     BResult SendAddDiskRequest(AddDiskRequest &req, AddDiskResponse &rsp);
 
     BResult CallServerListIntf(ListRequest &req, std::unordered_map<std::string, ObjStat> &objs);
+
     BResult SendListRequestLocal(ListRequest &req, std::unordered_map<std::string, ObjStat> &objs);
 
     BResult SendStatRequestLocal(StatRequest &req, ObjStat &objInfo);
@@ -244,8 +250,8 @@ private:
 
 private:
     struct StandaloneDeviceInfo {
-        bool configured{ false };
-        uint32_t deviceId{ 0 };
+        bool configured{false};
+        uint32_t deviceId{0};
     };
 
     WorkerMode mMode = CONVERGENCE;
@@ -294,11 +300,11 @@ private:
     std::mutex mMetaEventCallbackLock;
     UbsioMetaEventCallbackC mMetaEventCallback = nullptr;
     void *mMetaEventCallbackContext = nullptr;
-    bool mMetaEventCallbackConfigured{ false };
+    bool mMetaEventCallbackConfigured{false};
     std::mutex mStandaloneDeviceLock;
     StandaloneDeviceInfo mStandaloneDeviceInfo;
 };
-}
-}
-}
+} // namespace agent
+} // namespace bio
+} // namespace ock
 #endif

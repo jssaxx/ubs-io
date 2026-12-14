@@ -17,21 +17,29 @@ constexpr int32_t GetTraceId(uint32_t serviceId, uint32_t innerId)
 class TraceMark {
 public:
     static void Init();
+
     static void SetDumpFile(std::string &dumpFile, uint16_t interval);
+
     static std::string GetTraceInfo();
+
     static void ClearTrace();
+
     static void SetEnable(bool isEnable);
 
     static bool IsEnable();
+
     static uint64_t NowNs();
+
     static void MarkBegin(int32_t traceId, const char *traceName);
+
     static void MarkEnd(int32_t traceId, uint64_t latencyNs, int32_t retCode);
 
 private:
     TraceMark() = delete;
+
     ~TraceMark() = delete;
 };
 
-}
-}
+} // namespace tracemark
+} // namespace ock
 #endif // TRACEMARK_H

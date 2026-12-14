@@ -10,14 +10,14 @@
  * See the Mulan PSL v2 for more details.
  */
 
+#include "bio_config_instance.h"
 #include <algorithm>
 #include <cstdio>
 #include <map>
 #include <sstream>
-#include "bio_log.h"
-#include "bio_ip_util.h"
 #include "bio_file_util.h"
-#include "bio_config_instance.h"
+#include "bio_ip_util.h"
+#include "bio_log.h"
 
 namespace ock {
 namespace bio {
@@ -45,7 +45,7 @@ std::vector<StandaloneDiskInfo> BuildStandaloneDiskInfos(const std::vector<std::
     std::vector<StandaloneDiskInfo> diskInfos;
     diskInfos.reserve(diskList.size());
     for (uint32_t index = 0; index < diskList.size(); ++index) {
-        diskInfos.push_back({ index, diskList[index], GetPhysicalDiskKeyOrPath(diskList[index]) });
+        diskInfos.push_back({index, diskList[index], GetPhysicalDiskKeyOrPath(diskList[index])});
     }
     return diskInfos;
 }
@@ -67,7 +67,7 @@ std::vector<StandaloneDiskGroup> GroupStandaloneDisksByPhysicalDisk(const std::v
 }
 
 std::vector<uint32_t> SelectStandaloneDiskIndexes(const std::vector<StandaloneDiskGroup> &groups, uint32_t deviceId,
-    uint32_t deviceCount)
+                                                  uint32_t deviceCount)
 {
     if (deviceCount == 0 || deviceId >= deviceCount) {
         return {};
@@ -93,7 +93,7 @@ std::vector<uint32_t> SelectStandaloneDiskIndexes(const std::vector<StandaloneDi
                 if (bestDevice == deviceCount ||
                     assignedDiskIndexes[candidate].size() < assignedDiskIndexes[bestDevice].size() ||
                     (assignedDiskIndexes[candidate].size() == assignedDiskIndexes[bestDevice].size() &&
-                        deviceHasGroup[bestDevice][groupIndex] && !deviceHasGroup[candidate][groupIndex])) {
+                     deviceHasGroup[bestDevice][groupIndex] && !deviceHasGroup[candidate][groupIndex])) {
                     bestDevice = candidate;
                 }
             }
@@ -108,20 +108,20 @@ std::vector<uint32_t> SelectStandaloneDiskIndexes(const std::vector<StandaloneDi
 }
 
 std::string FormatStandaloneDiskSelection(const std::vector<StandaloneDiskInfo> &diskInfos,
-    const std::vector<uint32_t> &diskIndexes)
+                                          const std::vector<uint32_t> &diskIndexes)
 {
     std::ostringstream oss;
     for (uint32_t i = 0; i < diskIndexes.size(); ++i) {
         const auto &diskInfo = diskInfos[diskIndexes[i]];
-        oss << "{index:" << diskInfo.index << ", path:" << diskInfo.path << ", physicalDisk:" << diskInfo.diskKey <<
-            "}";
+        oss << "{index:" << diskInfo.index << ", path:" << diskInfo.path << ", physicalDisk:" << diskInfo.diskKey
+            << "}";
         if (i + 1 < diskIndexes.size()) {
             oss << ", ";
         }
     }
     return oss.str();
 }
-}
+} // namespace
 
 void BioConfig::LoadDefaultConf()
 {
@@ -138,9 +138,9 @@ void BioConfig::LoadDefaultConf()
     /* load net config for cm */
     /* don't allow empty */
     AddIntConf(NET_RECV_REQUEST_HANDLE_THREAD_NUM,
-        VIntRange::Create(NET_RECV_REQUEST_HANDLE_THREAD_NUM.first, NO_8, NO_512));
+               VIntRange::Create(NET_RECV_REQUEST_HANDLE_THREAD_NUM.first, NO_8, NO_512));
     AddIntConf(NET_RECV_REQUEST_HANDLE_QUEUE_SIZE,
-        VIntRange::Create(NET_RECV_REQUEST_HANDLE_QUEUE_SIZE.first, NO_1024, NO_65535));
+               VIntRange::Create(NET_RECV_REQUEST_HANDLE_QUEUE_SIZE.first, NO_1024, NO_65535));
 
     /* load log info */
     AddStrConf(LOG_LEVEL, VStrEnum::Create(LOG_LEVEL.first, "error||warn||info||debug||trace"));
@@ -178,14 +178,11 @@ void BioConfig::LoadDefaultConf()
     AddIntConf(WORK_NET_TIMEOUT, VIntRange::Create(WORK_NET_TIMEOUT.first, NO_16, NO_128));
     AddIntConf(BATCH_GET_THREAD_NUM, VIntRange::Create(BATCH_GET_THREAD_NUM.first, NO_8, NO_512));
     AddIntConf(BDM_BATCH_READ_WINDOW_KEYS, VIntRange::Create(BDM_BATCH_READ_WINDOW_KEYS.first, NO_1, NO_1024));
-    AddIntConf(BDM_BATCH_READ_WINDOW_BYTES_MB,
-        VIntRange::Create(BDM_BATCH_READ_WINDOW_BYTES_MB.first, NO_1, NO_1024));
-    AddIntConf(BDM_BATCH_READ_PIPELINE_DEPTH,
-        VIntRange::Create(BDM_BATCH_READ_PIPELINE_DEPTH.first, NO_1, NO_64));
-    AddIntConf(BDM_BATCH_READ_TEMP_POOL_MB,
-        VIntRange::Create(BDM_BATCH_READ_TEMP_POOL_MB.first, 0, NO_65535));
+    AddIntConf(BDM_BATCH_READ_WINDOW_BYTES_MB, VIntRange::Create(BDM_BATCH_READ_WINDOW_BYTES_MB.first, NO_1, NO_1024));
+    AddIntConf(BDM_BATCH_READ_PIPELINE_DEPTH, VIntRange::Create(BDM_BATCH_READ_PIPELINE_DEPTH.first, NO_1, NO_64));
+    AddIntConf(BDM_BATCH_READ_TEMP_POOL_MB, VIntRange::Create(BDM_BATCH_READ_TEMP_POOL_MB.first, 0, NO_65535));
     AddStrConf(BDM_BATCH_READ_STANDALONE_USE_SCRATCH_POOL,
-        VStrBoolRange::Create(BDM_BATCH_READ_STANDALONE_USE_SCRATCH_POOL.first));
+               VStrBoolRange::Create(BDM_BATCH_READ_STANDALONE_USE_SCRATCH_POOL.first));
 
     /* load cluster manager config */
     AddIntConf(CM_INITIAL_NODE_NUM, VIntRange::Create(CM_INITIAL_NODE_NUM.first, NO_1, NO_256));
@@ -270,9 +267,9 @@ BResult BioConfig::AutoConfigNet(const ConfigurationPtr &conf)
     mNetConfig.decrypterLibPath = conf->GetStr(NET_TLS_SERVER_DECRYPTER_PATH.first);
     mNetConfig.opensslLibDir = conf->GetStr(NET_TLS_SERVER_SSL_LIB_DIR.first);
     if (mNetConfig.enableTls) {
-        bool checkCaPath = FileUtil::CanonicalPath(mNetConfig.tlsCaCertPath)
-                           && FileUtil::CanonicalPath(mNetConfig.tlsServerCertPath)
-                           && FileUtil::CanonicalPath(mNetConfig.tlsServerKeyPath);
+        bool checkCaPath = FileUtil::CanonicalPath(mNetConfig.tlsCaCertPath) &&
+                           FileUtil::CanonicalPath(mNetConfig.tlsServerCertPath) &&
+                           FileUtil::CanonicalPath(mNetConfig.tlsServerKeyPath);
         if (!checkCaPath) {
             LOG_ERROR("Invalid ca path.");
             return BIO_ERR;
@@ -397,8 +394,7 @@ BResult BioConfig::AutoConfigDaemonCache(const ConfigurationPtr &conf)
     mDaemonConfig.workNetTimeOut = static_cast<uint32_t>(conf->GetInt(WORK_NET_TIMEOUT.first));
     mDaemonConfig.batchGetThreadNum = static_cast<uint32_t>(conf->GetInt(BATCH_GET_THREAD_NUM.first));
     mDaemonConfig.bdmBatchReadWindowKeys = static_cast<uint32_t>(conf->GetInt(BDM_BATCH_READ_WINDOW_KEYS.first));
-    mDaemonConfig.bdmBatchReadWindowBytesMb =
-        static_cast<uint32_t>(conf->GetInt(BDM_BATCH_READ_WINDOW_BYTES_MB.first));
+    mDaemonConfig.bdmBatchReadWindowBytesMb = static_cast<uint32_t>(conf->GetInt(BDM_BATCH_READ_WINDOW_BYTES_MB.first));
     mDaemonConfig.bdmBatchReadPipelineDepth = static_cast<uint32_t>(conf->GetInt(BDM_BATCH_READ_PIPELINE_DEPTH.first));
     mDaemonConfig.bdmBatchReadTempPoolMb = static_cast<uint32_t>(conf->GetInt(BDM_BATCH_READ_TEMP_POOL_MB.first));
     mDaemonConfig.bdmBatchReadStandaloneUseScratchPool =
@@ -417,7 +413,7 @@ BResult BioConfig::AutoConfigDaemonCache(const ConfigurationPtr &conf)
     /* SSU 模式与静态磁盘配置互斥:同时开启时忽略静态磁盘路径 */
     if (mDaemonConfig.enableSsu && mDaemonConfig.hasDiskCache) {
         LOG_WARN("ubsio.ssu.enable=true conflicts with ubsio.disk.path; "
-            "static disk configuration will be ignored, using SSU dynamic allocation.");
+                 "static disk configuration will be ignored, using SSU dynamic allocation.");
         mDaemonConfig.hasDiskCache = false;
         mDaemonConfig.diskList.clear();
     }
@@ -466,8 +462,8 @@ BResult BioConfig::AutoConfigDaemonDisk(const ConfigurationPtr &conf)
 
     StrUtil::Split(diskMask, ":", mDaemonConfig.diskList);
     if (mDaemonConfig.diskList.size() > DISK_PATH_CONFIG_MAX_NUM) {
-        LOG_ERROR("Failed to spilt disk path, number of paths cannot exceed " << DISK_PATH_CONFIG_MAX_NUM << ". " <<
-            diskMask);
+        LOG_ERROR("Failed to spilt disk path, number of paths cannot exceed " << DISK_PATH_CONFIG_MAX_NUM << ". "
+                                                                              << diskMask);
         return BIO_ERR;
     }
 
@@ -629,14 +625,15 @@ BResult BioConfig::SelectStandaloneDiskByDeviceInfo()
 
     uint16_t diskNum = static_cast<uint16_t>(mDaemonConfig.diskList.size());
     if (diskNum == 0 || !mStandaloneDeviceInfo.configured) {
-        LOG_ERROR("Invalid standalone config, diskNum:" << diskNum <<
-            ", deviceConfigured:" << mStandaloneDeviceInfo.configured <<
-            ". Standalone mode requires cache disks and BioSetStandaloneDevice before BioInitialize(STANDALONE).");
+        LOG_ERROR(
+            "Invalid standalone config, diskNum:"
+            << diskNum << ", deviceConfigured:" << mStandaloneDeviceInfo.configured
+            << ". Standalone mode requires cache disks and BioSetStandaloneDevice before BioInitialize(STANDALONE).");
         return BIO_INVALID_PARAM;
     }
     if (mDaemonConfig.diskCaps.size() != mDaemonConfig.diskList.size()) {
-        LOG_ERROR("Standalone disk config is inconsistent, disk path num:" << mDaemonConfig.diskList.size() <<
-            ", disk cap num:" << mDaemonConfig.diskCaps.size() << ".");
+        LOG_ERROR("Standalone disk config is inconsistent, disk path num:"
+                  << mDaemonConfig.diskList.size() << ", disk cap num:" << mDaemonConfig.diskCaps.size() << ".");
         return BIO_ERR;
     }
 
@@ -650,11 +647,12 @@ BResult BioConfig::SelectStandaloneDiskByDeviceInfo()
 BResult BioConfig::SelectStandaloneDiskLegacy(uint16_t diskNum)
 {
     if (mStandaloneDeviceInfo.deviceId >= diskNum) {
-        LOG_ERROR("Invalid standalone device info, deviceId:" << mStandaloneDeviceInfo.deviceId <<
-            ", diskPathNum:" << diskNum << ". The device id must match the index in bio.disk.path.");
+        LOG_ERROR("Invalid standalone device info, deviceId:"
+                  << mStandaloneDeviceInfo.deviceId << ", diskPathNum:" << diskNum
+                  << ". The device id must match the index in bio.disk.path.");
         return BIO_INVALID_PARAM;
     }
-    auto diskIndexes = std::vector<uint32_t>{ mStandaloneDeviceInfo.deviceId };
+    auto diskIndexes = std::vector<uint32_t>{mStandaloneDeviceInfo.deviceId};
     auto diskInfos = BuildStandaloneDiskInfos(mDaemonConfig.diskList);
     auto selectionLog = FormatStandaloneDiskSelection(diskInfos, diskIndexes);
     return ApplyStandaloneDiskSelection(diskIndexes, diskNum, selectionLog);
@@ -664,9 +662,9 @@ BResult BioConfig::SelectStandaloneDisksByDeviceCount(uint16_t diskNum)
 {
     uint32_t deviceCount = mDaemonConfig.standaloneDeviceCount;
     if (mStandaloneDeviceInfo.deviceId >= deviceCount || diskNum < deviceCount) {
-        LOG_ERROR("Invalid standalone disk selection input, deviceId:" << mStandaloneDeviceInfo.deviceId <<
-            ", deviceCount:" << deviceCount << ", diskPathNum:" << diskNum <<
-            ". The device id must be less than deviceCount and diskPathNum must be no less than deviceCount.");
+        LOG_ERROR("Invalid standalone disk selection input, deviceId:"
+                  << mStandaloneDeviceInfo.deviceId << ", deviceCount:" << deviceCount << ", diskPathNum:" << diskNum
+                  << ". The device id must be less than deviceCount and diskPathNum must be no less than deviceCount.");
         return BIO_INVALID_PARAM;
     }
 
@@ -674,8 +672,9 @@ BResult BioConfig::SelectStandaloneDisksByDeviceCount(uint16_t diskNum)
     auto diskGroups = GroupStandaloneDisksByPhysicalDisk(diskInfos);
     auto diskIndexes = SelectStandaloneDiskIndexes(diskGroups, mStandaloneDeviceInfo.deviceId, deviceCount);
     if (diskIndexes.empty()) {
-        LOG_ERROR("Standalone device has no selected cache disk, deviceId:" << mStandaloneDeviceInfo.deviceId <<
-            ", deviceCount:" << deviceCount << ", configuredDiskNum:" << diskNum << ".");
+        LOG_ERROR("Standalone device has no selected cache disk, deviceId:"
+                  << mStandaloneDeviceInfo.deviceId << ", deviceCount:" << deviceCount
+                  << ", configuredDiskNum:" << diskNum << ".");
         return BIO_INVALID_PARAM;
     }
 
@@ -684,7 +683,7 @@ BResult BioConfig::SelectStandaloneDisksByDeviceCount(uint16_t diskNum)
 }
 
 BResult BioConfig::ApplyStandaloneDiskSelection(const std::vector<uint32_t> &diskIndexes, uint16_t configuredDiskNum,
-    const std::string &selectionLog)
+                                                const std::string &selectionLog)
 {
     std::vector<std::string> selectedDiskList;
     std::vector<int64_t> selectedDiskCaps;
@@ -692,8 +691,9 @@ BResult BioConfig::ApplyStandaloneDiskSelection(const std::vector<uint32_t> &dis
     selectedDiskCaps.reserve(diskIndexes.size());
     for (uint32_t diskIndex : diskIndexes) {
         if (diskIndex >= mDaemonConfig.diskCaps.size() || mDaemonConfig.diskCaps[diskIndex] <= 0) {
-            LOG_ERROR("Invalid standalone disk capacity, diskIndex:" << diskIndex << ", cap:" <<
-                (diskIndex < mDaemonConfig.diskCaps.size() ? mDaemonConfig.diskCaps[diskIndex] : 0) << ".");
+            LOG_ERROR("Invalid standalone disk capacity, diskIndex:"
+                      << diskIndex << ", cap:"
+                      << (diskIndex < mDaemonConfig.diskCaps.size() ? mDaemonConfig.diskCaps[diskIndex] : 0) << ".");
             return BIO_INVALID_PARAM;
         }
         selectedDiskList.emplace_back(mDaemonConfig.diskList[diskIndex]);
@@ -705,18 +705,18 @@ BResult BioConfig::ApplyStandaloneDiskSelection(const std::vector<uint32_t> &dis
     mDaemonConfig.diskList.swap(selectedDiskList);
     mDaemonConfig.diskCaps.swap(selectedDiskCaps);
     mStandaloneDiskIndex = diskIndexes.front();
-    LOG_INFO("Standalone selects cache disks by device info, deviceId:" << mStandaloneDeviceInfo.deviceId <<
-        ", deviceCount:" << mDaemonConfig.standaloneDeviceCount << ", configuredDiskNum:" << configuredDiskNum <<
-        ", selectedDiskNum:" << mDaemonConfig.diskList.size() << ", firstSelectedDiskIndex:" << mStandaloneDiskIndex <<
-        ", selectedDisks:" << selectionLog << ".");
+    LOG_INFO("Standalone selects cache disks by device info, deviceId:"
+             << mStandaloneDeviceInfo.deviceId << ", deviceCount:" << mDaemonConfig.standaloneDeviceCount
+             << ", configuredDiskNum:" << configuredDiskNum << ", selectedDiskNum:" << mDaemonConfig.diskList.size()
+             << ", firstSelectedDiskIndex:" << mStandaloneDiskIndex << ", selectedDisks:" << selectionLog << ".");
     return BIO_OK;
 }
 
 void BioConfig::UpdateSsuDiskInfo(const std::vector<std::string> &diskPaths, const std::vector<int64_t> &diskCaps)
 {
     if (diskPaths.empty() || diskCaps.empty() || diskPaths.size() != diskCaps.size()) {
-        LOG_ERROR("UpdateSsuDiskInfo invalid param, diskPaths size:" << diskPaths.size() <<
-            ", diskCaps size:" << diskCaps.size() << ".");
+        LOG_ERROR("UpdateSsuDiskInfo invalid param, diskPaths size:" << diskPaths.size()
+                                                                     << ", diskCaps size:" << diskCaps.size() << ".");
         return;
     }
     mDaemonConfig.hasDiskCache = true;
@@ -870,5 +870,5 @@ std::string BioConfig::ModifyConfigDiskReadWriteRatio(const std::string &ratios)
     LOG_INFO("config changed:mDaemonConfig.diskReadWriteRatio(GB), " << ori << " => " << ratios);
     return ori;
 }
-}
-}
+} // namespace bio
+} // namespace ock
