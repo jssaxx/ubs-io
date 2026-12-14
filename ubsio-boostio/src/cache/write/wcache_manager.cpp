@@ -171,6 +171,17 @@ BResult WCacheManager::MetaReportExecutorInit()
 void WCacheManager::Exit()
 {
     mRunning = false;
+    /* 先停淘汰执行器并等待在途任务跑完，再拆缓存层与索引：淘汰任务的回调会在写完后回头使用
+     * mCacheTiers 指针（wcache.cpp:741），先置空会空指针调用（退出时段错误，缺陷 3）。
+     * 顺序约束：重试执行器先停（它会继续向淘汰执行器提交任务）；内存层先于磁盘层停（内存层任务
+     * 的回调会向磁盘层执行器提交，wcache.cpp:695）；join 期间不得持有 mWCacheManagerLock
+     * （在途任务的重试回调会抢这把锁，wcache_manager.cpp:230）。 */
+    mRetryEvictService->Stop();
+    mEvictService[WCACHE_MEMORY]->Stop();
+    if (mEvictService[WCACHE_DISK] != nullptr) {
+        mEvictService[WCACHE_DISK]->Stop();
+    }
+
     mCacheIndex->Exit();
     {
         WriteLocker<ReadWriteLock> lock(&mWCacheManagerLock);
@@ -180,11 +191,6 @@ void WCacheManager::Exit()
         mWCacheManager.clear();
     }
 
-    mEvictService[WCACHE_MEMORY]->Stop();
-    if (mEvictService[WCACHE_DISK] != nullptr) {
-        mEvictService[WCACHE_DISK]->Stop();
-    }
-    mRetryEvictService->Stop();
     FlushMetaEvents();
     if (mMetaReportService != nullptr) {
         mMetaReportService->Stop();
