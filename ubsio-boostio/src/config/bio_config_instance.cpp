@@ -194,7 +194,8 @@ void BioConfig::LoadDefaultConf()
     AddStrConf(CM_ZK_HOST, VIpv4PortListValidator::Create(CM_ZK_HOST.first));
 
     /* load underfs config */
-    AddStrConf(UNDERFS_FILE_SYSTEM_TYPE, VStrEnum::Create(UNDERFS_FILE_SYSTEM_TYPE.first, "auto||ceph||hdfs||kvu||none"));
+    AddStrConf(UNDERFS_FILE_SYSTEM_TYPE,
+               VStrEnum::Create(UNDERFS_FILE_SYSTEM_TYPE.first, "auto||ceph||hdfs||kvu||none"));
     AddStrConf(UNDERFS_CEPH_CFG_PATH);
     AddStrConf(UNDERFS_CEPH_CLUSTER, VStrNotNull::Create(UNDERFS_CEPH_CLUSTER.first));
     AddStrConf(UNDERFS_CEPH_USER, VStrNotNull::Create(UNDERFS_CEPH_USER.first));

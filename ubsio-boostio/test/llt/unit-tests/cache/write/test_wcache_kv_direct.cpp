@@ -251,7 +251,7 @@ BResult PutToFlow(uint64_t flowId, uint64_t flowOffset, uint64_t flowIndex, cons
     CacheAttr attr = { 0, LOCAL_AFFINITY, WRITE_BACK };
     return gKvWCacheManager->Put(key, slice, gKvSliceReader, attr, false);
 }
-}
+} // namespace
 
 /* 无盘淘汰写 kvu 时，已删除的键不得重新写入后端，未删除的键正常写入。 */
 TEST_F(TestWCacheKvDirect, test_evict_mem_to_kvu_skips_deleted_slice)

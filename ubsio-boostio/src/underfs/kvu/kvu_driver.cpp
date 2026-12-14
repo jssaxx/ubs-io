@@ -304,7 +304,8 @@ BResult KvuDevOpenReal(const kvu_params_t *p, const char *device, KvuDevHdl *hdl
         if ((gKvs.openDevice = reinterpret_cast<OpenDeviceFn>(LoadSym("kvs_open_device"))) == nullptr ||
             (gKvs.closeDevice = reinterpret_cast<CloseDeviceFn>(LoadSym("kvs_close_device"))) == nullptr ||
             (gKvs.getDeviceInfo = reinterpret_cast<GetDeviceInfoFn>(LoadSym("kvs_get_device_info"))) == nullptr ||
-            (gKvs.getMaxValueLen = reinterpret_cast<GetMaxValueLenFn>(LoadSym("kvs_get_max_value_length"))) == nullptr ||
+            (gKvs.getMaxValueLen = reinterpret_cast<GetMaxValueLenFn>(LoadSym("kvs_get_max_value_length"))) ==
+                nullptr ||
             (gKvs.createKeySpace = reinterpret_cast<CreateKeySpaceFn>(LoadSym("kvs_create_key_space"))) == nullptr ||
             (gKvs.openKeySpace = reinterpret_cast<OpenKeySpaceFn>(LoadSym("kvs_open_key_space"))) == nullptr ||
             (gKvs.closeKeySpace = reinterpret_cast<CloseKeySpaceFn>(LoadSym("kvs_close_key_space"))) == nullptr ||

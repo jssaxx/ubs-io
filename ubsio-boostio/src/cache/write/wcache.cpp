@@ -766,7 +766,7 @@ BResult WCache::EvictFromMemToDiscard(WCacheSliceRefPtr sliceRef, const UbsIoMet
             LOG_ERROR("Evict to kvu underfs failed, key:" << sliceMeta->key << ", ret:" << ufsRet << ".");
             return ufsRet;
         }
-        LOG_DEBUG("Evict key to kvu underfs success, key:" << sliceMeta->key << ", length:" << slice->GetLength() << ".");
+        LOG_DEBUG("Evict to kvu underfs success, key:" << sliceMeta->key << ", length:" << slice->GetLength() << ".");
     }
 
     sliceRef->SetSlice(nullptr, callback);

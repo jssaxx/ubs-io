@@ -26,7 +26,7 @@ bool IsDirectMode(WorkerMode mode)
 {
     return mode == CONVERGENCE || mode == STANDALONE;
 }
-}
+} // namespace
 
 BResult BioClient::BioClientLoggerInit(WorkerMode mode, LogType logType, std::string logFilePath)
 {
