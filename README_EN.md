@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/images/ubsio-home.svg" alt="UBS IO" width="37%" />
+<img src="docs/ubsio-boostio/zh/images/ubsio-home.svg" alt="UBS IO" width="37%" />
 
 <strong>A distributed caching suite for high-performance I/O and low-latency in-memory KV workloads</strong>
 
@@ -44,7 +44,7 @@ The project contains two independent data paths that share common infrastructure
 UBSIO-BoostIO builds a distributed caching data path on the compute side using memory, NVMe SSDs, and backing storage. See the [UBSIO-BoostIO user guide](docs/ubsio-boostio/zh/boostio_user_guide.md) for detailed component responsibilities and data flows.
 
 <div align="center">
-<img src="docs/images/boostio架构图.png" alt="UBSIO-BoostIO architecture overview" width="72%" />
+<img src="docs/ubsio-boostio/zh/images/boostio架构图.png" alt="UBSIO-BoostIO architecture overview" width="72%" />
 </div>
 
 #### System Optimizations
@@ -83,7 +83,7 @@ Uses the metadata engines supported by JuiceFS; the current configuration uses R
 UBSIO-MemStore provides intra-node access and cross-node replication through a lightweight client, shared-memory indexes, and memory-management processes. See the [UBSIO-MemStore user guide](docs/ubsio-memstore/zh/memstore_user_guide.md) for detailed component responsibilities and interactions.
 
 <div align="center">
-<img src="docs/images/mms架构图.png" alt="UBSIO-MemStore architecture overview" width="75%" />
+<img src="docs/ubsio-memstore/zh/images/mms架构图.png" alt="UBSIO-MemStore architecture overview" width="75%" />
 </div>
 
 #### Technical Results
