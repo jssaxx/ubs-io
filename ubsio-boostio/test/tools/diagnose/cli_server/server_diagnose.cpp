@@ -696,11 +696,92 @@ void diagnose::BioServerCommand::HandleModifyDiskReadWriteRatio(const std::strin
     mPrintOp("config changed: MemReadWriteRatio, %s => %s\n", ori.c_str(), ratios.c_str());
 }
 
+namespace {
+void AppendAlarmEvidence(std::ostringstream &out, const UbsioDiskAlarmDevice &disk, unsigned rule)
+{
+    switch (rule) {
+        case UBSIO_ALARM_ENDURANCE:
+        case UBSIO_ALARM_REPLACE:
+            out << " observed_percent=" << unsigned(disk.percentageUsed) << " threshold_percent="
+                << (rule == UBSIO_ALARM_ENDURANCE ? UBSIO_ALARM_WARN_USED : UBSIO_ALARM_CRITICAL_USED)
+                << " consecutive_samples=" << (rule == UBSIO_ALARM_ENDURANCE ? disk.enduranceConfirmedSamples : 1U);
+            break;
+        case UBSIO_ALARM_HEALTH:
+        case UBSIO_ALARM_TEMPERATURE:
+            out << " warning_bits="
+                << (disk.criticalWarning &
+                    (rule == UBSIO_ALARM_HEALTH ? UBSIO_ALARM_HEALTH_BITS : UBSIO_ALARM_TEMP_BIT));
+            if (rule == UBSIO_ALARM_HEALTH) {
+                out << " available_spare=" << unsigned(disk.availableSpare)
+                    << " spare_threshold=" << unsigned(disk.spareThreshold);
+            }
+            break;
+        case UBSIO_ALARM_MEDIA:
+            out << " media_before=" << UbsioSmartCounterText(disk.mediaBefore)
+                << " media_after=" << UbsioSmartCounterText(disk.mediaAfter)
+                << " media_delta=" << UbsioSmartCounterText(disk.mediaDelta);
+            break;
+        case UBSIO_ALARM_COLLECTION:
+            out << " failures=" << disk.failures << " failure_threshold=" << UBSIO_ALARM_FAILURE_LIMIT
+                << " error=" << disk.error;
+            break;
+        default:
+            break;
+    }
+}
+
+std::string FormatDiskAlarms(const UbsioDiskAlarmSnapshot &snapshot)
+{
+    std::ostringstream out;
+    out << "Disk alarm snapshot " << snapshot.generation << ", devices=" << snapshot.deviceCount
+        << ", pid=" << snapshot.pid << ", slot=" << snapshot.slot << '\n';
+    for (uint32_t i = 0; i < snapshot.deviceCount; ++i) {
+        const auto &disk = snapshot.devices[i];
+        out << (disk.controller[0] != '\0' ? disk.controller : "unresolved") << " serial=" << disk.serial
+            << " sample=" << UbsioDiskSampleStatusName(disk.status) << " attempted=" << disk.attempted
+            << " last_success=" << disk.lastSuccess << " error=" << disk.error << " failures=" << disk.failures;
+        if (disk.error != 0) {
+            out << " reason=" << UbsioDiskAlarmErrorName(disk.error);
+        }
+        for (uint32_t j = 0; j < snapshot.pathCount; ++j) {
+            if (snapshot.paths[j].deviceIndex == i) {
+                out << " partition=" << snapshot.paths[j].path;
+            }
+        }
+        if (disk.lastSuccess != 0) {
+            out << " used=" << unsigned(disk.percentageUsed) << "% spare=" << unsigned(disk.availableSpare)
+                << "% spare_threshold=" << unsigned(disk.spareThreshold)
+                << "% critical_warning=" << unsigned(disk.criticalWarning)
+                << " media_errors=" << UbsioSmartCounterText(disk.mediaErrors)
+                << " data_units_written=" << UbsioSmartCounterText(disk.dataUnitsWritten);
+        }
+        out << '\n';
+        for (unsigned rule = 0; rule < UBSIO_ALARM_RULE_COUNT; ++rule) {
+            const auto &alarm = disk.alarms[rule];
+            if (alarm.since != 0) {
+                out << "  " << (rule == UBSIO_ALARM_REPLACE ? "critical" : "warning") << ' '
+                    << UbsioDiskAlarmRuleName(rule) << " since=" << alarm.since << " confirmed=" << alarm.confirmed;
+                AppendAlarmEvidence(out, disk, rule);
+                out << '\n';
+            }
+        }
+    }
+    return out.str();
+}
+} // namespace
+
 void diagnose::BioServerCommand::BioServerHandleShow(const std::vector<std::string> &cmds)
 {
     auto cType = cmds[1].c_str();
     std::string cmdType(cType);
-    if (cmdType == "disk") {
+    if (cmdType == "diskalarm") {
+        if (cmds.size() != 2) {
+            mPrintOp("Usage: bioServer show diskalarm\n");
+            return;
+        }
+        const auto snapshot = BioServer::Instance()->GetDiskAlarmSnapshot();
+        PrintLongText(snapshot != nullptr ? FormatDiskAlarms(*snapshot) : "Disk alarm snapshot unavailable.\n");
+    } else if (cmdType == "disk") {
         if (cmds.size() != 2) {
             mPrintOp("Input parameters failed!, num:%u.\n", cmds.size());
             return;
@@ -854,7 +935,7 @@ void diagnose::BioServerCommand::BioServerDebugHelp(char *command, int detail) n
     mPrintOp("\tchange water level: bioServer chgwlv [tier] [water_level]\n");
     mPrintOp("\tchange memory read write ratio: bioServer chgmr [memory ratio]\n");
     mPrintOp("\tchange disk read write ratio: bioServer chgdr [disk ratio]\n");
-    mPrintOp("\tshow: bioServer show [disk/net/olc/evict/existHit]\n");
+    mPrintOp("\tshow: bioServer show [disk/diskalarm/net/olc/evict/existHit]\n");
     mPrintOp("\ttrace: bioServer trace [show/clear]\n");
     mPrintOp("\tBDM perf: bioServer BdmPerf [read/write] [bsKb] [ioDepth] [sizeMb] [rounds] [dropCaches] "
              "[batch:0/1] [batchSize] [bdmStart] [bdmCount]\n");

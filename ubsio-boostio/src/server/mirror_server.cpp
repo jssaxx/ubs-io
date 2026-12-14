@@ -3412,6 +3412,10 @@ BResult MirrorServer::CalcCacheResourceLocal(CacheResourceRequest *req, CacheRes
     }
     if (req->includeDiskInfo) {
         DiskResourceMonitor::Query(rsp->disks, rsp->diskNum);
+        const auto snapshot = BioServer::Instance()->GetDiskAlarmSnapshot();
+        if (snapshot != nullptr) {
+            DiskResourceMonitor::FillHealth(*snapshot, rsp->disks, rsp->diskNum);
+        }
     }
     return BIO_OK;
 }

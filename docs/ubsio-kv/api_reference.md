@@ -55,13 +55,23 @@ int32_t UbsioGetInitInfo(UbsioInitInfo *info);
 #define UBSIO_RESOURCE_MAX_DISK_NUM (16)
 
 typedef struct {
+    uint8_t sampleStatus;
+    uint8_t percentageUsed;
+    uint8_t availableSpare;
+    uint8_t spareThreshold;
+    uint8_t criticalWarning;
+    uint8_t alarmFlags;
+    uint8_t consecutiveFailures;
+} UbsioDiskHealthInfo;
+
+typedef struct {
     uint16_t status;
     char path[UBSIO_RESOURCE_DISK_PATH_MAX_SIZE];
     uint64_t readBandwidth;
     uint64_t writeBandwidth;
     uint64_t totalBandwidth;
     uint8_t bandwidthValid;
-    uint8_t reserved[7];
+    UbsioDiskHealthInfo health;
 } UbsioDiskInfo;
 
 typedef struct {
@@ -86,8 +96,14 @@ int32_t UbsioGetResourceInfo(UbsioResourceInfo *info);
 - `readBandwidth`、`writeBandwidth` 和 `totalBandwidth` 通过 Linux 块设备统计进行 200 ms 实时采样，单位为字节/秒。指定整盘时统计整盘 I/O，指定分区时只统计该分区 I/O；统计包含该块设备上的非 BoostIO I/O。查询含磁盘时接口通常至少耗时 200 ms。
 - `bandwidthValid` 表示带宽采样是否成功；为 `0` 时带宽字段中的 `0` 不能解释为磁盘空闲。
 - sysfs 路径解析或统计文件打开/解析失败时会记录 `WARN` 日志。
+- 通过 `info.disks[i].health` 读取每盘的 SMART 健康摘要。字段依次为采样状态、已消耗寿命百分比、可用备用空间百分比、备用空间阈值、NVMe Critical Warning 原始值、告警位图和连续采集失败次数（最高 255）。
+- `sampleStatus` 为 `UBSIO_DISK_HEALTH_OK`（0）表示本次采样成功，`UBSIO_DISK_HEALTH_STALE` 沿用上一次成功读数。未提供快照或路径未匹配时返回 `UBSIO_DISK_HEALTH_ABSENT`，此时不应解读读数或告警位。告警发生时间、控制器序列号和介质错误增量等详情可通过 `bioServer show diskalarm` 查看。
+- 后台在启动时异步采样，正常采样间隔为 5 分钟。采样需要缓存进程能只读访问本地直连 NVMe 控制器并执行 Get Log Page。
+- 首轮采样确认全部缓存盘对应的控制器均因权限不足拒绝 SMART 读取时，UBS IO 保留逐盘结果并停止轮询。资源查询仍可成功，`health.sampleStatus` 为 `UBSIO_DISK_HEALTH_PERMISSION_DENIED`（6），`consecutiveFailures` 为 1。通过 `bioServer show diskalarm` 可查看 `sample=permission_denied` 和原始错误码。权限恢复后需重启承载 UBS IO 的进程。
+- 同一控制器上的多个配置路径每轮共用一次 SMART 读取。读取后逐一校验路径映射，稳定路径的结果在本轮发布。采样期间发生换盘或重映射的路径跳过本轮，下个采样周期重新识别。
+- SMART 查询沿用 Linux 内核配置的 NVMe 管理命令超时。服务停止时会等待正在执行的查询返回。
 
-调用该接口前应先完成 `UbsioKvCacheInit`。返回 `0` 表示查询成功；`info` 为 `NULL` 时返回 `UBSIO_KVC_INVALID_PARAM`；其他失败返回 `UBSIO_KVC_ERR`。
+调用该接口前应先完成 `UbsioKvCacheInit`。返回 `0` 表示资源查询成功；`info` 为 `NULL` 时返回 `UBSIO_KVC_INVALID_PARAM`；其他失败返回 `UBSIO_KVC_ERR`。`health` 占用原 `reserved[7]` 的 7 个字节，接口签名和资源结构体大小不变。调用方应使用配套的头文件和库，避免将旧库返回的全零保留字节误读为采样成功。
 
 ## `UbsioKvCacheRegisterMetaEventCallback`
 

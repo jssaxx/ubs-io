@@ -134,6 +134,7 @@ bio_console <mode>
 | `bioServer chgmr <memory_ratio>` | 修改内存读写比例。 | `memory_ratio`：形如 `x:y`，`x` 和 `y` 均为 `0-10`，且 `x + y = 10`。 |
 | `bioServer chgdr <disk_ratio>` | 修改磁盘读写比例。 | `disk_ratio`：形如 `x:y`，`x` 和 `y` 均为 `0-10`，且 `x + y = 10`。 |
 | `bioServer show disk` | 显示缓存盘状态和容量。 | 固定参数 `disk`。 |
+| `bioServer show diskalarm` | 显示单机缓存盘的 SMART 采样状态、关联分区和当前告警依据。 | 固定参数 `diskalarm`。 |
 | `bioServer show net` | 显示 BoostIO RPC 网络信息。 | 固定参数 `net`。 |
 | `bioServer show resources` | 显示 WCache/RCache 资源容量和使用量。 | 固定参数 `resources`。 |
 | `bioServer show pt` | 显示服务端 PT 视图。 | 固定参数 `pt`。 |

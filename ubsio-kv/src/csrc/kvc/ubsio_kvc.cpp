@@ -147,6 +147,7 @@ UBSIO_API int32_t UbsioGetResourceInfo(UbsioResourceInfo *info)
         target.writeBandwidth = source.writeBandwidth;
         target.totalBandwidth = source.totalBandwidth;
         target.bandwidthValid = source.bandwidthValid;
+        target.health = source.health;
         std::snprintf(target.path, sizeof(target.path), "%s", source.path);
         if (target.status != 0) {
             ++info->faultDiskNum;

@@ -22,6 +22,7 @@
 #include "bio_ref.h"
 #include "bio_tracepoint_helper.h"
 #include "cm.h"
+#include "disk_resource_monitor.h"
 #include "mirror_server.h"
 #include "mirror_server_crb.h"
 #include "net_engine.h"
@@ -455,6 +456,11 @@ public:
 
     BResult BioDiskReset(uint16_t diskId);
 
+    std::shared_ptr<const UbsioDiskAlarmSnapshot> GetDiskAlarmSnapshot() const
+    {
+        return mDiskResources.GetAlarmSnapshot();
+    }
+
     DEFINE_REF_COUNT_FUNCTIONS;
 
 protected:
@@ -531,6 +537,7 @@ private:
     std::mutex mNodeViewMutex;
     std::mutex mPtViewMutex;
     std::mutex mStandaloneViewUpdateMutex;
+    DiskResourceMonitor mDiskResources;
     uint64_t mCurNodeTimes = 0;
     uint64_t mCurPtTimes = 0;
     void *mServerDiagnoseHandle = nullptr;

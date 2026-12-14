@@ -5,7 +5,6 @@
  */
 
 #include <array>
-#include <cstring>
 #include <string>
 #include <vector>
 #include "kv_operation.h"
@@ -161,9 +160,14 @@ TEST_F(KvTest, PublicApiHappyPathsUseOnlyBioStub)
     FakeBioSetResourceDiskCount(20);
     EXPECT_EQ(UbsioGetResourceInfo(&info), UBSIO_KVC_OK);
     EXPECT_EQ(info.diskCap, 1000U);
-    EXPECT_EQ(info.diskNum, UBSIO_RESOURCE_MAX_DISK_NUM);
+    ASSERT_EQ(info.diskNum, UBSIO_RESOURCE_MAX_DISK_NUM);
     EXPECT_EQ(info.faultDiskNum, 8U);
     EXPECT_STREQ(info.disks[0].path, "/fake/disk0");
+    const auto &health = info.disks[0].health;
+    EXPECT_EQ(health.sampleStatus, UBSIO_DISK_HEALTH_OK);
+    EXPECT_EQ(health.percentageUsed, 81U);
+    EXPECT_EQ(health.alarmFlags, UBSIO_DISK_ALARM_ENDURANCE_WARNING);
+    EXPECT_EQ(info.disks[1].health.sampleStatus, UBSIO_DISK_HEALTH_ABSENT);
 
     uint32_t callbackCount = 0;
     EXPECT_EQ(UbsioKvCacheRegisterMetaEventCallback(EventCounter, &callbackCount), UBSIO_KVC_OK);
