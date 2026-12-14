@@ -1677,6 +1677,10 @@ int32_t MirrorServer::MirrorServerQueryNodeInfoByPt(ServiceContext &ctx, FileLoc
         BioServer::Instance()->GetNetEngine()->Reply(ctx, BIO_INNER_ERR, nullptr, 0);
         return BIO_OK;
     }
+    if (nodeInfo.ip.length() >= NODE_DESC_SIZE) {
+        BioServer::Instance()->GetNetEngine()->Reply(ctx, BIO_INNER_ERR, nullptr, 0);
+        return BIO_OK;
+    }
     rsp.hostSlave[nodeInfo.ip.length()] = '\0';
     rsp.portSlave = nodeInfo.port;
 

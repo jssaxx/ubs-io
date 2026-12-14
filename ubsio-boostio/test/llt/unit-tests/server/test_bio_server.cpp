@@ -123,7 +123,7 @@ TEST_F(TestBioServer, test_bio_server_qry_node_info_by_pt)
     EXPECT_EQ(ret, BIO_OK);
 }
 
-TEST_F(TestBioServer, test_query_node_info_by_pt_checks_master_host_capacity)
+TEST_F(TestBioServer, test_query_node_info_by_pt_checks_host_capacities)
 {
     auto cm = BioServer::Instance()->GetCm();
     ASSERT_NE(cm.Get(), nullptr);
@@ -147,7 +147,7 @@ TEST_F(TestBioServer, test_query_node_info_by_pt_checks_master_host_capacity)
             return BIO_OK;
         }));
     MOCKER(NetStub::Reply)
-        .expects(once())
+        .expects(exactly(2))
         .with(eq(static_cast<int32_t>(BIO_INNER_ERR)), any(), eq(0U))
         .will(returnValue(static_cast<int32_t>(BIO_OK)));
 
@@ -156,6 +156,10 @@ TEST_F(TestBioServer, test_query_node_info_by_pt_checks_master_host_capacity)
     FileLocationQueryReq req{validNode.VNodeId(), validNode.VNodeId()};
     EXPECT_EQ(mirror->MirrorServerQueryNodeInfoByPt(ctx, &req), BIO_OK);
     req.masterPtId = oversizedNode.VNodeId();
+    EXPECT_EQ(mirror->MirrorServerQueryNodeInfoByPt(ctx, &req), BIO_OK);
+
+    req.masterPtId = validNode.VNodeId();
+    req.slavePtId = oversizedNode.VNodeId();
     EXPECT_EQ(mirror->MirrorServerQueryNodeInfoByPt(ctx, &req), BIO_OK);
 
     {
