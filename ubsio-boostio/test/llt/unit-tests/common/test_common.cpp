@@ -11,17 +11,17 @@
  */
 
 #include "test_common.h"
-#include "bio_str_util.h"
-#include "bio_functions.h"
-#include "message.h"
-#include "bio_file_util.h"
-#include "bio_config.h"
-#include "bio_log.h"
+#include <sys/stat.h>
+#include <unistd.h>
 #include <cstdlib>
 #include <fstream>
 #include <string>
-#include <sys/stat.h>
-#include <unistd.h>
+#include "bio_config.h"
+#include "bio_file_util.h"
+#include "bio_functions.h"
+#include "bio_log.h"
+#include "bio_str_util.h"
+#include "message.h"
 
 using namespace ock::bio;
 
@@ -30,10 +30,10 @@ class UbsioConfiguration : public Configuration {
 protected:
     void LoadDefaultConf() override
     {
-        AddIntConf({ "ubsio.test.value", 0 });
+        AddIntConf({"ubsio.test.value", 0});
     }
 };
-}
+} // namespace
 
 bool TestCommon::gSetup = false;
 
@@ -85,7 +85,8 @@ TEST_F(TestCommon, test_make_dir_recursive_with_trailing_slash_return_ok)
     std::string logDir = std::string(parent) + "/boostio/";
     EXPECT_TRUE(FileUtil::MakeDirRecursive(logDir, S_IRWXU | S_IRGRP | S_IXGRP));
 
-    struct stat dirStat {};
+    struct stat dirStat {
+    };
     ASSERT_EQ(stat(logDir.c_str(), &dirStat), 0);
     EXPECT_TRUE(S_ISDIR(dirStat.st_mode));
     EXPECT_NE(dirStat.st_mode & S_IXUSR, 0U);

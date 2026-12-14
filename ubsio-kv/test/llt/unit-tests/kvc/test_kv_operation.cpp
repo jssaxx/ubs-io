@@ -108,4 +108,4 @@ TEST_F(KvTest, KvOperationLifecycleAndBatchErrorResults)
     operation->UnInitialize();
     operation->UnInitialize();
 }
-}
+} // namespace

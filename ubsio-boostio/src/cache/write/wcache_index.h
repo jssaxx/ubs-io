@@ -49,7 +49,7 @@ public:
     void ExpiredClear(uint16_t ptId);
 
     void EraseFlowEntries(uint16_t ptId, const std::unordered_set<uint64_t> &flowIds,
-        std::vector<std::string> &removedKeys);
+                          std::vector<std::string> &removedKeys);
 
     void Exit();
 
@@ -66,8 +66,7 @@ private:
     DEFINE_REF_COUNT_VARIABLE;
 };
 using WCacheIndexPtr = Ref<WCacheIndex>;
-}
-}
-
+} // namespace bio
+} // namespace ock
 
 #endif // BOOSTIO_WCACHE_INDEX_H

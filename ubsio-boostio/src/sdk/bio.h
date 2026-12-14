@@ -14,12 +14,12 @@
 #define BIO_H
 
 #include <functional>
-#include <string>
 #include <memory>
+#include <string>
 #include <unordered_map>
 #include <vector>
-#include "bio_cache_statistics.h"
 #include "bio_c.h"
+#include "bio_cache_statistics.h"
 
 namespace ock {
 namespace bio {
@@ -71,7 +71,7 @@ public:
      * @return: return RETURN_CACHE_OK mean success, others, return non-zero value
      */
     CResult Put(const char *key, const char *value, uint64_t length, const ObjLocation &location,
-    const char *session = nullptr);
+                const char *session = nullptr);
 
     /**
      * @brief: Get value
@@ -85,7 +85,7 @@ public:
      * @return: return RETURN_CACHE_OK mean success, others, return non-zero value
      */
     CResult Get(const char *key, uint64_t offset, uint64_t length, const ObjLocation &location, char *value,
-        uint64_t &realLength);
+                uint64_t &realLength);
 
     /**
      * @brief: Batch Get value
@@ -101,8 +101,7 @@ public:
      * @return: return RETURN_CACHE_OK mean success, others, return non-zero value
      */
     CResult BatchGet(const char **keys, const uint32_t count, uint64_t *offsets, uint64_t *lengths,
-                     ObjLocation *locations, uintptr_t *valueAddrs,
-                     uint64_t *realLengths, int32_t *results);
+                     ObjLocation *locations, uintptr_t *valueAddrs, uint64_t *realLengths, int32_t *results);
 
     /**
      * @brief: release the address returned by batchget.
@@ -174,8 +173,7 @@ public:
      * @param[out]: stat: object stat info
      * @return: return RETURN_CACHE_OK mean success, others, return non-zero value
      */
-    CResult Stat(const char *key, const ObjLocation &location, ObjStat &stat,
-    char *session = nullptr);
+    CResult Stat(const char *key, const ObjLocation &location, ObjStat &stat, char *session = nullptr);
 
     /**
      * @brief: Get multiple object stat information in standalone mode
@@ -187,7 +185,7 @@ public:
      * @return: return RET_CACHE_OK when the batch is processed, others return a batch-level error
      */
     CResult BatchStat(const char **keys, ObjLocation *locations, uint32_t count, BatchObjStat *stats,
-    char *const *sessions = nullptr);
+                      char *const *sessions = nullptr);
 
     /**
      * @brief: Batch exist object
@@ -215,7 +213,7 @@ public:
      */
     CResult NotifyUpdatePrepare();
 
-     /**
+    /**
      * @brief: Notify prepare for update
      *
      * @return: return RETURN_CACHE_OK mean success, others, return non-zero value
@@ -252,10 +250,12 @@ public:
      * @return: return RETURN_CACHE_OK mean success, others, return non-zero value
      */
     CResult AsyncPut(const char *key, const char *value, uint64_t length, const ObjLocation &location,
-        AsyncPutParam &param);
+                     AsyncPutParam &param);
 
     Bio(uint64_t id, AffinityStrategy affinity, WriteStrategy strategy)
-        : mTenantId(id), mAffinity(affinity), mStrategy(strategy){};
+        : mTenantId(id),
+          mAffinity(affinity),
+          mStrategy(strategy){};
 
     ~Bio() = default;
 
@@ -337,6 +337,6 @@ public:
      */
     static void DestroyCache(uint64_t tenantId);
 };
-}
-}
+} // namespace bio
+} // namespace ock
 #endif

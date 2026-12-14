@@ -4,9 +4,9 @@
  * ubs-io is licensed under the Mulan PSL v2.
  */
 
+#include <unistd.h>
 #include <atomic>
 #include <sstream>
-#include <unistd.h>
 #include "test_common.h"
 #include "ubsio_kvc_log.h"
 
@@ -73,4 +73,4 @@ TEST_F(KvTest, LoggerAndFileDescriptorHelpersAreSafe)
     SafeCloseFd(descriptors[0]);
     close(descriptors[1]);
 }
-}
+} // namespace

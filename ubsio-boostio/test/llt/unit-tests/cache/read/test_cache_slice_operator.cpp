@@ -15,15 +15,15 @@
 #include <cstdint>
 #include <cstring>
 #include <vector>
-#include "gtest/gtest.h"
 #include "cache_slice.h"
 #include "cache_slice_operator.h"
+#include "gtest/gtest.h"
 
 using namespace ock::bio;
 
 namespace {
 SlicePtr MakeSlice(std::vector<char> &buffer, const std::vector<std::pair<uint32_t, uint32_t>> &ranges,
-    FlowType flowType = FLOW_MEMORY)
+                   FlowType flowType = FLOW_MEMORY)
 {
     std::vector<FlowAddr> addrs;
     uint64_t length = 0;
@@ -40,14 +40,14 @@ SlicePtr MakeDiskSlice(uint64_t length, uint64_t chunkId = 1)
     addrs.emplace_back(chunkId, 0, length);
     return MakeRef<Slice>(length, addrs, FLOW_DISK);
 }
-}
+} // namespace
 
 TEST(TestCacheSliceOperator, CopyMemoryToMemoryAcrossDifferentSegments)
 {
-    std::vector<char> source{ '0', 'a', 'b', 'c', 'd', 'e', 'f', '9' };
+    std::vector<char> source{'0', 'a', 'b', 'c', 'd', 'e', 'f', '9'};
     std::vector<char> target(10, '-');
-    auto from = MakeSlice(source, { { 1, 2 }, { 3, 4 } });
-    auto to = MakeSlice(target, { { 2, 1 }, { 3, 3 }, { 6, 2 } });
+    auto from = MakeSlice(source, {{1, 2}, {3, 4}});
+    auto to = MakeSlice(target, {{2, 1}, {3, 3}, {6, 2}});
 
     CacheSliceOperator op;
     ASSERT_EQ(op.Copy(from, to), BIO_OK);
@@ -60,15 +60,15 @@ TEST(TestCacheSliceOperator, CopyMemoryToMemoryAcrossDifferentSegments)
     EXPECT_EQ(op.Copy(from, SlicePtr()), BIO_INVALID_PARAM);
 
     std::vector<char> shortBuffer(5, 0);
-    auto shortSlice = MakeSlice(shortBuffer, { { 0, 5 } });
+    auto shortSlice = MakeSlice(shortBuffer, {{0, 5}});
     EXPECT_EQ(op.Copy(from, shortSlice), BIO_INVALID_PARAM);
 }
 
 TEST(TestCacheSliceOperator, CopyCharacterBufferToAndFromSegmentedMemory)
 {
-    const std::array<char, 7> input{ 'A', 'B', 'C', 'D', 'E', 'F', 'G' };
+    const std::array<char, 7> input{'A', 'B', 'C', 'D', 'E', 'F', 'G'};
     std::vector<char> storage(12, '.');
-    auto slice = MakeSlice(storage, { { 1, 3 }, { 6, 4 } });
+    auto slice = MakeSlice(storage, {{1, 3}, {6, 4}});
     CacheSliceOperator op;
 
     ASSERT_EQ(op.Copy(input.data(), slice), BIO_OK);
@@ -89,7 +89,7 @@ TEST(TestCacheSliceOperator, CopyCharacterBufferToAndFromSegmentedMemory)
 TEST(TestCacheSliceOperator, CopyCharacterRangeHandlesBoundaries)
 {
     std::vector<char> storage(12, '.');
-    auto slice = MakeSlice(storage, { { 0, 3 }, { 4, 4 }, { 9, 3 } });
+    auto slice = MakeSlice(storage, {{0, 3}, {4, 4}, {9, 3}});
     CacheSliceOperator op;
 
     ASSERT_EQ(op.Copy("WXYZ", 2, 4, slice), BIO_OK);
@@ -106,7 +106,7 @@ TEST(TestCacheSliceOperator, CopyCharacterRangeHandlesBoundaries)
 TEST(TestCacheSliceOperator, GetPartialSliceSpansAddressBoundaries)
 {
     std::vector<char> storage(24, 0);
-    auto whole = MakeSlice(storage, { { 1, 4 }, { 8, 5 }, { 16, 3 } });
+    auto whole = MakeSlice(storage, {{1, 4}, {8, 5}, {16, 3}});
     CacheSliceOperator op;
     SlicePtr partial;
 
@@ -131,7 +131,7 @@ TEST(TestCacheSliceOperator, GetPartialSliceSpansAddressBoundaries)
 TEST(TestCacheSliceOperator, RejectsUnsupportedDiskCopiesAndDetectsBatchCandidates)
 {
     std::vector<char> memory(8, 0);
-    auto memorySlice = MakeSlice(memory, { { 0, 8 } });
+    auto memorySlice = MakeSlice(memory, {{0, 8}});
     auto disk = MakeDiskSlice(8, 11);
     auto otherDisk = MakeDiskSlice(8, 12);
     CacheSliceOperator op;

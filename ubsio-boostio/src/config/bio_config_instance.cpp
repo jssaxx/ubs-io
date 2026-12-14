@@ -10,21 +10,21 @@
  * See the Mulan PSL v2 for more details.
  */
 
-#include <algorithm>
-#include <cerrno>
-#include <cstdlib>
-#include <cstdio>
-#include <cstring>
+#include "bio_config_instance.h"
 #include <fcntl.h>
-#include <set>
-#include <sstream>
 #include <sys/file.h>
 #include <sys/stat.h>
 #include <unistd.h>
-#include "bio_log.h"
-#include "bio_ip_util.h"
+#include <algorithm>
+#include <cerrno>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <set>
+#include <sstream>
 #include "bio_file_util.h"
-#include "bio_config_instance.h"
+#include "bio_ip_util.h"
+#include "bio_log.h"
 
 namespace ock {
 namespace bio {
@@ -68,9 +68,9 @@ void BioConfig::LoadDefaultConf()
     /* load net config for cm */
     /* don't allow empty */
     AddIntConf(NET_RECV_REQUEST_HANDLE_THREAD_NUM,
-        VIntRange::Create(NET_RECV_REQUEST_HANDLE_THREAD_NUM.first, NO_8, NO_512));
+               VIntRange::Create(NET_RECV_REQUEST_HANDLE_THREAD_NUM.first, NO_8, NO_512));
     AddIntConf(NET_RECV_REQUEST_HANDLE_QUEUE_SIZE,
-        VIntRange::Create(NET_RECV_REQUEST_HANDLE_QUEUE_SIZE.first, NO_1024, NO_65535));
+               VIntRange::Create(NET_RECV_REQUEST_HANDLE_QUEUE_SIZE.first, NO_1024, NO_65535));
 
     /* load log info */
     AddStrConf(LOG_LEVEL, VStrEnum::Create(LOG_LEVEL.first, "error||warn||info||debug||trace"));
@@ -80,8 +80,7 @@ void BioConfig::LoadDefaultConf()
     AddIntConf(SDK_MEM_CAPACITY_SIZE_MB, VIntRange::Create(SDK_MEM_CAPACITY_SIZE_MB.first, NO_U64_0, NO_4194304));
     AddStrConf(DISK_CONF_PATH);
     AddStrConf(BDM_IO_ENGINE, VStrEnum::Create(BDM_IO_ENGINE.first, "sync||io_uring"));
-    AddStrConf(BDM_IO_URING_SQPOLL_MODE,
-        VStrEnum::Create(BDM_IO_URING_SQPOLL_MODE.first, "auto||required||disabled"));
+    AddStrConf(BDM_IO_URING_SQPOLL_MODE, VStrEnum::Create(BDM_IO_URING_SQPOLL_MODE.first, "auto||required||disabled"));
     AddIntConf(BDM_SYNC_WORKER_NUM, VIntRange::Create(BDM_SYNC_WORKER_NUM.first, NO_1, NO_64));
     AddIntConf(STANDALONE_DEVICE_COUNT, VIntRange::Create(STANDALONE_DEVICE_COUNT.first, 0, DEVICE_SIZE));
     AddStrConf(STANDALONE_FORCE_NEW_DISK, VStrBoolRange::Create(STANDALONE_FORCE_NEW_DISK.first));
@@ -108,16 +107,12 @@ void BioConfig::LoadDefaultConf()
     AddIntConf(WORK_NET_TIMEOUT, VIntRange::Create(WORK_NET_TIMEOUT.first, NO_16, NO_128));
     AddIntConf(BATCH_GET_THREAD_NUM, VIntRange::Create(BATCH_GET_THREAD_NUM.first, NO_8, NO_512));
     AddIntConf(BDM_BATCH_READ_WINDOW_KEYS, VIntRange::Create(BDM_BATCH_READ_WINDOW_KEYS.first, NO_1, NO_1024));
-    AddIntConf(BDM_BATCH_READ_WINDOW_BYTES_MB,
-        VIntRange::Create(BDM_BATCH_READ_WINDOW_BYTES_MB.first, NO_1, NO_1024));
-    AddIntConf(BATCH_READ_PIPELINE_DEPTH,
-        VIntRange::Create(BATCH_READ_PIPELINE_DEPTH.first, NO_1, NO_64));
-    AddIntConf(BATCH_READ_COPY_WORKERS,
-        VIntRange::Create(BATCH_READ_COPY_WORKERS.first, NO_1, NO_64));
-    AddIntConf(BDM_BATCH_READ_TEMP_POOL_MB,
-        VIntRange::Create(BDM_BATCH_READ_TEMP_POOL_MB.first, 0, NO_65535));
+    AddIntConf(BDM_BATCH_READ_WINDOW_BYTES_MB, VIntRange::Create(BDM_BATCH_READ_WINDOW_BYTES_MB.first, NO_1, NO_1024));
+    AddIntConf(BATCH_READ_PIPELINE_DEPTH, VIntRange::Create(BATCH_READ_PIPELINE_DEPTH.first, NO_1, NO_64));
+    AddIntConf(BATCH_READ_COPY_WORKERS, VIntRange::Create(BATCH_READ_COPY_WORKERS.first, NO_1, NO_64));
+    AddIntConf(BDM_BATCH_READ_TEMP_POOL_MB, VIntRange::Create(BDM_BATCH_READ_TEMP_POOL_MB.first, 0, NO_65535));
     AddStrConf(BATCH_READ_STANDALONE_USE_SCRATCH_POOL,
-        VStrBoolRange::Create(BATCH_READ_STANDALONE_USE_SCRATCH_POOL.first));
+               VStrBoolRange::Create(BATCH_READ_STANDALONE_USE_SCRATCH_POOL.first));
 
     /* load cluster manager config */
     AddIntConf(CM_INITIAL_NODE_NUM, VIntRange::Create(CM_INITIAL_NODE_NUM.first, NO_1, NO_256));
@@ -129,7 +124,7 @@ void BioConfig::LoadDefaultConf()
 
     /* load underfs config */
     AddStrConf(UNDERFS_FILE_SYSTEM_TYPE,
-        VStrEnum::Create(UNDERFS_FILE_SYSTEM_TYPE.first, "ceph||hdfs||local||shared||none"));
+               VStrEnum::Create(UNDERFS_FILE_SYSTEM_TYPE.first, "ceph||hdfs||local||shared||none"));
     AddStrConf(UNDERFS_CEPH_CFG_PATH);
     AddStrConf(UNDERFS_CEPH_CLUSTER, VStrNotNull::Create(UNDERFS_CEPH_CLUSTER.first));
     AddStrConf(UNDERFS_CEPH_USER, VStrNotNull::Create(UNDERFS_CEPH_USER.first));
@@ -139,8 +134,7 @@ void BioConfig::LoadDefaultConf()
     AddStrConf(UNDERFS_ROOT_PATH);
     AddStrConf(UNDERFS_EVICTION_POLICY, VStrEnum::Create(UNDERFS_EVICTION_POLICY.first, "lru"));
     AddIntConf(UNDERFS_CHECK_INTERVAL, VIntRange::Create(UNDERFS_CHECK_INTERVAL.first, 1, 3600));
-    AddIntConf(UNDERFS_BATCH_READ_WORKER_NUM,
-        VIntRange::Create(UNDERFS_BATCH_READ_WORKER_NUM.first, NO_1, NO_64));
+    AddIntConf(UNDERFS_BATCH_READ_WORKER_NUM, VIntRange::Create(UNDERFS_BATCH_READ_WORKER_NUM.first, NO_1, NO_64));
 
     /* load net config for security */
     AddStrConf(NET_TLS_ENABLE_SWITCH, VStrBoolRange::Create(NET_TLS_ENABLE_SWITCH.first));
@@ -208,9 +202,9 @@ BResult BioConfig::AutoConfigNet(const ConfigurationPtr &conf)
     mNetConfig.decrypterLibPath = conf->GetStr(NET_TLS_SERVER_DECRYPTER_PATH.first);
     mNetConfig.opensslLibDir = conf->GetStr(NET_TLS_SERVER_SSL_LIB_DIR.first);
     if (mNetConfig.enableTls) {
-        bool checkCaPath = FileUtil::CanonicalPath(mNetConfig.tlsCaCertPath)
-                           && FileUtil::CanonicalPath(mNetConfig.tlsServerCertPath)
-                           && FileUtil::CanonicalPath(mNetConfig.tlsServerKeyPath);
+        bool checkCaPath = FileUtil::CanonicalPath(mNetConfig.tlsCaCertPath) &&
+                           FileUtil::CanonicalPath(mNetConfig.tlsServerCertPath) &&
+                           FileUtil::CanonicalPath(mNetConfig.tlsServerKeyPath);
         if (!checkCaPath) {
             BIO_LOG_STD_ERR("Invalid ca path.");
             return BIO_ERR;
@@ -329,15 +323,13 @@ BResult BioConfig::AutoConfigDaemonCache(const ConfigurationPtr &conf)
     mDaemonConfig.workNetTimeOut = static_cast<uint32_t>(conf->GetInt(WORK_NET_TIMEOUT.first));
     mDaemonConfig.batchGetThreadNum = static_cast<uint32_t>(conf->GetInt(BATCH_GET_THREAD_NUM.first));
     mDaemonConfig.bdmBatchReadWindowKeys = static_cast<uint32_t>(conf->GetInt(BDM_BATCH_READ_WINDOW_KEYS.first));
-    mDaemonConfig.bdmBatchReadWindowBytesMb =
-        static_cast<uint32_t>(conf->GetInt(BDM_BATCH_READ_WINDOW_BYTES_MB.first));
+    mDaemonConfig.bdmBatchReadWindowBytesMb = static_cast<uint32_t>(conf->GetInt(BDM_BATCH_READ_WINDOW_BYTES_MB.first));
     mDaemonConfig.batchReadPipelineDepth = static_cast<uint32_t>(conf->GetInt(BATCH_READ_PIPELINE_DEPTH.first));
     mDaemonConfig.batchReadCopyWorkers = static_cast<uint32_t>(conf->GetInt(BATCH_READ_COPY_WORKERS.first));
     mDaemonConfig.bdmBatchReadTempPoolMb = static_cast<uint32_t>(conf->GetInt(BDM_BATCH_READ_TEMP_POOL_MB.first));
-    mDaemonConfig.batchReadStandaloneUseScratchPool =
-        conf->GetStr(BATCH_READ_STANDALONE_USE_SCRATCH_POOL.first) == "true";
-    mDaemonConfig.underFsBatchReadWorkerNum =
-        static_cast<uint32_t>(conf->GetInt(UNDERFS_BATCH_READ_WORKER_NUM.first));
+    mDaemonConfig.batchReadStandaloneUseScratchPool = conf->GetStr(BATCH_READ_STANDALONE_USE_SCRATCH_POOL.first) ==
+                                                      "true";
+    mDaemonConfig.underFsBatchReadWorkerNum = static_cast<uint32_t>(conf->GetInt(UNDERFS_BATCH_READ_WORKER_NUM.first));
 
     mDaemonConfig.segment = static_cast<uint32_t>(conf->GetInt(SEGMENT_SIZE_MB.first) * MB_SIZE);
     mDaemonConfig.sdkPoolSize = static_cast<uint64_t>(conf->GetInt(SDK_MEM_CAPACITY_SIZE_MB.first) * MB_SIZE);
@@ -355,8 +347,8 @@ BResult BioConfig::AutoConfigDaemonCache(const ConfigurationPtr &conf)
 
     uint64_t sysFreeMemCap = GetSysFreeMemCap();
     if (mDaemonConfig.memCap > sysFreeMemCap) {
-        BIO_LOG_STD_ERR("Failed to set mem cap " << mDaemonConfig.memCap <<
-            ", over system free mem cap " << sysFreeMemCap);
+        BIO_LOG_STD_ERR("Failed to set mem cap " << mDaemonConfig.memCap << ", over system free mem cap "
+                                                 << sysFreeMemCap);
         return BIO_ERR;
     }
     mDaemonConfig.wcacheMemEvictLevel = static_cast<uint64_t>(conf->GetInt(WCACHE_EVICT_WATER_LEVEL.first));
@@ -388,8 +380,8 @@ BResult BioConfig::AutoConfigDaemonCache(const ConfigurationPtr &conf)
 
 BResult BioConfig::AutoConfigQos(const ConfigurationPtr &conf)
 {
-    mDaemonConfig.qosWaterLevel = std::min<uint32_t>(
-        static_cast<uint32_t>(conf->GetInt(BIO_CACHE_QOS_WATER_LEVEL.first)), QOS_MAX_WATER_LEVEL);
+    mDaemonConfig.qosWaterLevel =
+        std::min<uint32_t>(static_cast<uint32_t>(conf->GetInt(BIO_CACHE_QOS_WATER_LEVEL.first)), QOS_MAX_WATER_LEVEL);
     mQosEvictWaterLevelLimit = NO_100;
     if (!mDaemonConfig.enableQos) {
         return BIO_OK;
@@ -404,8 +396,9 @@ BResult BioConfig::AutoConfigQos(const ConfigurationPtr &conf)
         // 1% covers the metadata of the intended roughly 100 KiB and larger objects.
         const uint64_t reserved = (NO_4 * ptCount + 1) * segment + (capacity + NO_100 - 1) / NO_100;
         if (capacity <= reserved) {
-            BIO_LOG_STD_ERR("Standalone QoS memory budget cannot fit, wcacheCapacity:" << capacity <<
-                ", ptCount:" << ptCount << ", segment:" << segment << ", reserved:" << reserved << ".");
+            BIO_LOG_STD_ERR("Standalone QoS memory budget cannot fit, wcacheCapacity:"
+                            << capacity << ", ptCount:" << ptCount << ", segment:" << segment
+                            << ", reserved:" << reserved << ".");
             return BIO_INVALID_PARAM;
         }
         const uint64_t capacityLevel = (capacity - reserved) * NO_100 / capacity;
@@ -414,15 +407,14 @@ BResult BioConfig::AutoConfigQos(const ConfigurationPtr &conf)
         // Match the 128 MiB quota retry floor and allow one object up to 16 MiB plus rounding.
         const uint64_t refillMargin = (NO_128 + NO_16) * MB_SIZE + segment;
         if (quota < refillMargin) {
-            BIO_LOG_STD_ERR("Standalone QoS refill budget cannot fit, wcacheCapacity:" << capacity <<
-                ", ptCount:" << ptCount << ", qosWaterLevel:" << mDaemonConfig.qosWaterLevel <<
-                ", quota:" << quota << ", required:" << refillMargin << ".");
+            BIO_LOG_STD_ERR("Standalone QoS refill budget cannot fit, wcacheCapacity:"
+                            << capacity << ", ptCount:" << ptCount << ", qosWaterLevel:" << mDaemonConfig.qosWaterLevel
+                            << ", quota:" << quota << ", required:" << refillMargin << ".");
             return BIO_INVALID_PARAM;
         }
         mQosEvictWaterLevelLimit = (quota - refillMargin) * NO_100 / capacity;
     }
-    const uint64_t percentLimit = mDaemonConfig.qosWaterLevel > NO_5 ?
-        mDaemonConfig.qosWaterLevel - NO_5 : 0;
+    const uint64_t percentLimit = mDaemonConfig.qosWaterLevel > NO_5 ? mDaemonConfig.qosWaterLevel - NO_5 : 0;
     mQosEvictWaterLevelLimit = std::min(mQosEvictWaterLevelLimit, percentLimit);
     mDaemonConfig.wcacheMemEvictLevel = std::min(mDaemonConfig.wcacheMemEvictLevel, mQosEvictWaterLevelLimit);
     return BIO_OK;
@@ -442,14 +434,14 @@ BResult BioConfig::AutoConfigDaemonDisk(const ConfigurationPtr &conf)
 
     StrUtil::Split(diskMask, ":", mDaemonConfig.diskList);
     if (mDaemonConfig.diskList.size() > DISK_PATH_CONFIG_MAX_NUM) {
-        BIO_LOG_STD_ERR("Failed to split disk path, number of paths cannot exceed " <<
-            DISK_PATH_CONFIG_MAX_NUM << ". " << diskMask);
+        BIO_LOG_STD_ERR("Failed to split disk path, number of paths cannot exceed " << DISK_PATH_CONFIG_MAX_NUM << ". "
+                                                                                    << diskMask);
         return BIO_ERR;
     }
     bool useStandaloneVirtualDisks = mStandaloneMode && mDaemonConfig.standaloneDeviceCount != 0;
     if (useStandaloneVirtualDisks && mDaemonConfig.diskList.size() > DEVICE_SIZE) {
-        BIO_LOG_STD_ERR("Standalone virtual disk path num limit:" << DEVICE_SIZE << ", input:" <<
-            mDaemonConfig.diskList.size() << ".");
+        BIO_LOG_STD_ERR("Standalone virtual disk path num limit:" << DEVICE_SIZE << ", input:"
+                                                                  << mDaemonConfig.diskList.size() << ".");
         return BIO_ERR;
     }
 
@@ -465,13 +457,16 @@ BResult BioConfig::AutoConfigDaemonDisk(const ConfigurationPtr &conf)
             return BIO_ERR;
         }
         if (useStandaloneVirtualDisks) {
-            struct stat diskStat {};
+            struct stat diskStat {
+            };
             if (stat(diskPath.c_str(), &diskStat) != 0) {
                 int32_t statError = errno;
-                BIO_LOG_STD_ERR("UBSIO initial block-device metadata access failed, path:" << diskPath <<
-                    ", operation:stat, errno:" << statError << ", reason:" << std::strerror(statError) <<
-                    ". Possible causes: the device path disappeared or is not visible in the current mount namespace, "
-                    "path traversal/stat permission is denied, or an LSM policy blocks metadata access.");
+                BIO_LOG_STD_ERR(
+                    "UBSIO initial block-device metadata access failed, path:"
+                    << diskPath << ", operation:stat, errno:" << statError << ", reason:" << std::strerror(statError)
+                    << ". Possible causes: the device path disappeared or is not visible in the current mount "
+                       "namespace, "
+                       "path traversal/stat permission is denied, or an LSM policy blocks metadata access.");
                 return BIO_ERR;
             }
             if (!virtualDiskIds.insert(diskStat.st_rdev).second) {
@@ -482,16 +477,16 @@ BResult BioConfig::AutoConfigDaemonDisk(const ConfigurationPtr &conf)
 
         std::string failedOperation;
         int32_t capacityProbeError = 0;
-        int64_t diskCapacity =
-            FileUtil::GetDiskCapacityWithDiagnostics(diskPath, failedOperation, capacityProbeError);
+        int64_t diskCapacity = FileUtil::GetDiskCapacityWithDiagnostics(diskPath, failedOperation, capacityProbeError);
         if (useStandaloneVirtualDisks && diskCapacity <= 0) {
-            BIO_LOG_STD_ERR("UBSIO initial raw block-device capacity probe failed, path:" << diskPath <<
-                ", operation:" << (failedOperation.empty() ? "capacity-validation" : failedOperation) <<
-                ", errno:" << capacityProbeError << ", reason:" <<
-                (capacityProbeError == 0 ? "device returned a zero capacity" : std::strerror(capacityProbeError)) <<
-                ". The probe requires open(O_RDWR|O_SYNC) followed by lseek(SEEK_END). Possible causes: missing "
-                "read/write permission, container devices-cgroup or runtime device-policy denial, LSM denial, a "
-                "read-only/not-exposed/removed device, or a device that does not support seek.");
+            BIO_LOG_STD_ERR(
+                "UBSIO initial raw block-device capacity probe failed, path:"
+                << diskPath << ", operation:" << (failedOperation.empty() ? "capacity-validation" : failedOperation)
+                << ", errno:" << capacityProbeError << ", reason:"
+                << (capacityProbeError == 0 ? "device returned a zero capacity" : std::strerror(capacityProbeError))
+                << ". The probe requires open(O_RDWR|O_SYNC) followed by lseek(SEEK_END). Possible causes: missing "
+                   "read/write permission, container devices-cgroup or runtime device-policy denial, LSM denial, a "
+                   "read-only/not-exposed/removed device, or a device that does not support seek.");
             return BIO_ERR;
         }
         mDaemonConfig.diskCaps.emplace_back(diskCapacity);
@@ -505,14 +500,15 @@ BResult BioConfig::AutoConfigDaemonDisk(const ConfigurationPtr &conf)
     }
 
     if (mDaemonConfig.diskCaps.size() > DISK_PATH_CONFIG_MAX_NUM) {
-        BIO_LOG_STD_ERR("Disk path num limit:" << DISK_PATH_CONFIG_MAX_NUM <<
-            ", input:" << mDaemonConfig.diskCaps.size());
+        BIO_LOG_STD_ERR("Disk path num limit:" << DISK_PATH_CONFIG_MAX_NUM
+                                               << ", input:" << mDaemonConfig.diskCaps.size());
         return BIO_ERR;
     }
 
     if (mDaemonConfig.diskPhysicalCaps.size() != mDaemonConfig.diskList.size()) {
-        BIO_LOG_STD_ERR("Standalone physical disk capacity config is inconsistent, disk path num:" <<
-            mDaemonConfig.diskList.size() << ", physical cap num:" << mDaemonConfig.diskPhysicalCaps.size() << ".");
+        BIO_LOG_STD_ERR("Standalone physical disk capacity config is inconsistent, disk path num:"
+                        << mDaemonConfig.diskList.size()
+                        << ", physical cap num:" << mDaemonConfig.diskPhysicalCaps.size() << ".");
         return BIO_ERR;
     }
 
@@ -602,8 +598,8 @@ void BioConfig::BakFileProcess(const std::string &configPath)
 
     // 3、同目录 rename 原子替换旧配置；目标不存在时同样成立。
     if (!FileUtil::RenameFile(bakConfPath, currentConfigPath)) {
-        BIO_LOG_STD_ERR("Replace config with committed backup failed, bak:" << bakConfPath <<
-            ", config:" << currentConfigPath << ".");
+        BIO_LOG_STD_ERR("Replace config with committed backup failed, bak:" << bakConfPath
+                                                                            << ", config:" << currentConfigPath << ".");
         return;
     }
     if (!FileUtil::SyncDir(homePath)) {
@@ -719,19 +715,21 @@ BResult BioConfig::SelectStandaloneDiskByDeviceInfo()
 
     uint16_t diskNum = static_cast<uint16_t>(mDaemonConfig.diskList.size());
     if (diskNum == 0 || !mStandaloneDeviceInfo.configured) {
-        LOG_ERROR("Invalid standalone config, diskNum:" << diskNum <<
-            ", deviceConfigured:" << mStandaloneDeviceInfo.configured <<
-            ". Standalone mode requires cache disks and BioSetStandaloneDevice before BioInitialize(STANDALONE).");
+        LOG_ERROR(
+            "Invalid standalone config, diskNum:"
+            << diskNum << ", deviceConfigured:" << mStandaloneDeviceInfo.configured
+            << ". Standalone mode requires cache disks and BioSetStandaloneDevice before BioInitialize(STANDALONE).");
         return BIO_INVALID_PARAM;
     }
     if (mDaemonConfig.diskCaps.size() != mDaemonConfig.diskList.size()) {
-        LOG_ERROR("Standalone disk config is inconsistent, disk path num:" << mDaemonConfig.diskList.size() <<
-            ", disk cap num:" << mDaemonConfig.diskCaps.size() << ".");
+        LOG_ERROR("Standalone disk config is inconsistent, disk path num:"
+                  << mDaemonConfig.diskList.size() << ", disk cap num:" << mDaemonConfig.diskCaps.size() << ".");
         return BIO_ERR;
     }
     if (mDaemonConfig.diskPhysicalCaps.size() != mDaemonConfig.diskList.size()) {
-        LOG_ERROR("Standalone physical disk config is inconsistent, disk path num:" << mDaemonConfig.diskList.size() <<
-            ", physical cap num:" << mDaemonConfig.diskPhysicalCaps.size() << ".");
+        LOG_ERROR("Standalone physical disk config is inconsistent, disk path num:"
+                  << mDaemonConfig.diskList.size() << ", physical cap num:" << mDaemonConfig.diskPhysicalCaps.size()
+                  << ".");
         return BIO_ERR;
     }
 
@@ -743,21 +741,22 @@ BResult BioConfig::SelectStandaloneVirtualDisks(uint16_t diskNum)
     uint32_t deviceCount = mDaemonConfig.standaloneDeviceCount;
     if (deviceCount == 0 || deviceCount > DEVICE_SIZE || mStandaloneDeviceInfo.deviceId >= deviceCount ||
         diskNum > DEVICE_SIZE) {
-        LOG_ERROR("Invalid standalone virtual disk input, deviceId:" << mStandaloneDeviceInfo.deviceId <<
-            ", deviceCount:" << deviceCount << ", diskPathNum:" << diskNum << ".");
+        LOG_ERROR("Invalid standalone virtual disk input, deviceId:" << mStandaloneDeviceInfo.deviceId
+                                                                     << ", deviceCount:" << deviceCount
+                                                                     << ", diskPathNum:" << diskNum << ".");
         return BIO_INVALID_PARAM;
     }
 
     for (uint32_t diskIndex = 0; diskIndex < mDaemonConfig.diskCaps.size(); ++diskIndex) {
         if (mDaemonConfig.diskCaps[diskIndex] <= 0) {
-            LOG_ERROR("Invalid standalone virtual disk capacity, diskIndex:" << diskIndex << ", cap:" <<
-                mDaemonConfig.diskCaps[diskIndex] << ".");
+            LOG_ERROR("Invalid standalone virtual disk capacity, diskIndex:"
+                      << diskIndex << ", cap:" << mDaemonConfig.diskCaps[diskIndex] << ".");
             return BIO_INVALID_PARAM;
         }
     }
 
-    LOG_INFO("Standalone uses virtual disk regions, deviceId:" << mStandaloneDeviceInfo.deviceId <<
-        ", deviceCount:" << deviceCount << ", blockDeviceNum:" << diskNum << ".");
+    LOG_INFO("Standalone uses virtual disk regions, deviceId:" << mStandaloneDeviceInfo.deviceId << ", deviceCount:"
+                                                               << deviceCount << ", blockDeviceNum:" << diskNum << ".");
     return BIO_OK;
 }
 
@@ -773,8 +772,8 @@ BResult BioConfig::LockDiskConfig()
 
     int32_t fd = open(mConfigLockPath.c_str(), O_CREAT | O_RDWR | O_CLOEXEC, S_IRUSR | S_IWUSR);
     if (fd < 0) {
-        LOG_ERROR("Open disk config lock failed, path:" << mConfigLockPath << ", errno:" << errno <<
-            ", reason:" << strerror(errno) << ".");
+        LOG_ERROR("Open disk config lock failed, path:" << mConfigLockPath << ", errno:" << errno
+                                                        << ", reason:" << strerror(errno) << ".");
         return BIO_INNER_ERR;
     }
     int32_t ret;
@@ -782,8 +781,8 @@ BResult BioConfig::LockDiskConfig()
         ret = flock(fd, LOCK_EX);
     } while (ret != 0 && errno == EINTR);
     if (ret != 0) {
-        LOG_ERROR("Lock disk config failed, path:" << mConfigLockPath << ", errno:" << errno <<
-            ", reason:" << strerror(errno) << ".");
+        LOG_ERROR("Lock disk config failed, path:" << mConfigLockPath << ", errno:" << errno
+                                                   << ", reason:" << strerror(errno) << ".");
         close(fd);
         return BIO_INNER_ERR;
     }
@@ -797,8 +796,8 @@ void BioConfig::UnlockDiskConfig()
         return;
     }
     if (flock(mDiskConfigLockFd, LOCK_UN) != 0) {
-        LOG_WARN("Unlock disk config failed, path:" << mConfigLockPath << ", errno:" << errno <<
-            ", reason:" << strerror(errno) << ".");
+        LOG_WARN("Unlock disk config failed, path:" << mConfigLockPath << ", errno:" << errno
+                                                    << ", reason:" << strerror(errno) << ".");
     }
     close(mDiskConfigLockFd);
     mDiskConfigLockFd = -1;
@@ -867,8 +866,8 @@ BResult BioConfig::CommitDiskConfBak()
     LOG_DEBUG("Start to commit disk config backup.");
     auto ret = FileUtil::RenameFile(mConfigBakInitPath, mConfigBakPath);
     if (UNLIKELY(!ret)) {
-        LOG_ERROR("Promote prepared disk config backup failed, init:" << mConfigBakInitPath <<
-            ", bak:" << mConfigBakPath << ".");
+        LOG_ERROR("Promote prepared disk config backup failed, init:" << mConfigBakInitPath
+                                                                      << ", bak:" << mConfigBakPath << ".");
         return BIO_INNER_ERR;
     }
 
@@ -975,7 +974,7 @@ BResult BioConfig::GetConfigInfo(BioConfigInfo &info, uint32_t localFileSlotInde
     result.fields = info.fields;
     if ((info.fields & BIO_CONFIG_NDS_ENABLED) != 0) {
         result.ndsEnabled = mStandaloneMode && mDaemonConfig.ndsEnabled && !mDaemonConfig.hasDiskCache &&
-            mUnderFsConfig.underFsType == BIO_UNDERFS_LOCAL;
+                            mUnderFsConfig.underFsType == BIO_UNDERFS_LOCAL;
         if (result.ndsEnabled && localFileSlotIndex < DEVICE_SIZE) {
             result.localFileSlot = static_cast<uint8_t>(localFileSlotIndex + 1);
         }
@@ -1002,16 +1001,17 @@ void BioConfig::DumpToLog()
 
     const auto configuredQosLevel = static_cast<uint32_t>(conf->GetInt(BIO_CACHE_QOS_WATER_LEVEL.first));
     if (mDaemonConfig.enableQos && mDaemonConfig.qosWaterLevel != configuredQosLevel) {
-        LOG_WARN("QoS write quota watermark adjusted, configured:" << configuredQosLevel <<
-            "%, effective:" << mDaemonConfig.qosWaterLevel << "%, standalone:" << mStandaloneMode <<
-            ", memCapacity:" << mDaemonConfig.memCap << ", writeRatio:" << mDaemonConfig.memWriteRatio <<
-            ", ptCount:" << mCmConfig.ptNum << ", segment:" << mDaemonConfig.segment << ".");
+        LOG_WARN("QoS write quota watermark adjusted, configured:"
+                 << configuredQosLevel << "%, effective:" << mDaemonConfig.qosWaterLevel
+                 << "%, standalone:" << mStandaloneMode << ", memCapacity:" << mDaemonConfig.memCap
+                 << ", writeRatio:" << mDaemonConfig.memWriteRatio << ", ptCount:" << mCmConfig.ptNum
+                 << ", segment:" << mDaemonConfig.segment << ".");
     }
     const auto configuredEvictLevel = static_cast<uint64_t>(conf->GetInt(WCACHE_EVICT_WATER_LEVEL.first));
     if (mDaemonConfig.wcacheMemEvictLevel != configuredEvictLevel) {
-        LOG_WARN("Memory eviction watermark adjusted by cache mode and QoS settings, configured:" <<
-            configuredEvictLevel << "%, effective:" << mDaemonConfig.wcacheMemEvictLevel <<
-            "%, qosEnabled:" << mDaemonConfig.enableQos << ", qosWaterLevel:" << mDaemonConfig.qosWaterLevel << "%.");
+        LOG_WARN("Memory eviction watermark adjusted by cache mode and QoS settings, configured:"
+                 << configuredEvictLevel << "%, effective:" << mDaemonConfig.wcacheMemEvictLevel << "%, qosEnabled:"
+                 << mDaemonConfig.enableQos << ", qosWaterLevel:" << mDaemonConfig.qosWaterLevel << "%.");
     }
 
     std::lock_guard<std::mutex> guard(mMutex);
@@ -1058,5 +1058,5 @@ std::string BioConfig::ModifyConfigDiskReadWriteRatio(const std::string &ratios)
     LOG_INFO("config changed:mDaemonConfig.diskReadWriteRatio(GB), " << ori << " => " << ratios);
     return ori;
 }
-}
-}
+} // namespace bio
+} // namespace ock

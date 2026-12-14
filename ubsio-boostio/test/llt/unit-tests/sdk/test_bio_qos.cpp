@@ -10,6 +10,7 @@
  * See the Mulan PSL v2 for more details.
  */
 
+#include <pthread.h>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -24,18 +25,17 @@
 #include <thread>
 #include <unordered_map>
 #include <vector>
-#include <pthread.h>
 #include "gtest/gtest.h"
 #include "mockcpp/ApiHook.h"
 
 #define private public
 #define protected public
-#include "flow.h"
 #include "bio_client.h"
 #include "bio_client_agent.h"
 #include "bio_config_instance.h"
 #include "bio_qos.h"
 #include "cache_overload_ctrl.h"
+#include "flow.h"
 #undef private
 #undef protected
 
@@ -100,8 +100,8 @@ protected:
 
 TEST_F(TestBioQos, early_flow_failure_returns_quota_for_each_write_entry)
 {
-    MirrorClient::MirrorPut param{{0, LOCAL_AFFINITY, WRITE_BACK},
-        const_cast<char *>("quota-test"), nullptr, size, {}, 0};
+    MirrorClient::MirrorPut param{
+        {0, LOCAL_AFFINITY, WRITE_BACK}, const_cast<char *>("quota-test"), nullptr, size, {}, 0};
     Reserve();
     EXPECT_EQ(client->PutImpl(param, pt.ptId, pt), BIO_INNER_RETRY);
     EXPECT_EQ(quota->mQuotaMgr.at(0), credit);
@@ -116,8 +116,8 @@ TEST_F(TestBioQos, early_flow_failure_returns_quota_for_each_write_entry)
 
 TEST_F(TestBioQos, unavailable_copy_keeps_quota_after_flow_offset_allocation)
 {
-    MirrorClient::MirrorPut param{{0, LOCAL_AFFINITY, WRITE_BACK},
-        const_cast<char *>("quota-test"), nullptr, size, {}, 0};
+    MirrorClient::MirrorPut param{
+        {0, LOCAL_AFFINITY, WRITE_BACK}, const_cast<char *>("quota-test"), nullptr, size, {}, 0};
     MirrorClient::UpdateParams update{pt.ptId, pt.version, 99, false, 0, 0};
     ASSERT_EQ(client->Update(update), BIO_OK);
     // Earlier suites may stub Version(); use the same value as AllocPutOffset.
@@ -125,8 +125,8 @@ TEST_F(TestBioQos, unavailable_copy_keeps_quota_after_flow_offset_allocation)
     pt.copys[0].state = CM_COPY_DOWN;
     for (bool memFromServer : {false, true}) {
         Reserve();
-        ASSERT_EQ(client->AllocPutOffset(pt.ptId, pt.version, size, param.flowId,
-            param.flowOffset, param.flowIndex), BIO_OK);
+        ASSERT_EQ(client->AllocPutOffset(pt.ptId, pt.version, size, param.flowId, param.flowOffset, param.flowIndex),
+                  BIO_OK);
         const uint64_t expected = quota->mQuotaMgr.at(0);
         PutRequest req{};
         req.memFromServer = memFromServer;
@@ -134,8 +134,8 @@ TEST_F(TestBioQos, unavailable_copy_keeps_quota_after_flow_offset_allocation)
         EXPECT_EQ(quota->mQuotaMgr.at(0), expected);
 
         Reserve();
-        ASSERT_EQ(client->AllocPutOffset(pt.ptId, pt.version, size, param.flowId,
-            param.flowOffset, param.flowIndex), BIO_OK);
+        ASSERT_EQ(client->AllocPutOffset(pt.ptId, pt.version, size, param.flowId, param.flowOffset, param.flowIndex),
+                  BIO_OK);
         auto *asyncReq = reinterpret_cast<PutRequest *>(new uint8_t[sizeof(PutRequest)]());
         asyncReq->memFromServer = memFromServer;
         EXPECT_EQ(client->SendAsyncPutRequestImpl(pt, param, asyncReq, nullptr, nullptr), BIO_CHECK_PT_FAIL);
@@ -150,15 +150,15 @@ TEST_F(TestBioQos, failed_preparation_keeps_quota_when_a_later_range_is_already_
     MirrorClient::UpdateParams update{pt.ptId, pt.version, 99, false, 0, 0};
     ASSERT_EQ(client->Update(update), BIO_OK);
     pt.version = client->Query(pt.ptId)->Version();
-    MirrorClient::MirrorPut first{{0, LOCAL_AFFINITY, WRITE_BACK},
-        const_cast<char *>("quota-first"), nullptr, size, {}, 0};
+    MirrorClient::MirrorPut first{
+        {0, LOCAL_AFFINITY, WRITE_BACK}, const_cast<char *>("quota-first"), nullptr, size, {}, 0};
     MirrorClient::MirrorPut second = first;
     Reserve();
-    ASSERT_EQ(client->AllocPutOffset(pt.ptId, pt.version, size, first.flowId,
-        first.flowOffset, first.flowIndex), BIO_OK);
+    ASSERT_EQ(client->AllocPutOffset(pt.ptId, pt.version, size, first.flowId, first.flowOffset, first.flowIndex),
+              BIO_OK);
     Reserve();
-    ASSERT_EQ(client->AllocPutOffset(pt.ptId, pt.version, size, second.flowId,
-        second.flowOffset, second.flowIndex), BIO_OK);
+    ASSERT_EQ(client->AllocPutOffset(pt.ptId, pt.version, size, second.flowId, second.flowOffset, second.flowIndex),
+              BIO_OK);
     ASSERT_EQ(first.flowOffset, 0U);
     ASSERT_EQ(second.flowOffset, size);
 
@@ -174,7 +174,7 @@ TEST_F(TestBioQos, failed_preparation_keeps_quota_when_a_later_range_is_already_
     {
         auto allocate = static_cast<void *(*)(std::size_t, const std::nothrow_t &)>(&::operator new[]);
         mockcpp::ApiHook hook(reinterpret_cast<const void *>(allocate),
-            reinterpret_cast<const void *>(AllocatePutRequestForTest));
+                              reinterpret_cast<const void *>(AllocatePutRequestForTest));
         failPutRequestAllocation = true;
         ret = client->PrepareFromClient(pt, first, req);
         failPutRequestAllocation = false;
@@ -197,7 +197,10 @@ TEST_F(TestBioQos, queued_preload_owns_a_pt_snapshot)
     ASSERT_TRUE(quota->mQuotaAllocExecutor->Start());
     std::promise<void> entered, release, finished;
     auto released = release.get_future().share();
-    ASSERT_TRUE(quota->mQuotaAllocExecutor->Execute([&]() { entered.set_value(); released.wait(); }));
+    ASSERT_TRUE(quota->mQuotaAllocExecutor->Execute([&]() {
+        entered.set_value();
+        released.wait();
+    }));
     entered.get_future().wait();
 
     auto bioClient = BioClient::Instance();
@@ -392,9 +395,8 @@ protected:
 
     void CheckNextRequest()
     {
-        auto next = std::async(std::launch::async, [&]() {
-            return quota->AllocQuota("next", &pt, size, Monotonic::TimeSec());
-        });
+        auto next = std::async(std::launch::async,
+                               [&]() { return quota->AllocQuota("next", &pt, size, Monotonic::TimeSec()); });
         CheckResult(next, BIO_OK);
         EXPECT_EQ(quota->mQuotaMgr.at(0), credit - size);
         EXPECT_TRUE(quota->mIoQueueMap.at(0).Empty());
@@ -445,7 +447,7 @@ protected:
     int32_t oldLevel;
     bool oldTrace;
 };
-}
+} // namespace
 
 TEST_F(TestBioQosSubmit, task_flag_allocation_failure_wakes_waiters_without_a_flag)
 {
@@ -486,10 +488,10 @@ TEST_F(TestBioQosSubmit, executor_submit_exceptions_wake_waiters_and_allow_retry
             quota->mIoQueueMap.at(0).Push(&waiting);
         }
         {
-            auto execute = static_cast<bool (ExecutorService::*)(const std::function<void()> &)>(
-                &ExecutorService::Execute);
+            auto execute =
+                static_cast<bool (ExecutorService::*)(const std::function<void()> &)>(&ExecutorService::Execute);
             mockcpp::ApiHook hook(reinterpret_cast<const void *>(execute),
-                reinterpret_cast<const void *>(ThrowPreloadSubmit));
+                                  reinterpret_cast<const void *>(ThrowPreloadSubmit));
             auto result = std::async(std::launch::async, [&]() {
                 unknownSubmitException = unknown;
                 return quota->AllocQuota("submit", &pt, size, Monotonic::TimeSec());
@@ -508,7 +510,8 @@ TEST(TestBioQosWait, wake_before_wait_and_signal_do_not_release_an_ungranted_ent
     ready.Wait();
     EXPECT_EQ(ready.Result(), BIO_INNER_RETRY);
 
-    struct sigaction action{}, previous{};
+    struct sigaction action {
+    }, previous{};
     action.sa_handler = IgnoreSignal;
     sigemptyset(&action.sa_mask);
     ASSERT_EQ(sigaction(SIGUSR1, &action, &previous), 0);
@@ -570,9 +573,11 @@ TEST(TestBioQosConfig, clamps_effective_eviction_watermark_below_quota_watermark
     for (const auto &level : {"0", "101"}) {
         ASSERT_TRUE(conf->SetWithTypeAutoConvert("ubsio.cache.qos.water_level", level));
         auto errors = conf->Validate();
-        EXPECT_NE(std::find_if(errors.begin(), errors.end(), [](const std::string &error) {
-            return error.find("ubsio.cache.qos.water_level") != std::string::npos;
-        }), errors.end());
+        EXPECT_NE(std::find_if(errors.begin(), errors.end(),
+                               [](const std::string &error) {
+                                   return error.find("ubsio.cache.qos.water_level") != std::string::npos;
+                               }),
+                  errors.end());
     }
 }
 
@@ -587,17 +592,9 @@ TEST(TestBioQosConfig, standalone_budget_uses_memory_pt_count_and_segment)
         uint64_t evictLevel;
     };
     const BudgetCase cases[] = {
-        {1, 16, 4, 10, 73, 58},
-        {2, 16, 4, 10, 86, 78},
-        {4, 16, 4, 10, 90, 85},
-        {8, 16, 4, 10, 90, 85},
-        {1, 32, 4, 10, 48, 33},
-        {2, 64, 4, 10, 48, 40},
-        {8, 128, 4, 10, 73, 68},
-        {32, 128, 4, 10, 90, 85},
-        {200, 16, 4, 10, 90, 85},
-        {2, 16, 4, 5, 73, 58},
-        {1, 16, 1, 10, 90, 75},
+        {1, 16, 4, 10, 73, 58},   {2, 16, 4, 10, 86, 78}, {4, 16, 4, 10, 90, 85},  {8, 16, 4, 10, 90, 85},
+        {1, 32, 4, 10, 48, 33},   {2, 64, 4, 10, 48, 40}, {8, 128, 4, 10, 73, 68}, {32, 128, 4, 10, 90, 85},
+        {200, 16, 4, 10, 90, 85}, {2, 16, 4, 5, 73, 58},  {1, 16, 1, 10, 90, 75},
     };
     auto config = MakeRef<BioConfig>();
     config->LoadDefaultConf();
@@ -606,8 +603,8 @@ TEST(TestBioQosConfig, standalone_budget_uses_memory_pt_count_and_segment)
     // Exercise the capacity-derived ceiling independently of the default.
     ASSERT_TRUE(conf->SetWithTypeAutoConvert("ubsio.cache.qos.water_level", "95"));
     for (const auto &item : cases) {
-        SCOPED_TRACE(::testing::Message() << "memoryGiB=" << item.memoryGiB << ", ptCount=" << item.ptCount <<
-            ", segmentMiB=" << item.segmentMiB << ", writeRatio=" << item.writeRatio);
+        SCOPED_TRACE(::testing::Message() << "memoryGiB=" << item.memoryGiB << ", ptCount=" << item.ptCount
+                                          << ", segmentMiB=" << item.segmentMiB << ", writeRatio=" << item.writeRatio);
         ASSERT_TRUE(conf->SetWithTypeAutoConvert("ubsio.cm.pts_count", std::to_string(item.ptCount)));
         auto &daemon = config->mDaemonConfig;
         daemon.memCap = static_cast<uint64_t>(item.memoryGiB) * 1024 * 1024 * 1024;
@@ -724,4 +721,4 @@ TEST(TestBioQosAccounting, rejected_holder_update_does_not_consume_server_quota)
     EXPECT_EQ(control.mWriteQuota, 4096U);
     EXPECT_EQ(control.mHolders.at(holder), UINT64_MAX - 1);
 }
-}
+} // namespace

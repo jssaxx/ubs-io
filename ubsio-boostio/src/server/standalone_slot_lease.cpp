@@ -53,13 +53,15 @@ constexpr const char *SHM_NAME_PREFIX = "/ubsio_standalone_slot_lease_";
 std::string gShmNameForTest;
 #endif
 
-enum class InitializationState : uint32_t {
+enum class InitializationState : uint32_t
+{
     READY = 1,
     INITIALIZING = 2,
     FAILED = 3,
 };
 
-enum class ProcessStatus {
+enum class ProcessStatus
+{
     DEAD,
     ALIVE,
     UNKNOWN,
@@ -205,7 +207,7 @@ bool ProcessIsAlive(int32_t pid, uint64_t expectedStartTime)
 bool HeaderValid(const SlotLeaseHeader &header)
 {
     return header.magic == SLOT_LEASE_MAGIC && header.version == SLOT_LEASE_VERSION &&
-        header.structSize == sizeof(SlotLeaseHeader) && header.slotCount > 0 && header.slotCount <= DEVICE_SIZE;
+           header.structSize == sizeof(SlotLeaseHeader) && header.slotCount > 0 && header.slotCount <= DEVICE_SIZE;
 }
 
 void InitializeHeader(SlotLeaseHeader &header, uint32_t slotCount, int32_t pid, uint64_t pidStartTime)
@@ -254,8 +256,8 @@ int32_t LockFile(int32_t fd)
 void UnlockFile(int32_t fd)
 {
     if (flock(fd, LOCK_UN) != 0) {
-        LOG_WARN("Unlock standalone slot lease shared memory failed, errno:" << errno <<
-            ", error:" << strerror(errno) << ".");
+        LOG_WARN("Unlock standalone slot lease shared memory failed, errno:" << errno << ", error:" << strerror(errno)
+                                                                             << ".");
     }
 }
 
@@ -276,8 +278,8 @@ bool ReadHeader(int32_t fd, SlotLeaseHeader &header)
             continue;
         }
         if (readSize <= 0) {
-            LOG_ERROR("Read standalone slot lease header failed, offset:" << offset << ", result:" << readSize <<
-                ", errno:" << (readSize < 0 ? errno : 0) << ".");
+            LOG_ERROR("Read standalone slot lease header failed, offset:"
+                      << offset << ", result:" << readSize << ", errno:" << (readSize < 0 ? errno : 0) << ".");
             return false;
         }
         offset += static_cast<size_t>(readSize);
@@ -295,8 +297,8 @@ bool WriteHeader(int32_t fd, const SlotLeaseHeader &header)
             continue;
         }
         if (written <= 0) {
-            LOG_ERROR("Write standalone slot lease header failed, offset:" << offset << ", result:" << written <<
-                ", errno:" << (written < 0 ? errno : 0) << ".");
+            LOG_ERROR("Write standalone slot lease header failed, offset:"
+                      << offset << ", result:" << written << ", errno:" << (written < 0 ? errno : 0) << ".");
             return false;
         }
         offset += static_cast<size_t>(written);
@@ -313,7 +315,7 @@ bool IsCurrentSharedMemory(int32_t fd, const std::string &shmName)
     struct stat openedStat = {};
     struct stat currentStat = {};
     bool isCurrent = fstat(fd, &openedStat) == 0 && fstat(currentFd, &currentStat) == 0 &&
-        openedStat.st_dev == currentStat.st_dev && openedStat.st_ino == currentStat.st_ino;
+                     openedStat.st_dev == currentStat.st_dev && openedStat.st_ino == currentStat.st_ino;
     (void)close(currentFd);
     return isCurrent;
 }
@@ -321,13 +323,12 @@ bool IsCurrentSharedMemory(int32_t fd, const std::string &shmName)
 void UnlinkSharedMemory(const std::string &shmName)
 {
     if (!shmName.empty() && shm_unlink(shmName.c_str()) != 0 && errno != ENOENT) {
-        LOG_WARN("Unlink standalone slot lease shared memory failed, name:" << shmName <<
-            ", errno:" << errno << ", error:" << strerror(errno) << ".");
+        LOG_WARN("Unlink standalone slot lease shared memory failed, name:" << shmName << ", errno:" << errno
+                                                                            << ", error:" << strerror(errno) << ".");
     }
 }
 
-
-}
+} // namespace
 
 StandaloneSlotLease::~StandaloneSlotLease()
 {
@@ -345,14 +346,14 @@ BResult StandaloneSlotLease::BuildShmName(std::string &shmName)
     struct stat mountNamespace = {};
     struct stat ipcNamespace = {};
     if (stat(MNT_NAMESPACE_PATH, &mountNamespace) != 0 || stat(IPC_NAMESPACE_PATH, &ipcNamespace) != 0) {
-        LOG_ERROR("Get standalone container namespace identity failed, errno:" << errno <<
-            ", error:" << strerror(errno) << ".");
+        LOG_ERROR("Get standalone container namespace identity failed, errno:" << errno << ", error:" << strerror(errno)
+                                                                               << ".");
         return BIO_INNER_ERR;
     }
     std::ostringstream name;
-    name << SHM_NAME_PREFIX << std::hex << static_cast<uint64_t>(mountNamespace.st_dev) << "_" <<
-        static_cast<uint64_t>(mountNamespace.st_ino) << "_" << static_cast<uint64_t>(ipcNamespace.st_dev) << "_" <<
-        static_cast<uint64_t>(ipcNamespace.st_ino);
+    name << SHM_NAME_PREFIX << std::hex << static_cast<uint64_t>(mountNamespace.st_dev) << "_"
+         << static_cast<uint64_t>(mountNamespace.st_ino) << "_" << static_cast<uint64_t>(ipcNamespace.st_dev) << "_"
+         << static_cast<uint64_t>(ipcNamespace.st_ino);
     shmName = name.str();
     return BIO_OK;
 }
@@ -412,13 +413,13 @@ BResult StandaloneSlotLease::AcquireOnce(uint32_t slotCount, uint32_t &slotIndex
     for (uint32_t attempt = 0; attempt < SHM_OPEN_RETRY_TIMES; ++attempt) {
         fd = shm_open(shmName.c_str(), O_CREAT | O_RDWR | O_CLOEXEC, S_IRUSR | S_IWUSR);
         if (fd < 0) {
-            LOG_ERROR("Open standalone slot lease shared memory failed, name:" << shmName <<
-                ", errno:" << errno << ", error:" << strerror(errno) << ".");
+            LOG_ERROR("Open standalone slot lease shared memory failed, name:" << shmName << ", errno:" << errno
+                                                                               << ", error:" << strerror(errno) << ".");
             return BIO_INNER_ERR;
         }
         if (LockFile(fd) != 0) {
-            LOG_ERROR("Lock standalone slot lease shared memory failed, errno:" << errno <<
-                ", error:" << strerror(errno) << ".");
+            LOG_ERROR("Lock standalone slot lease shared memory failed, errno:" << errno << ", error:"
+                                                                                << strerror(errno) << ".");
             (void)close(fd);
             return BIO_INNER_ERR;
         }
@@ -447,8 +448,8 @@ BResult StandaloneSlotLease::AcquireOnce(uint32_t slotCount, uint32_t &slotIndex
     }
     bool storageCreated = shmStat.st_size == 0;
     if (!storageCreated && shmStat.st_size != static_cast<off_t>(sizeof(SlotLeaseHeader))) {
-        LOG_WARN("Reset unexpected standalone slot lease shared memory size, actual:" << shmStat.st_size <<
-            ", expected:" << sizeof(SlotLeaseHeader) << ".");
+        LOG_WARN("Reset unexpected standalone slot lease shared memory size, actual:"
+                 << shmStat.st_size << ", expected:" << sizeof(SlotLeaseHeader) << ".");
         if (ftruncate(fd, 0) != 0) {
             LOG_ERROR("Clear standalone slot lease shared memory failed, errno:" << errno << ".");
             UnlockFile(fd);
@@ -514,8 +515,8 @@ BResult StandaloneSlotLease::AcquireOnce(uint32_t slotCount, uint32_t &slotIndex
             }
             if (header.initializationState == static_cast<uint32_t>(InitializationState::INITIALIZING) &&
                 !InitializerIsAlive(header)) {
-                LOG_ERROR("Standalone initializer exited before publishing ready, initializerPid:" <<
-                    header.initializerPid << ".");
+                LOG_ERROR("Standalone initializer exited before publishing ready, initializerPid:"
+                          << header.initializerPid << ".");
                 header.initializationState = static_cast<uint32_t>(InitializationState::FAILED);
                 header.initializerPid = 0;
                 header.initializerStartTime = 0;
@@ -534,8 +535,8 @@ BResult StandaloneSlotLease::AcquireOnce(uint32_t slotCount, uint32_t &slotIndex
                     InitializeHeader(header, slotCount, mPid, mPidStartTime);
                     initializer = true;
                 } else {
-                    LOG_ERROR("Standalone slot count mismatch while leases are active, configured:" <<
-                        slotCount << ", active:" << header.slotCount << ".");
+                    LOG_ERROR("Standalone slot count mismatch while leases are active, configured:"
+                              << slotCount << ", active:" << header.slotCount << ".");
                     UnlockFile(fd);
                     CloseLeaseFile(fd);
                     return BIO_INVALID_PARAM;
@@ -544,8 +545,8 @@ BResult StandaloneSlotLease::AcquireOnce(uint32_t slotCount, uint32_t &slotIndex
                 if (header.initializerPid != mPid || header.initializerStartTime != mPidStartTime) {
                     uint64_t nowNs = MonotonicTimeNs();
                     if (waitStartNs == 0 || nowNs == 0 || nowNs - waitStartNs >= INITIALIZATION_READY_TIMEOUT_NS) {
-                        LOG_ERROR("Wait standalone initialization timeout, initializerPid:" <<
-                            header.initializerPid << ".");
+                        LOG_ERROR("Wait standalone initialization timeout, initializerPid:" << header.initializerPid
+                                                                                            << ".");
                         UnlockFile(fd);
                         CloseLeaseFile(fd);
                         return BIO_NOT_READY;
@@ -608,9 +609,9 @@ BResult StandaloneSlotLease::AcquireOnce(uint32_t slotCount, uint32_t &slotIndex
         mSlotIndex = selectedSlotIndex;
         mInitializer = initializer;
         mShmName = shmName;
-        LOG_INFO("Acquired standalone disk slot, slotIndex:" << slotIndex << ", slotCount:" << slotCount <<
-            ", pid:" << mPid << ", generation:" << owner.generation <<
-            ", initializer:" << (mInitializer ? 1 : 0) << ".");
+        LOG_INFO("Acquired standalone disk slot, slotIndex:" << slotIndex << ", slotCount:" << slotCount
+                                                             << ", pid:" << mPid << ", generation:" << owner.generation
+                                                             << ", initializer:" << (mInitializer ? 1 : 0) << ".");
         UnlockFile(fd);
         return BIO_OK;
     }
@@ -629,7 +630,8 @@ BResult StandaloneSlotLease::PublishReady()
         UnlockFile(mFd);
         return BIO_INNER_ERR;
     }
-    if (!HeaderValid(header) || header.initializationState != static_cast<uint32_t>(InitializationState::INITIALIZING) ||
+    if (!HeaderValid(header) ||
+        header.initializationState != static_cast<uint32_t>(InitializationState::INITIALIZING) ||
         header.initializerPid != mPid || header.initializerStartTime != mPidStartTime) {
         UnlockFile(mFd);
         return BIO_INNER_ERR;
@@ -664,7 +666,8 @@ void StandaloneSlotLease::Release()
             if (owner.occupied != 0 && owner.pid == mPid && owner.pidStartTime == mPidStartTime) {
                 owner = {};
             }
-            if (mInitializer && header.initializationState == static_cast<uint32_t>(InitializationState::INITIALIZING) &&
+            if (mInitializer &&
+                header.initializationState == static_cast<uint32_t>(InitializationState::INITIALIZING) &&
                 header.initializerPid == mPid && header.initializerStartTime == mPidStartTime) {
                 header.initializationState = static_cast<uint32_t>(InitializationState::FAILED);
                 header.initializerPid = 0;
@@ -695,5 +698,5 @@ void StandaloneSlotLease::ResetLocalState()
     mShmName.clear();
 }
 
-}
-}
+} // namespace bio
+} // namespace ock

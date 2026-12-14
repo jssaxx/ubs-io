@@ -10,22 +10,22 @@
  * See the Mulan PSL v2 for more details.
  */
 
+#include "bio_log.h"
+#include <sys/syscall.h>
+#include <unistd.h>
 #include <ctime>
 #include <iomanip>
 #include <iostream>
-#include <sys/syscall.h>
-#include <unistd.h>
 #include "bio_tracepoint_helper.h"
 #include "spdlog/sinks/rotating_file_sink.h"
 #include "spdlog/sinks/stdout_sinks.h"
-#include "bio_log.h"
 
 namespace ock {
 namespace bio {
 Logger *Logger::gInstance = nullptr;
 std::mutex Logger::gMutex;
 bool Logger::gInited = false;
-std::atomic<bool> Logger::gInitErrorScreenEnabled{ false };
+std::atomic<bool> Logger::gInitErrorScreenEnabled{false};
 
 const int STDOUT_TYPE = 0;
 const int FILE_TYPE = 1;
@@ -34,7 +34,7 @@ constexpr const char *LOG_LEVEL_NAMES[] = {"TRACE", "DEBUG", "INFO", "WARN", "ER
 
 constexpr int MIN_LOG_LEVEL_MAX = 5;
 constexpr int SIZE_MB_SHIFT = 20;
-constexpr auto ROTATION_FILE_SIZE_MAX_MB = 100UL;                                   // 100MB
+constexpr auto ROTATION_FILE_SIZE_MAX_MB = 100UL; // 100MB
 constexpr mode_t UMASK_MODE = 0277;
 constexpr auto ROTATION_FILE_SIZE_MAX = ROTATION_FILE_SIZE_MAX_MB << SIZE_MB_SHIFT; // 100MB
 constexpr auto ROTATION_FILE_SIZE_MIN_MB = 2;                                       // 2MB
@@ -43,9 +43,11 @@ constexpr int ROTATION_FILE_COUNT_MAX = 50;
 
 void Logger::LogToStdErr(int32_t level, const std::string &message)
 {
-    struct timeval tv {};
-    struct tm localTime {};
-    char strTime[20] {};
+    struct timeval tv {
+    };
+    struct tm localTime {
+    };
+    char strTime[20]{};
     const char *levelName = "UNKNOWN";
     if (level >= BIOLOG_LEVEL_TRACE && level <= BIOLOG_LEVEL_CRITICAL) {
         levelName = LOG_LEVEL_NAMES[level];
@@ -155,12 +157,12 @@ int32_t Logger::Init()
                 chmod(filename.c_str(), S_IRUSR | S_IWUSR | S_IRGRP);
             };
             mSpdLogger = spdlog::rotating_logger_mt(logName, mOptions.path,
-                mOptions.rotationFileSizeInMB << SIZE_MB_SHIFT, mOptions.rotationFileCount, false, handlers);
+                                                    mOptions.rotationFileSizeInMB << SIZE_MB_SHIFT,
+                                                    mOptions.rotationFileCount, false, handlers);
             mSpdLogger->set_pattern("%v");
             mSpdLogger->info("", "");
             mSpdLogger->set_pattern("%Y-%m-%d %H:%M:%S.%f %t %v");
-            mSpdLogger->info("Log started at [{}] level",
-                LOG_LEVEL_NAMES[mOptions.minLogLevel]);
+            mSpdLogger->info("Log started at [{}] level", LOG_LEVEL_NAMES[mOptions.minLogLevel]);
             mSpdLogger->info("Log default format: yyyy-mm-dd hh:mm:ss.uuuuuu threadid loglevel msg");
             mSpdLogger->set_pattern("%Y-%m-%d %H:%M:%S.%f %t %v");
             spdlog::flush_every(std::chrono::seconds(1));
@@ -223,5 +225,5 @@ void Logger::ResetLogLevel(int32_t logLevel)
         mSpdLogger->set_level(static_cast<spdlog::level::level_enum>(mOptions.minLogLevel));
     }
 }
-}
-}
+} // namespace bio
+} // namespace ock

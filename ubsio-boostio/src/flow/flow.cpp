@@ -11,10 +11,10 @@
  */
 
 #include "flow.h"
-#include "flow_manager.h"
-#include "bio_types.h"
-#include "bio_tracepoint_helper.h"
 #include "bio_trace.h"
+#include "bio_tracepoint_helper.h"
+#include "bio_types.h"
+#include "flow_manager.h"
 
 namespace ock {
 namespace bio {
@@ -29,7 +29,7 @@ BResult Flow::GetAddrByOffset(uint64_t offset, uint32_t len, std::vector<FlowAdd
 
     ret = BuildFlowAddrs(offset, len, flowAddr);
     if (ret != BIO_OK) {
-        LOG_ERROR("Build flow address failed, ret: " <<ret << ".");
+        LOG_ERROR("Build flow address failed, ret: " << ret << ".");
         return ret;
     }
 
@@ -46,13 +46,13 @@ BResult Flow::GetSlotAddrs(uint64_t offset, uint32_t length, std::vector<FlowAdd
 {
     const uint64_t alignMask = CACHE_SLOT_ALIGNMENT - 1;
     if (UNLIKELY(length > CACHE_SLOT_MAX_LENGTH || ((offset | mChunkSize) & alignMask) != 0)) {
-        LOG_ERROR("Invalid slot range, flowId:" << mFlowId << ", offset:" << offset << ", len:" << length <<
-            ", chunkSize:" << mChunkSize);
+        LOG_ERROR("Invalid slot range, flowId:" << mFlowId << ", offset:" << offset << ", len:" << length
+                                                << ", chunkSize:" << mChunkSize);
         return BIO_INVALID_PARAM;
     }
     const uint32_t slotSize = CacheSlotSize(length);
     auto ret = existingOnly ? GetExistingAddrByOffset(offset, slotSize, addrs) :
-        GetAddrByOffset(offset, slotSize, addrs);
+                              GetAddrByOffset(offset, slotSize, addrs);
     if (ret == BIO_OK && !addrs.empty()) {
         // Chunk boundaries are sector aligned, so padding fits entirely in the last fragment.
         addrs.back().chunkLen -= slotSize - length;
@@ -103,8 +103,7 @@ BResult Flow::BuildFlowAddrs(uint64_t offset, uint32_t len, std::vector<FlowAddr
     BIO_TRACE_START(FLOW_TRACE_GETADDR);
 
     ReadLocker<ReadWriteLock> lock(&mLock);
-    if (mChunkSize == 0 || offset < mTruncateOffset || offset > mPreLoadOffset ||
-        len > mPreLoadOffset - offset) {
+    if (mChunkSize == 0 || offset < mTruncateOffset || offset > mPreLoadOffset || len > mPreLoadOffset - offset) {
         return BIO_INNER_ERR;
     }
     uint64_t remainLen = len;
@@ -210,8 +209,8 @@ void Flow::PreLoadHandle()
         BIO_TRACE_START(FLOW_TRACE_PRELOAD_ALLOC);
         auto ret = FlowManager::MediaAlloc(mType, mMediaId, mFlowId, mPreLoadOffset, mChunkSize, &chunkId);
         if (ret != BIO_OK) {
-            LOG_ERROR("Media alloc failed:" << ret << ", type:" << mType << ", mediaId:" << mMediaId <<
-                ", chunkSize:" << mChunkSize);
+            LOG_ERROR("Media alloc failed:" << ret << ", type:" << mType << ", mediaId:" << mMediaId
+                                            << ", chunkSize:" << mChunkSize);
             HoldClean(NO_MAX_VALUE64, BIO_INNER_RETRY, false);
             BIO_TRACE_END(FLOW_TRACE_PRELOAD_ALLOC, ret);
             break;
@@ -348,9 +347,9 @@ BResult Flow::RecoverCheck()
     // BDM records allocated extents, not the exact write high-water mark. Permit reclaiming the
     // recovered extent without making address lookups advance it or preallocate more chunks.
     mWrittenOffset = mPreLoadOffset.load();
-    LOG_INFO("Recover succeed, flowId:" << mFlowId << ", truncate:" << mTruncateOffset << ", preLoad:" <<
-        mPreLoadOffset);
+    LOG_INFO("Recover succeed, flowId:" << mFlowId << ", truncate:" << mTruncateOffset
+                                        << ", preLoad:" << mPreLoadOffset);
     return BIO_OK;
 }
-}
-}
+} // namespace bio
+} // namespace ock

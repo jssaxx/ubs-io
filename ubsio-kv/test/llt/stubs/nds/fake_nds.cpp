@@ -1,5 +1,6 @@
 /* Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
  * ubs-io is licensed under the Mulan PSL v2. */
+#include <unistd.h>
 #include <algorithm>
 #include <cerrno>
 #include <deque>
@@ -7,7 +8,6 @@
 #include <string>
 #include <unordered_map>
 #include <vector>
-#include <unistd.h>
 extern "C" {
 #include "nds_api.h"
 }
@@ -37,16 +37,16 @@ bool IsRegistered(const nds_io_cb &request)
     return std::all_of(request.iov, request.iov + request.iov_cnt, [](const nds_io_vec &iov) {
         return std::any_of(registeredMemory.begin(), registeredMemory.end(), [&](const nds_mem_range &range) {
             return iov.buf_addr >= range.addr && iov.buf_len <= range.size &&
-                iov.buf_addr - range.addr <= range.size - iov.buf_len;
+                   iov.buf_addr - range.addr <= range.size - iov.buf_len;
         });
     });
 }
 
 bool IsValidMemoryDesc(const nds_mem_desc *desc)
 {
-    return desc != nullptr && desc->ranges != nullptr && desc->nr > 0 &&
-        desc->nr <= NDS_MEM_MAX_RANGES && desc->flags == 0 &&
-        std::all_of(desc->reserved, desc->reserved + 4, [](uint64_t value) { return value == 0; });
+    return desc != nullptr && desc->ranges != nullptr && desc->nr > 0 && desc->nr <= NDS_MEM_MAX_RANGES &&
+           desc->flags == 0 &&
+           std::all_of(desc->reserved, desc->reserved + 4, [](uint64_t value) { return value == 0; });
 }
 } // namespace
 
@@ -86,8 +86,14 @@ extern "C" int nds_exit()
     return ret;
 }
 
-extern "C" int nds_register_fs(const nds_fs_desc *) { return Result("nds_register_fs"); }
-extern "C" int nds_unregister_fs(const nds_fs_desc *) { return Result("nds_unregister_fs"); }
+extern "C" int nds_register_fs(const nds_fs_desc *)
+{
+    return Result("nds_register_fs");
+}
+extern "C" int nds_unregister_fs(const nds_fs_desc *)
+{
+    return Result("nds_unregister_fs");
+}
 
 extern "C" int nds_register_mem(const nds_mem_desc *desc)
 {
@@ -112,9 +118,8 @@ extern "C" int nds_unregister_mem(const nds_mem_desc *desc)
     auto remaining = registeredMemory;
     for (uint32_t i = 0; i < desc->nr; ++i) {
         const auto &range = desc->ranges[i];
-        const auto entry = std::find_if(remaining.begin(), remaining.end(), [&](const nds_mem_range &r) {
-            return r.addr == range.addr;
-        });
+        const auto entry = std::find_if(remaining.begin(), remaining.end(),
+                                        [&](const nds_mem_range &r) { return r.addr == range.addr; });
         if (entry == remaining.end()) {
             return -ENOENT;
         }
@@ -160,9 +165,9 @@ extern "C" int nds_io_submit(nds_io_ctx *ctx, int nr, const nds_io_cb *cbs)
         for (uint32_t j = 0; j < request.iov_cnt; ++j) {
             const auto &iov = request.iov[j];
             auto *buffer = reinterpret_cast<void *>(iov.buf_addr);
-            const ssize_t bytes = request.opcode == NDS_IO_OP_PWRITE
-                ? pwrite(request.obj.fd, buffer, iov.buf_len, offset)
-                : pread(request.obj.fd, buffer, iov.buf_len, offset);
+            const ssize_t bytes = request.opcode == NDS_IO_OP_PWRITE ?
+                                      pwrite(request.obj.fd, buffer, iov.buf_len, offset) :
+                                      pread(request.obj.fd, buffer, iov.buf_len, offset);
             if (bytes < 0) {
                 event.res = -errno;
                 break;

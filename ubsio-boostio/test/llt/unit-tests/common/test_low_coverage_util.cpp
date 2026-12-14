@@ -10,12 +10,12 @@
  * See the Mulan PSL v2 for more details.
  */
 
+#include <dlfcn.h>
 #include <array>
 #include <cstring>
-#include <dlfcn.h>
-#include "gtest/gtest.h"
-#include "bio_tls_util.h"
 #include "bdm_common.h"
+#include "bio_tls_util.h"
+#include "gtest/gtest.h"
 #if defined(__x86_64__) || defined(__i386__)
 #include "cpu_vendor_checker.h"
 #endif

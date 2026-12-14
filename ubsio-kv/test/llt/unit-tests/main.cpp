@@ -9,9 +9,8 @@
 #include "ubsio_kvc_log.h"
 
 namespace {
-void SilentLogger(int, const char *)
-{}
-}
+void SilentLogger(int, const char *) {}
+} // namespace
 
 int main(int argc, char **argv)
 {

@@ -74,4 +74,4 @@ TEST_F(KvTest, ReferenceUtilityCoversOwnershipTransitions)
     replacement = nullptr;
     EXPECT_EQ(destroyed.load(), 2);
 }
-}
+} // namespace

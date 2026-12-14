@@ -25,8 +25,8 @@
 #include <vector>
 #include "bdm_core.h"
 #include "bio_config_instance.h"
-#include "bio_tracepoint_helper.h"
 #include "bio_trace.h"
+#include "bio_tracepoint_helper.h"
 
 namespace ock {
 namespace bio {
@@ -47,16 +47,26 @@ using BdmEntryCompleteCallback = void (*)(void *context, uint32_t entryIndex, in
 
 struct BdmBatchRequest {
     BdmBatchRequest(uint64_t chunk, uint64_t off, void *buffer, uint64_t length)
-        : chunkId(chunk), offset(off), buf(buffer), len(length)
+        : chunkId(chunk),
+          offset(off),
+          buf(buffer),
+          len(length)
     {
     }
     BdmBatchRequest(const BdmBatchRequest &) = delete;
     BdmBatchRequest &operator=(const BdmBatchRequest &) = delete;
     BdmBatchRequest(BdmBatchRequest &&other) noexcept
-        : chunkId(other.chunkId), offset(other.offset), buf(other.buf), len(other.len), ioCtx(other.ioCtx),
-          batch(other.batch), result(other.result.load(std::memory_order_relaxed)),
-          done(other.done.load(std::memory_order_relaxed)), entryComplete(other.entryComplete),
-          entryCompleteContext(other.entryCompleteContext), entryIndex(other.entryIndex)
+        : chunkId(other.chunkId),
+          offset(other.offset),
+          buf(other.buf),
+          len(other.len),
+          ioCtx(other.ioCtx),
+          batch(other.batch),
+          result(other.result.load(std::memory_order_relaxed)),
+          done(other.done.load(std::memory_order_relaxed)),
+          entryComplete(other.entryComplete),
+          entryCompleteContext(other.entryCompleteContext),
+          entryIndex(other.entryIndex)
     {
     }
 
@@ -66,8 +76,8 @@ struct BdmBatchRequest {
     uint64_t len;
     BdmIoCtx ioCtx = {};
     BdmBatchContext *batch = nullptr;
-    std::atomic<int32_t> result { BDM_CODE_OK };
-    std::atomic<bool> done { false };
+    std::atomic<int32_t> result{BDM_CODE_OK};
+    std::atomic<bool> done{false};
     BdmEntryCompleteCallback entryComplete = nullptr;
     void *entryCompleteContext = nullptr;
     uint32_t entryIndex = 0;
@@ -75,8 +85,8 @@ struct BdmBatchRequest {
 
 struct BdmBatchContext {
     sem_t sem;
-    std::atomic<uint32_t> pending { 0 };
-    std::atomic<int32_t> result { BDM_CODE_OK };
+    std::atomic<uint32_t> pending{0};
+    std::atomic<int32_t> result{BDM_CODE_OK};
     bool semInited = false;
 };
 
@@ -253,8 +263,8 @@ private:
             warmupCount++;
         }
         if (warmupCount != bufferCount) {
-            LOG_WARN("Prewarm bdm batch temp buffer pool incomplete, expected:" << bufferCount <<
-                ", actual:" << warmupCount << ", bufferSize:" << bufferSize << ".");
+            LOG_WARN("Prewarm bdm batch temp buffer pool incomplete, expected:"
+                     << bufferCount << ", actual:" << warmupCount << ", bufferSize:" << bufferSize << ".");
         }
     }
 
@@ -292,7 +302,7 @@ int32_t SubmitBdmBatchGroup(std::vector<BdmBatchRequest> &requests, const std::v
     ios.reserve(indices.size());
     for (uint32_t index : indices) {
         auto &request = requests[index];
-        BdmBatchIo io = { request.chunkId, request.offset, request.buf, request.len, &request.ioCtx };
+        BdmBatchIo io = {request.chunkId, request.offset, request.buf, request.len, &request.ioCtx};
         ios.emplace_back(io);
     }
     return isRead ? BdmReadBatchAsync(ios.data(), static_cast<uint32_t>(ios.size())) :
@@ -363,8 +373,8 @@ BResult SubmitBdmBatch(std::vector<BdmBatchRequest> &requests, bool isRead)
         }
         if (requests.size() == 1 && BdmGetIoEngine() == BDM_IO_ENGINE_SYNC) {
             const auto &request = requests.front();
-            return BdmWrite(request.chunkId, request.offset, request.buf, request.len) == BDM_CODE_OK ?
-                BIO_OK : BIO_DISK_IOERR;
+            return BdmWrite(request.chunkId, request.offset, request.buf, request.len) == BDM_CODE_OK ? BIO_OK :
+                                                                                                        BIO_DISK_IOERR;
         }
     }
     BdmBatchContext batch;
@@ -377,7 +387,7 @@ BResult SubmitBdmBatch(std::vector<BdmBatchRequest> &requests, bool isRead)
 }
 
 void AppendDiskMemoryRequests(const SlicePtr &disk, const SlicePtr &memory, std::vector<BdmBatchRequest> &requests,
-    std::vector<uint32_t> *requestToEntry, uint32_t entryIndex, bool fullSlot = false)
+                              std::vector<uint32_t> *requestToEntry, uint32_t entryIndex, bool fullSlot = false)
 {
     auto &diskAddrs = disk->GetAddrs();
     auto &memAddrs = memory->GetAddrs();
@@ -392,8 +402,8 @@ void AppendDiskMemoryRequests(const SlicePtr &disk, const SlicePtr &memory, std:
         uint64_t len = diskRemain < memRemain ? diskRemain : memRemain;
         const bool last = fullSlot && diskIt + 1 == diskAddrs.end() && memIt + 1 == memAddrs.end();
         requests.emplace_back(diskIt->chunkId, diskIt->chunkOffset + diskOffset,
-            reinterpret_cast<void *>(memIt->chunkId + memIt->chunkOffset + memOffset),
-            last ? CacheSlotSize(static_cast<uint32_t>(len)) : len);
+                              reinterpret_cast<void *>(memIt->chunkId + memIt->chunkOffset + memOffset),
+                              last ? CacheSlotSize(static_cast<uint32_t>(len)) : len);
         if (requestToEntry != nullptr) {
             requestToEntry->emplace_back(entryIndex);
         }
@@ -435,7 +445,7 @@ bool CanReadDirectly(const SlicePtr &from, const SlicePtr &to)
 }
 
 void AppendDiskToBufferRequests(const SlicePtr &from, char *to, std::vector<BdmBatchRequest> &requests,
-    std::vector<uint32_t> *requestToEntry, uint32_t entryIndex)
+                                std::vector<uint32_t> *requestToEntry, uint32_t entryIndex)
 {
     for (const auto &addr : from->GetAddrs()) {
         DiskReadSpan span(addr.chunkOffset, addr.chunkLen);
@@ -478,7 +488,7 @@ BResult CopyScratchData(const SlicePtr &from, const char *scratch, const SlicePt
 bool CanBatchDiskToTemp(const SlicePtr &from, const SlicePtr &to)
 {
     return from != nullptr && to != nullptr && from->GetLength() == to->GetLength() &&
-        from->GetFlowType() == FLOW_DISK && to->GetFlowType() == FLOW_MEMORY;
+           from->GetFlowType() == FLOW_DISK && to->GetFlowType() == FLOW_MEMORY;
 }
 
 char *AllocBdmBatchTempBuffer(uint64_t len)
@@ -491,7 +501,7 @@ void FreeBdmBatchTempBuffer(char *buffer, uint64_t len)
     GetBdmBatchTempBufferPool().Free(buffer, len);
 }
 
-}
+} // namespace
 
 void PrewarmBdmBatchTempBufferPool()
 {
@@ -511,7 +521,7 @@ void FreeBatchReadScratchBuffer(char *buffer, uint64_t len)
 bool CacheSliceOperator::CanBatchDiskToMemory(const SlicePtr &from, const SlicePtr &to)
 {
     return Validate(from, to) && from->GetFlowType() == FLOW_DISK && to->GetFlowType() == FLOW_MEMORY &&
-        !from->IsTheSameWith(to);
+           !from->IsTheSameWith(to);
 }
 
 BdmCopyBatchContext::Entry::~Entry()
@@ -554,8 +564,8 @@ struct BdmCopyBatchContext::SubmittedBatch {
     BdmCopyBatchContext *owner = nullptr;
     std::unique_ptr<std::atomic<uint32_t>[]> entryPendingRequests;
     std::unique_ptr<std::atomic<int32_t>[]> entryIoResults;
-    std::atomic<uint32_t> pendingPipelineEntries { 0 };
-    std::atomic<int32_t> pipelineResult { BIO_OK };
+    std::atomic<uint32_t> pendingPipelineEntries{0};
+    std::atomic<int32_t> pipelineResult{BIO_OK};
     std::mutex copyMutex;
     std::condition_variable copyCv;
     std::deque<uint32_t> readyCopyEntries;
@@ -575,7 +585,7 @@ BdmCopyBatchContext::BdmCopyBatchContext(const ExecutorServicePtr &copyExecutor)
 BdmCopyBatchContext::~BdmCopyBatchContext() = default;
 
 BResult BdmCopyBatchContext::EnqueueDiskToMemory(const SlicePtr &from, const SlicePtr &to, BResult *result,
-    WCacheSliceRefPtr &sliceRef)
+                                                 WCacheSliceRefPtr &sliceRef)
 {
     if (!CacheSliceOperator::CanBatchDiskToMemory(from, to) || sliceRef == nullptr) {
         return BIO_INVALID_PARAM;
@@ -586,7 +596,7 @@ BResult BdmCopyBatchContext::EnqueueDiskToMemory(const SlicePtr &from, const Sli
 }
 
 BResult BdmCopyBatchContext::EnqueueDiskToTempThenCopy(const SlicePtr &from, const SlicePtr &to, BResult *result,
-    WCacheSliceRefPtr &sliceRef)
+                                                       WCacheSliceRefPtr &sliceRef)
 {
     if (!CanBatchDiskToTemp(from, to) || sliceRef == nullptr) {
         return BIO_INVALID_PARAM;
@@ -611,8 +621,7 @@ BResult BdmCopyBatchContext::EnqueueEntry(Entry &&entry, uint64_t entryLen)
         std::lock_guard<std::mutex> lock(mLock);
         uint32_t windowMaxKeys = GetBdmBatchReadWindowKeys();
         uint64_t windowMaxBytes = GetBdmBatchReadWindowBytes();
-        if (!mEntries.empty() &&
-            (mEntries.size() >= windowMaxKeys || mPendingBytes + entryLen > windowMaxBytes)) {
+        if (!mEntries.empty() && (mEntries.size() >= windowMaxKeys || mPendingBytes + entryLen > windowMaxBytes)) {
             flushPending();
         }
 
@@ -767,7 +776,7 @@ std::unique_ptr<BdmCopyBatchContext::SubmittedBatch> BdmCopyBatchContext::Submit
                     continue;
                 }
                 AppendDiskToBufferRequests(submittedEntries[i].from, submittedEntries[i].tempBuf, requests,
-                    &requestToEntry, i);
+                                           &requestToEntry, i);
                 continue;
             }
             if (!CacheSliceOperator::CanBatchDiskToMemory(submittedEntries[i].from, submittedEntries[i].to)) {
@@ -895,7 +904,9 @@ void BdmCopyBatchContext::QueuePipelineCopy(SubmittedBatch &batch, uint32_t entr
         return;
     }
 
-    auto task = [this, &batch]() { DrainPipelineCopies(batch); };
+    auto task = [this, &batch]() {
+        DrainPipelineCopies(batch);
+    };
     if (!mCopyExecutor->Execute(task)) {
         DrainPipelineCopies(batch);
     }
@@ -942,7 +953,7 @@ BResult BdmCopyBatchContext::WaitPipelineCopies(SubmittedBatch &batch)
     std::unique_lock<std::mutex> lock(batch.copyMutex);
     batch.copyCv.wait(lock, [&batch]() {
         return batch.pendingPipelineEntries.load() == 0 && batch.activeCopyDrainers == 0 &&
-            batch.readyCopyEntries.empty();
+               batch.readyCopyEntries.empty();
     });
     return batch.pipelineResult.load();
 }
@@ -1002,7 +1013,7 @@ BResult BdmCopyBatchContext::CopySubmittedResult(SubmittedBatch &batch, bool par
     BResult ret = WaitSubmittedIo(batch);
     BIO_TRACE_START(BDM_TRACE_READ_BATCH_SCRATCH_COPY_FLUSH);
     BResult copyRet = batch.copyPipelineEnabled ? WaitPipelineCopies(batch) :
-        CopyScratchEntries(batch, parallelCopyEnabled);
+                                                  CopyScratchEntries(batch, parallelCopyEnabled);
     BIO_TRACE_END(BDM_TRACE_READ_BATCH_SCRATCH_COPY_FLUSH, copyRet);
     if (ret == BIO_OK) {
         ret = copyRet;
@@ -1076,7 +1087,7 @@ BResult BdmCopyBatchContext::CopyScratchEntries(SubmittedBatch &batch, bool para
 }
 
 BResult BdmCopyBatchContext::CopyScratchEntriesParallel(SubmittedBatch &batch,
-    const std::vector<uint32_t> &entryIndices)
+                                                        const std::vector<uint32_t> &entryIndices)
 {
     std::mutex waitMutex;
     std::condition_variable waitCv;
@@ -1203,7 +1214,7 @@ BResult CacheSliceOperator::Copy(const char *from, const SlicePtr &to)
         for (auto toAddr : toAddrs) {
             BIO_TP_START(SLICE_OPERATOR_FLOW_MEMORY, &ret, BIO_ERR);
             ret = memcpy_s(reinterpret_cast<void *>(toAddr.chunkId + toAddr.chunkOffset), toAddr.chunkLen,
-                reinterpret_cast<void *>(const_cast<char *>(from + offset)), toAddr.chunkLen);
+                           reinterpret_cast<void *>(const_cast<char *>(from + offset)), toAddr.chunkLen);
             BIO_TP_END;
             ChkTrue(ret == BIO_OK, ret, "Failed to copy data, length:" << toAddr.chunkLen);
             offset += toAddr.chunkLen;
@@ -1216,7 +1227,7 @@ BResult CacheSliceOperator::Copy(const char *from, const SlicePtr &to)
         requests.reserve(toAddrs.size());
         for (auto toAddr : toAddrs) {
             requests.emplace_back(toAddr.chunkId, toAddr.chunkOffset,
-                reinterpret_cast<void *>(const_cast<char *>(from + offset)), toAddr.chunkLen);
+                                  reinterpret_cast<void *>(const_cast<char *>(from + offset)), toAddr.chunkLen);
             offset += toAddr.chunkLen;
         }
         BIO_TRACE_START(BDM_TRACE_WRITE_SYNC);
@@ -1253,7 +1264,7 @@ BResult CacheSliceOperator::Copy(const char *from, uint64_t start, uint32_t len,
         int32_t ret = BIO_INNER_ERR;
         BIO_TP_START(SLICE_OPERATOR_4_FLOW_MEMORY, &ret, BIO_ERR);
         ret = memcpy_s(reinterpret_cast<void *>(toAddr.chunkId + toAddr.chunkOffset + boff), blen,
-            reinterpret_cast<void *>(const_cast<char *>(from + offset2)), blen);
+                       reinterpret_cast<void *>(const_cast<char *>(from + offset2)), blen);
         BIO_TP_END;
         ChkTrue(ret == BIO_OK, ret, "Failed to copy data, length:" << blen << ".");
         offset += toAddr.chunkLen;
@@ -1277,7 +1288,7 @@ BResult CacheSliceOperator::Copy(const SlicePtr &from, char *to, uint32_t toLen)
         for (auto fromAddr : fromAddrs) {
             BIO_TP_START(SLICE_OPERATOR_2_FLOW_MEMORY, &ret, BIO_ERR);
             ret = memcpy_s(reinterpret_cast<void *>(const_cast<char *>(to + offset)), cpyLength,
-                reinterpret_cast<void *>(fromAddr.chunkId + fromAddr.chunkOffset), fromAddr.chunkLen);
+                           reinterpret_cast<void *>(fromAddr.chunkId + fromAddr.chunkOffset), fromAddr.chunkLen);
             BIO_TP_END;
             ChkTrue(ret == BIO_OK, ret, "Failed to copy data, length:" << fromAddr.chunkLen << ".");
             offset += fromAddr.chunkLen;
@@ -1294,7 +1305,7 @@ BResult CacheSliceOperator::Copy(const SlicePtr &from, char *to, uint32_t toLen)
 }
 
 BResult CacheSliceOperator::GetSliceFromSliceIO(SlicePtr &partialSlice, const SlicePtr &wholeSlice, uint64_t offset,
-    uint64_t length)
+                                                uint64_t length)
 {
     ChkTrueNot(Validate(wholeSlice), BIO_INVALID_PARAM);
     std::vector<FlowAddr> flowAddr;
@@ -1336,7 +1347,8 @@ bool CacheSliceOperator::Validate(const SlicePtr &from, const SlicePtr &to)
     ChkTrueNot(to != nullptr, false);
 
     ChkTrue(from->GetLength() == to->GetLength(), false,
-        "Failed to validate slices, src slice length:" << from->GetLength() << " dst slice length:" << to->GetLength());
+            "Failed to validate slices, src slice length:" << from->GetLength()
+                                                           << " dst slice length:" << to->GetLength());
 
     return true;
 }
@@ -1427,7 +1439,7 @@ BResult CacheSliceOperator::CopyFromMemoryToMemory(const SlicePtr &from, const S
         BIO_TP_START(SLICE_COPY_MEMORY2MEMORY_ERR, &ret, BIO_ERR);
         BIO_TRACE_START(WCACHE_TRACE_GET_MEMORY_COPY);
         ret = memcpy_s(reinterpret_cast<void *>(toIt->chunkId + toIt->chunkOffset + toOffset), len,
-            reinterpret_cast<void *>(fromIt->chunkId + fromIt->chunkOffset + fromOffset), len);
+                       reinterpret_cast<void *>(fromIt->chunkId + fromIt->chunkOffset + fromOffset), len);
         BIO_TRACE_END(WCACHE_TRACE_GET_MEMORY_COPY, ret);
         BIO_TP_END;
         ChkTrue(ret == BIO_OK, ret, "Failed to copy data, length:" << len << ".");
@@ -1450,5 +1462,5 @@ inline uint64_t CacheSliceOperator::MinLen(uint64_t from, uint64_t to)
 {
     return (from < to) ? from : to;
 }
-}
-}
+} // namespace bio
+} // namespace ock

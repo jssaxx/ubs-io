@@ -13,12 +13,12 @@
 #ifndef UBSIO_KVC_LOCK_H
 #define UBSIO_KVC_LOCK_H
 
-#include <mutex>
-#include <atomic>
 #include <pthread.h>
 #include <syscall.h>
 #include <unistd.h>
+#include <atomic>
 #include <cstdio>
+#include <mutex>
 #include <vector>
 
 namespace ock {
@@ -30,9 +30,9 @@ public:
     ~Lock() = default;
 
     Lock(const Lock &) = delete;
-    Lock &operator = (const Lock &) = delete;
+    Lock &operator=(const Lock &) = delete;
     Lock(Lock &&) = delete;
-    Lock &operator = (Lock &&) = delete;
+    Lock &operator=(Lock &&) = delete;
 
     inline void DoLock()
     {
@@ -54,9 +54,9 @@ public:
     ~RecursiveLock() = default;
 
     RecursiveLock(const RecursiveLock &) = delete;
-    RecursiveLock &operator = (const RecursiveLock &) = delete;
+    RecursiveLock &operator=(const RecursiveLock &) = delete;
     RecursiveLock(RecursiveLock &&) = delete;
-    RecursiveLock &operator = (RecursiveLock &&) = delete;
+    RecursiveLock &operator=(RecursiveLock &&) = delete;
 
     inline void DoLock()
     {
@@ -83,9 +83,9 @@ public:
     }
 
     ReadWriteLock(const ReadWriteLock &) = delete;
-    ReadWriteLock &operator = (const ReadWriteLock &) = delete;
+    ReadWriteLock &operator=(const ReadWriteLock &) = delete;
     ReadWriteLock(ReadWriteLock &&) = delete;
-    ReadWriteLock &operator = (ReadWriteLock &&) = delete;
+    ReadWriteLock &operator=(ReadWriteLock &&) = delete;
 
     inline void LockRead()
     {
@@ -106,8 +106,8 @@ private:
     pthread_rwlock_t mLock{};
 };
 
-
-template <class T> class Locker {
+template <class T>
+class Locker {
 public:
     explicit Locker(T *lock) : mLock(lock)
     {
@@ -124,15 +124,16 @@ public:
     }
 
     Locker(const Locker &) = delete;
-    Locker &operator = (const Locker &) = delete;
+    Locker &operator=(const Locker &) = delete;
     Locker(Locker &&) = delete;
-    Locker &operator = (Locker &&) = delete;
+    Locker &operator=(Locker &&) = delete;
 
 private:
     T *mLock;
 };
 
-template <class T> class ReadLocker {
+template <class T>
+class ReadLocker {
 public:
     explicit ReadLocker(T *lock) : mLock(lock)
     {
@@ -149,15 +150,16 @@ public:
     }
 
     ReadLocker(const ReadLocker &) = delete;
-    ReadLocker &operator = (const ReadLocker &) = delete;
+    ReadLocker &operator=(const ReadLocker &) = delete;
     ReadLocker(ReadLocker &&) noexcept = delete;
-    ReadLocker &operator = (ReadLocker &&) noexcept = delete;
+    ReadLocker &operator=(ReadLocker &&) noexcept = delete;
 
 private:
     T *mLock;
 };
 
-template <class T> class WriteLocker {
+template <class T>
+class WriteLocker {
 public:
     explicit WriteLocker(T *lock) : mLock(lock)
     {
@@ -174,9 +176,9 @@ public:
     }
 
     WriteLocker(const WriteLocker &) = delete;
-    WriteLocker &operator = (const WriteLocker &) = delete;
+    WriteLocker &operator=(const WriteLocker &) = delete;
     WriteLocker(WriteLocker &&) noexcept = delete;
-    WriteLocker &operator = (WriteLocker &&) noexcept = delete;
+    WriteLocker &operator=(WriteLocker &&) noexcept = delete;
 
 private:
     T *mLock;
@@ -197,8 +199,7 @@ public:
     }
     inline void Lock()
     {
-        while (mFlag.test_and_set(std::memory_order_acquire)) {
-        }
+        while (mFlag.test_and_set(std::memory_order_acquire)) {}
     }
     inline void Unlock()
     {
@@ -212,6 +213,6 @@ private:
 #define GUARD(lLock, alias) Locker<Lock> __l##alias(lLock)
 #define RECURSIVE_GUARD(mylock) Locker<RecursiveLock> __locker##mylock(mylock)
 
-}
-}
+} // namespace ubsio
+} // namespace ock
 #endif // UBSIO_KVC_LOCK_H

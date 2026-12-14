@@ -73,18 +73,18 @@ public:
     BResult CheckDiskRecoverable(uint16_t diskId) const;
     BResult MarkDiskRecovered(uint16_t diskId);
 
-    BResult FailoverDisk(uint16_t failedDiskId, const std::vector<int64_t> &currentDiskCaps,
-        const CmNodeId &localNid, NodeView &nodeView, PtView &ptView,
-        std::vector<std::pair<uint16_t, uint64_t>> &changedPts);
+    BResult FailoverDisk(uint16_t failedDiskId, const std::vector<int64_t> &currentDiskCaps, const CmNodeId &localNid,
+                         NodeView &nodeView, PtView &ptView, std::vector<std::pair<uint16_t, uint64_t>> &changedPts);
 
     BResult RejoinDisk(uint16_t diskId, const std::vector<int64_t> &currentDiskCaps, const CmNodeId &localNid,
-        NodeView &nodeView, PtView &ptView, std::vector<CmPtInfo> &changedPts);
+                       NodeView &nodeView, PtView &ptView, std::vector<CmPtInfo> &changedPts);
 
     BResult AddDisk(uint16_t diskId, int64_t diskCapacity, const std::vector<int64_t> &currentDiskCaps,
-        const CmNodeId &localNid, NodeView &nodeView, PtView &ptView, std::vector<CmPtInfo> &changedPts);
+                    const CmNodeId &localNid, NodeView &nodeView, PtView &ptView, std::vector<CmPtInfo> &changedPts);
 
 private:
-    enum class DiskState : uint8_t {
+    enum class DiskState : uint8_t
+    {
         NORMAL = 0,
         FAULT_PENDING,
         FAULT_HANDLED,
@@ -101,9 +101,9 @@ private:
     std::thread mFaultThread;
     std::vector<DiskState> mDiskStates;
     FaultHandler mFaultHandler;
-    bool mRunning{ false };
+    bool mRunning{false};
 };
-}
-}
+} // namespace bio
+} // namespace ock
 
 #endif // STANDALONE_VIEW_H

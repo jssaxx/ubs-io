@@ -26,7 +26,7 @@ typedef struct {
     BdmElem list[BDM_MAX_NUM];
 } BdmObjMgr;
 
-static BdmObjMgr g_bdmObj = { 0 };  // 管理bdm object
+static BdmObjMgr g_bdmObj = {0}; // 管理bdm object
 
 typedef struct {
     BdmCreateFunc create;
@@ -34,7 +34,7 @@ typedef struct {
     BdmResetFunc reset;
 } BdmOpsEx;
 
-static BdmOpsEx g_bdmOpsEx = { 0 };
+static BdmOpsEx g_bdmOpsEx = {0};
 
 void BdmRegOpsWithCreate(BdmCreateFunc create)
 {
@@ -62,8 +62,7 @@ static uint32_t BdmObjAllocBdmId(uint32_t bdmId)
 
     // A faulted object has used == FALSE but still owns the slot. Only an
     // entry with no object can be filled by a startup-missing disk.
-    if (UNLIKELY(bdmId < BDM_INVALID_ID &&
-        (g_bdmObj.list[bdmId].used == TRUE || g_bdmObj.list[bdmId].obj != NULL))) {
+    if (UNLIKELY(bdmId < BDM_INVALID_ID && (g_bdmObj.list[bdmId].used == TRUE || g_bdmObj.list[bdmId].obj != NULL))) {
         BDM_SPIN_UNLOCK(&g_bdmObj.lock);
         BDM_LOGERROR(0, "Invalid bdm id(%u).", bdmId);
         return BDM_INVALID_ID;

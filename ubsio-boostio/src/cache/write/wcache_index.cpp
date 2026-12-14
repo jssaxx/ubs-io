@@ -10,9 +10,9 @@
  * See the Mulan PSL v2 for more details.
  */
 
+#include "wcache_index.h"
 #include "bio_tracepoint_helper.h"
 #include "cache_flow.h"
-#include "wcache_index.h"
 
 #include <new>
 
@@ -105,9 +105,9 @@ BResult WCacheIndex::FuzzyAquire(uint16_t ptId, const char *prefix, std::unorder
                 if (sliceRef->Aquire()) {
                     auto sliceLen = static_cast<uint32_t>(sliceRef->GetSlice()->GetLength());
                     listSliceVec.push_back(sliceRef);
-                    LOG_DEBUG("Wcache list success, key:" << info.first << ", slice length:" << sliceLen << ", time:" <<
-                        time(nullptr) << ".");
-                    objs.insert({ info.first, { sliceLen, time(nullptr) } });
+                    LOG_DEBUG("Wcache list success, key:" << info.first << ", slice length:" << sliceLen
+                                                          << ", time:" << time(nullptr) << ".");
+                    objs.insert({info.first, {sliceLen, time(nullptr)}});
                 }
             }
         }
@@ -222,7 +222,7 @@ void WCacheIndex::ExpiredClear(uint16_t ptId)
 }
 
 void WCacheIndex::EraseFlowEntries(uint16_t ptId, const std::unordered_set<uint64_t> &flowIds,
-    std::vector<std::string> &removedKeys)
+                                   std::vector<std::string> &removedKeys)
 {
     if (flowIds.empty()) {
         return;
@@ -234,8 +234,7 @@ void WCacheIndex::EraseFlowEntries(uint16_t ptId, const std::unordered_set<uint6
         WriteLocker<ReadWriteLock> lock(&table->sliceIndexLock[bucket]);
         for (auto iter = table->sliceIndex[bucket].begin(); iter != table->sliceIndex[bucket].end();) {
             auto slice = iter->second->GetSlice();
-            if (slice != nullptr &&
-                flowIds.count(CacheFlowIdManager::GenOutFlowId(slice->GetFlowId())) != 0) {
+            if (slice != nullptr && flowIds.count(CacheFlowIdManager::GenOutFlowId(slice->GetFlowId())) != 0) {
                 removedKeys.push_back(iter->first);
                 iter = table->sliceIndex[bucket].erase(iter);
             } else {
@@ -279,5 +278,5 @@ WCacheIndexTable *WCacheIndex::GetIndexTable(uint16_t ptId)
         return mTable[ptId];
     }
 }
-}
-}
+} // namespace bio
+} // namespace ock

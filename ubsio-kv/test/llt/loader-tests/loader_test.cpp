@@ -4,8 +4,8 @@
  * ubs-io is licensed under the Mulan PSL v2.
  */
 
-#include <gtest/gtest.h>
 #include <dlfcn.h>
+#include <gtest/gtest.h>
 
 #include "dl_acl_api.h"
 #include "dl_biosdk_api.h"
@@ -38,6 +38,6 @@ TEST(LoaderFailureTest, MissingConfigInfoSymbolRejectsLibrary)
     EXPECT_EQ(DlBioSdkApi::GetConfigInfo(&info), RET_CACHE_NOT_READY);
 }
 
-}  // namespace
-}  // namespace ubsio
-}  // namespace ock
+} // namespace
+} // namespace ubsio
+} // namespace ock

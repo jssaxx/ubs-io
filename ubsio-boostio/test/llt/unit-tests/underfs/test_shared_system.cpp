@@ -10,9 +10,9 @@
  * See the Mulan PSL v2 for more details.
  */
 
+#include <sys/uio.h>
 #include <algorithm>
 #include <array>
-#include <sys/uio.h>
 
 #include "local_system_test_fixture.h"
 
@@ -113,7 +113,8 @@ TEST_F(TestSharedSystem, shared_preserves_directory_and_ignores_capacity)
     Write("shared-key", 'a', 1);
     std::string path;
     ASSERT_EQ(system.BuildFilePath("shared-key", path), BIO_OK);
-    struct stat fileStat{};
+    struct stat fileStat {
+    };
     ASSERT_EQ(stat(path.c_str(), &fileStat), 0);
     EXPECT_EQ(fileStat.st_size, 4097 + SHARED_FIXED_TAIL);
     std::ifstream file(path, std::ios::binary);
@@ -203,7 +204,8 @@ TEST_F(TestSharedSystem, shared_put_uses_posix_data_without_eviction)
     ASSERT_EQ(system.Put("key", "sharedvalue", 11), BIO_OK);
     std::string path;
     ASSERT_EQ(system.BuildFilePath("key", path), BIO_OK);
-    struct stat fileStat{};
+    struct stat fileStat {
+    };
     ASSERT_EQ(stat(path.c_str(), &fileStat), 0);
     EXPECT_EQ(fileStat.st_size, 11 + SHARED_FIXED_TAIL);
     std::ifstream file(path, std::ios::binary);
@@ -321,16 +323,17 @@ TEST_F(TestLocalEviction, session_arguments_use_ordinary_local_file_format)
     Start();
     const std::string session(UBSIO_KV_MAX_SESSION_BYTES + 1, 'x');
     ASSERT_EQ(system.PutWithSession({"key", "abc", 3, session.data(), static_cast<uint32_t>(session.size()), 0}),
-        BIO_OK);
+              BIO_OK);
     UbsioKvObjectStat info{};
     ASSERT_EQ(system.StatWithSession("key", info), BIO_OK);
     EXPECT_EQ(info.size, 3U);
     EXPECT_EQ(info.sessionLen, 0U);
     std::string path;
     ASSERT_EQ(system.BuildFilePath("key", path), BIO_OK);
-    struct stat status{};
+    struct stat status {
+    };
     ASSERT_EQ(stat(path.c_str(), &status), 0);
     EXPECT_EQ(status.st_size, FileBytes("key", 3));
 }
 
-}
+} // namespace

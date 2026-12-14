@@ -1,5 +1,7 @@
 /* Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
  * ubs-io is licensed under the Mulan PSL v2. */
+#include <dlfcn.h>
+#include <unistd.h>
 #include <algorithm>
 #include <array>
 #include <cerrno>
@@ -7,8 +9,6 @@
 #include <cstdlib>
 #include <string>
 #include <vector>
-#include <dlfcn.h>
-#include <unistd.h>
 #include "test_common.h"
 #include "ubsio_kvc.h"
 

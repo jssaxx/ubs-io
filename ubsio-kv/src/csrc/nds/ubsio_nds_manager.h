@@ -15,11 +15,11 @@
 
 #include <atomic>
 #include <memory>
-#include <vector>
-#include <unordered_set>
-#include "ubsio_kvc.h"
 #include <mutex>
 #include <shared_mutex>
+#include <unordered_set>
+#include <vector>
+#include "ubsio_kvc.h"
 #include "ubsio_kvc_err.h"
 #include "ubsio_nds_dl_api.h"
 
@@ -46,19 +46,19 @@ public:
 
     KvcError UnRegisterMemory(const void *addr, size_t length) noexcept;
 
-    void ReadLocalFiles(const LocalFileRead *items, const int *fds, const uint64_t *devices,
-                        size_t count, int *results);
+    void ReadLocalFiles(const LocalFileRead *items, const int *fds, const uint64_t *devices, size_t count,
+                        int *results);
 
 public:
-    NdsManager(const NdsManager&) = delete;
-    NdsManager& operator=(const NdsManager&) = delete;
-    NdsManager(NdsManager&&) = delete;
-    NdsManager& operator=(NdsManager&&) = delete;
+    NdsManager(const NdsManager &) = delete;
+    NdsManager &operator=(const NdsManager &) = delete;
+    NdsManager(NdsManager &&) = delete;
+    NdsManager &operator=(NdsManager &&) = delete;
 
 private:
     struct IoContextSlot {
-        NDSfileBatchHandle_t ctx{ nullptr };
-        bool busy{ false };
+        NDSfileBatchHandle_t ctx{nullptr};
+        bool busy{false};
     };
 
     struct MemoryRange {
@@ -80,10 +80,10 @@ private:
 
 private:
     int deviceId{};
-    bool ndsInit{ false };
-    bool ndsLoaded{ false };
-    std::atomic<bool> readsEnabled{ false };
-    bool skipMemRegister{ false };
+    bool ndsInit{false};
+    bool ndsLoaded{false};
+    std::atomic<bool> readsEnabled{false};
+    bool skipMemRegister{false};
     std::mutex topologyMutex;
     std::unordered_set<uint64_t> registeredDevices;
     std::vector<std::unique_ptr<IoContextSlot>> ioContextPool;
@@ -93,7 +93,7 @@ private:
     std::vector<MemoryRange> registeredRanges;
 };
 
-}
-}
-}
+} // namespace nds
+} // namespace ubsio
+} // namespace ock
 #endif // UBSIO_NDS_MANAGER_H

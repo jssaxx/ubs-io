@@ -10,16 +10,17 @@
  * See the Mulan PSL v2 for more details.
  */
 
-#include <algorithm>
+#include "bio_server.h"
 #include <dlfcn.h>
-#include <limits>
 #include <unistd.h>
+#include <algorithm>
+#include <limits>
 #include <mutex>
 #include <utility>
 #include "bdm_core.h"
 #include "bdm_disk.h"
-#include "bio_config_instance.h"
 #include "bio_c.h"
+#include "bio_config_instance.h"
 #include "bio_crc_util.h"
 #include "bio_file_util.h"
 #include "bio_functions.h"
@@ -35,7 +36,6 @@
 #include "htracer.h"
 #include "interceptor_server.h"
 #include "standalone_view.h"
-#include "bio_server.h"
 
 namespace ock {
 namespace bio {
@@ -69,8 +69,8 @@ UbsIoMetaEventCallback BuildMetaEventCallback(UbsioMetaEventCallbackC callback, 
         std::vector<UbsioMetaEventC> cEvents;
         cEvents.reserve(events.size());
         for (const auto &event : events) {
-            cEvents.push_back({ static_cast<int32_t>(event.type), event.key.c_str(),
-                static_cast<uint32_t>(event.key.size()) });
+            cEvents.push_back(
+                {static_cast<int32_t>(event.type), event.key.c_str(), static_cast<uint32_t>(event.key.size())});
         }
         callback(context, cEvents.data(), static_cast<uint32_t>(cEvents.size()));
     };
@@ -81,10 +81,9 @@ void ApplyMetaEventCallbackLocked()
     if (!gMetaEventCallbackConfigured || !gMetaEventCallbackApplicable) {
         return;
     }
-    Cache::Instance().RegUbsIoMetaEventCallback(
-        BuildMetaEventCallback(gMetaEventCallback, gMetaEventCallbackContext));
+    Cache::Instance().RegUbsIoMetaEventCallback(BuildMetaEventCallback(gMetaEventCallback, gMetaEventCallbackContext));
 }
-}
+} // namespace
 
 static void Log(int level, const char *msg)
 {
@@ -100,26 +99,25 @@ std::vector<ModuleDesc> BioServer::BuildClusterModules()
 {
     std::vector<ModuleDesc> modules;
 #ifdef USE_DEBUG_TP_TOOLS
-    modules.emplace_back("Tracepoint", std::bind(&BioServer::BioServerTracePointInit, this), nullptr, nullptr,
-        nullptr);
+    modules.emplace_back("Tracepoint", std::bind(&BioServer::BioServerTracePointInit, this), nullptr, nullptr, nullptr);
 #endif
     modules.emplace_back("Diagnose", std::bind(&BioServer::BioServerDiagnoseInit, this), nullptr, nullptr, nullptr);
     modules.emplace_back("Tracer", std::bind(&BioServer::BioTraceInit, this), nullptr, nullptr,
-        std::bind(&BioServer::BioTraceExit, this));
+                         std::bind(&BioServer::BioTraceExit, this));
     modules.emplace_back("UnderFs", std::bind(&BioServer::BioUnderFsInit, this), nullptr, nullptr,
-        std::bind(&BioServer::BioUnderFsExit, this));
+                         std::bind(&BioServer::BioUnderFsExit, this));
     modules.emplace_back("Bdm", std::bind(&BioServer::BioBdmInit, this), nullptr, nullptr,
-        std::bind(&BioServer::BioBdmExit, this));
+                         std::bind(&BioServer::BioBdmExit, this));
     modules.emplace_back("Net", std::bind(&BioServer::BioNetInit, this), nullptr, nullptr,
-        std::bind(&BioServer::BioNetExit, this));
+                         std::bind(&BioServer::BioNetExit, this));
     modules.emplace_back("Flow", std::bind(&BioServer::BioFlowInit, this), nullptr, nullptr,
-        std::bind(&BioServer::BioFlowExit, this));
+                         std::bind(&BioServer::BioFlowExit, this));
     modules.emplace_back("Cache", std::bind(&BioServer::BioCacheInit, this), nullptr, nullptr,
-        std::bind(&BioServer::BioCacheExit, this));
+                         std::bind(&BioServer::BioCacheExit, this));
     modules.emplace_back("MirrorServer", std::bind(&BioServer::BioMirrorServerInit, this), nullptr, nullptr,
-        std::bind(&BioServer::BioMirrorServerExit, this));
+                         std::bind(&BioServer::BioMirrorServerExit, this));
     modules.emplace_back("CM", std::bind(&BioServer::BioCmInit, this), nullptr, nullptr,
-        std::bind(&BioServer::BioCmExit, this));
+                         std::bind(&BioServer::BioCmExit, this));
     return modules;
 }
 
@@ -127,28 +125,27 @@ std::vector<ModuleDesc> BioServer::BuildStandaloneModules()
 {
     std::vector<ModuleDesc> modules;
 #ifdef USE_DEBUG_TP_TOOLS
-    modules.emplace_back("Tracepoint", std::bind(&BioServer::BioServerTracePointInit, this), nullptr, nullptr,
-        nullptr);
+    modules.emplace_back("Tracepoint", std::bind(&BioServer::BioServerTracePointInit, this), nullptr, nullptr, nullptr);
 #endif
     modules.emplace_back("Diagnose", std::bind(&BioServer::BioServerDiagnoseInit, this), nullptr, nullptr, nullptr);
     modules.emplace_back("Tracer", std::bind(&BioServer::BioTraceInit, this), nullptr, nullptr,
-        std::bind(&BioServer::BioTraceExit, this));
-    modules.emplace_back("StandaloneSlotLease", std::bind(&BioServer::BioStandaloneSlotLeaseInit, this),
-        nullptr, nullptr, std::bind(&BioServer::BioStandaloneSlotLeaseExit, this));
+                         std::bind(&BioServer::BioTraceExit, this));
+    modules.emplace_back("StandaloneSlotLease", std::bind(&BioServer::BioStandaloneSlotLeaseInit, this), nullptr,
+                         nullptr, std::bind(&BioServer::BioStandaloneSlotLeaseExit, this));
     modules.emplace_back("UnderFs", std::bind(&BioServer::BioUnderFsInit, this), nullptr, nullptr,
-        std::bind(&BioServer::BioUnderFsExit, this));
+                         std::bind(&BioServer::BioUnderFsExit, this));
     modules.emplace_back("Bdm", std::bind(&BioServer::BioBdmInit, this), nullptr, nullptr,
-        std::bind(&BioServer::BioBdmExit, this));
+                         std::bind(&BioServer::BioBdmExit, this));
     modules.emplace_back("StandaloneMem", std::bind(&BioServer::BioStandaloneMemInit, this), nullptr, nullptr,
-        std::bind(&BioServer::BioStandaloneMemExit, this));
+                         std::bind(&BioServer::BioStandaloneMemExit, this));
     modules.emplace_back("Flow", std::bind(&BioServer::BioFlowInit, this), nullptr, nullptr,
-        std::bind(&BioServer::BioFlowExit, this));
+                         std::bind(&BioServer::BioFlowExit, this));
     modules.emplace_back("StandaloneView", std::bind(&BioServer::BioStandaloneViewInit, this), nullptr, nullptr,
-        std::bind(&BioServer::BioStandaloneViewExit, this));
+                         std::bind(&BioServer::BioStandaloneViewExit, this));
     modules.emplace_back("Cache", std::bind(&BioServer::BioCacheInit, this), nullptr, nullptr,
-        std::bind(&BioServer::BioCacheExit, this));
+                         std::bind(&BioServer::BioCacheExit, this));
     modules.emplace_back("MirrorServer", std::bind(&BioServer::BioMirrorServerInit, this), nullptr, nullptr,
-        std::bind(&BioServer::BioMirrorServerExit, this));
+                         std::bind(&BioServer::BioMirrorServerExit, this));
     return modules;
 }
 
@@ -205,7 +202,8 @@ BResult BioServer::StartExpireChecker()
         return BIO_ALLOC_FAIL;
     }
     return expireChecker->ExpireCheckerInit(mConfig->GetNetConfig().tlsCaCertPath,
-        mConfig->GetNetConfig().tlsServerCertPath, mConfig->GetNetConfig().opensslLibDir);
+                                            mConfig->GetNetConfig().tlsServerCertPath,
+                                            mConfig->GetNetConfig().opensslLibDir);
 }
 
 BResult BioServer::Start()
@@ -385,7 +383,7 @@ BResult BioServer::BioStandaloneSlotLeaseInit()
         return mConfig->SelectStandaloneDiskByDeviceInfo();
     }
     ChkTrue(daemonConfig.standaloneDeviceCount > 0, BIO_INVALID_PARAM,
-        "Standalone storage requires ubsio.standalone.device_count in range [1," << DEVICE_SIZE << "].");
+            "Standalone storage requires ubsio.standalone.device_count in range [1," << DEVICE_SIZE << "].");
     uint32_t slotIndex = UINT32_MAX;
     auto ret = mStandaloneSlotLease.Acquire(daemonConfig.standaloneDeviceCount, slotIndex);
     ChkTrue(ret == BIO_OK, ret, "Acquire standalone slot failed, result:" << ret << ".");
@@ -407,8 +405,12 @@ BResult BioServer::BioBdmInit()
     auto &daemonConfig = mConfig->GetDaemonConfig();
     if (!daemonConfig.hasDiskCache) {
         DiskAllocator diskAllocator;
-        diskAllocator.alloc = [](uint32_t, uint64_t, uint64_t, uint64_t, uint64_t *) { return BIO_ERR; };
-        diskAllocator.free = [](uint32_t, uint64_t, uint64_t) { return; };
+        diskAllocator.alloc = [](uint32_t, uint64_t, uint64_t, uint64_t, uint64_t *) {
+            return BIO_ERR;
+        };
+        diskAllocator.free = [](uint32_t, uint64_t, uint64_t) {
+            return;
+        };
         FlowManager::RegisterDiskAllocator(diskAllocator);
         LOG_INFO("Disk cache is disabled, skip BDM initialization.");
         return BIO_OK;
@@ -416,15 +418,15 @@ BResult BioServer::BioBdmInit()
 
     auto ret = BdmSetIoEngine(daemonConfig.bdmIoEngine.c_str());
     ChkTrue(ret == BDM_CODE_OK, BIO_ERR,
-        "Failed to set BDM IO engine, engine:" << daemonConfig.bdmIoEngine << ", result:" << ret << ".");
+            "Failed to set BDM IO engine, engine:" << daemonConfig.bdmIoEngine << ", result:" << ret << ".");
     ret = BdmSetUringSqpollMode(daemonConfig.bdmIoUringSqpollMode.c_str());
     ChkTrue(ret == BDM_CODE_OK, BIO_ERR,
-        "Failed to set BDM io_uring SQPOLL mode, mode:" << daemonConfig.bdmIoUringSqpollMode << ", result:" << ret
-                                                        << ".");
+            "Failed to set BDM io_uring SQPOLL mode, mode:" << daemonConfig.bdmIoUringSqpollMode << ", result:" << ret
+                                                            << ".");
     ret = BdmSetSyncWorkerNum(daemonConfig.bdmSyncWorkerNum);
     ChkTrue(ret == BDM_CODE_OK, BIO_ERR,
-        "Failed to set BDM sync worker number, workerNum:" << daemonConfig.bdmSyncWorkerNum << ", result:" << ret
-                                                           << ".");
+            "Failed to set BDM sync worker number, workerNum:" << daemonConfig.bdmSyncWorkerNum << ", result:" << ret
+                                                               << ".");
     ret = BdmInit();
     ChkTrue(ret == BDM_CODE_OK, BIO_ERR, "Failed to init BDM, result:" << ret << ".");
     bool useVirtualRegions = mStandaloneMode && daemonConfig.hasDiskCache;
@@ -451,7 +453,7 @@ BResult BioServer::BioBdmInit()
     if (useVirtualRegions) {
         // StandaloneDeviceIdGather has converted deviceId from a logic device ID to its sorted virtual index.
         ret = BdmStartVirtual(&diskList, daemonConfig.segment, mConfig->GetStandaloneDeviceId(),
-            daemonConfig.standaloneDeviceCount);
+                              daemonConfig.standaloneDeviceCount);
     } else {
         ret = BdmStart(&diskList, daemonConfig.segment);
     }
@@ -472,19 +474,20 @@ BResult BioServer::BioBdmInit()
             uint64_t usedCapacity = 0;
             ret = BdmGetCapacity(diskId, &totalCapacity, &usedCapacity);
             ChkTrue(ret == BDM_CODE_OK, BIO_ERR,
-                "Failed to get virtual BDM capacity, diskId:" << diskId << ", result:" << ret << ".");
+                    "Failed to get virtual BDM capacity, diskId:" << diskId << ", result:" << ret << ".");
             ret = mConfig->UpdateStandaloneDiskCapacity(diskId, static_cast<int64_t>(totalCapacity));
             ChkTrue(ret == BIO_OK, ret,
-                "Failed to update virtual disk capacity, diskId:" << diskId << ", capacity:" << totalCapacity << ".");
+                    "Failed to update virtual disk capacity, diskId:" << diskId << ", capacity:" << totalCapacity
+                                                                      << ".");
         }
     }
 
     DiskAllocator diskAllocator;
     diskAllocator.alloc = [](uint32_t bdmId, uint64_t flowId, uint64_t flowOffset, uint64_t len, uint64_t *chunkId) {
         bool metadata = CacheFlowIdManager::GetType(flowId) == WRITE_CACHE &&
-            CacheFlowIdManager::GetInnerType(flowId) == WCACHE_FLOW_DISK_META_PREFIX;
+                        CacheFlowIdManager::GetInnerType(flowId) == WCACHE_FLOW_DISK_META_PREFIX;
         int ret = metadata ? BdmAllocZeroed(bdmId, flowId, flowOffset, len, chunkId) :
-            BdmAlloc(bdmId, flowId, flowOffset, len, chunkId);
+                             BdmAlloc(bdmId, flowId, flowOffset, len, chunkId);
         if (ret != BDM_CODE_OK) {
             return BIO_ERR;
         }
@@ -524,7 +527,7 @@ BResult BioServer::BioAttachDisk(std::string diskPath, uint32_t &diskId, uint64_
 
     uint64_t virtualRegionCapacity = 0;
     auto ret = BdmAttachDisk(const_cast<char *>(diskPath.c_str()), daemonConfig.segment,
-        static_cast<uint64_t>(physicalCapacity), &diskId, &virtualRegionCapacity);
+                             static_cast<uint64_t>(physicalCapacity), &diskId, &virtualRegionCapacity);
     if (UNLIKELY(ret != BDM_CODE_OK)) {
         LOG_ERROR("Bdm attach failed, diskPath: " << diskPath << ".");
         return BIO_ERR;
@@ -570,8 +573,12 @@ BResult BioServer::StartRpcService(const NetOptions &opt)
     ChkTrue(ret == BIO_OK, BIO_ERR, "Start rpc engine failed, result:" << ret << ".");
 
     MemAllocator memAllocator;
-    memAllocator.alloc = [this](uint64_t size, uint64_t *addr) { return this->MemAlloc(size, addr); };
-    memAllocator.free = [this](uint64_t addr) { this->MemFree(addr); };
+    memAllocator.alloc = [this](uint64_t size, uint64_t *addr) {
+        return this->MemAlloc(size, addr);
+    };
+    memAllocator.free = [this](uint64_t addr) {
+        this->MemFree(addr);
+    };
     FlowManager::RegisterMemAllocator(memAllocator);
     return BIO_OK;
 }
@@ -590,8 +597,12 @@ BResult BioServer::BioStandaloneMemInit()
     ChkTrue(ret == BIO_OK, ret, "Start standalone memory pool failed, result:" << ret << ".");
 
     MemAllocator memAllocator;
-    memAllocator.alloc = [this](uint64_t size, uint64_t *addr) { return this->MemAlloc(size, addr); };
-    memAllocator.free = [this](uint64_t addr) { this->MemFree(addr); };
+    memAllocator.alloc = [this](uint64_t size, uint64_t *addr) {
+        return this->MemAlloc(size, addr);
+    };
+    memAllocator.free = [this](uint64_t addr) {
+        this->MemFree(addr);
+    };
     FlowManager::RegisterMemAllocator(memAllocator);
     return BIO_OK;
 }
@@ -635,12 +646,12 @@ BResult BioServer::BioNetInit()
     netOptions.handlerCount = netConfig.rpcDataWorkersCnt;
     netOptions.connCount = netConfig.rpcDataWorkersCnt;
     netOptions.enableTls = mConfig->GetNetConfig().enableTls;
-    netOptions.certificationPath = mConfig->GetNetConfig().tlsServerCertPath;      /* certification path */
-    netOptions.caCerPath = mConfig->GetNetConfig().tlsCaCertPath;                  /* caCert path */
-    netOptions.caCrlPath = mConfig->GetNetConfig().tlsCaCrlPath;                   /* caCrl path */
-    netOptions.privateKeyPath = mConfig->GetNetConfig().tlsServerKeyPath;          /* private key path */
-    netOptions.privateKeyPassword = mConfig->GetNetConfig().tlsServerKeyPassPath;  /* private key password */
-    netOptions.decrypterLibPath = mConfig->GetNetConfig().decrypterLibPath;        /* decrypter lib path */
+    netOptions.certificationPath = mConfig->GetNetConfig().tlsServerCertPath;     /* certification path */
+    netOptions.caCerPath = mConfig->GetNetConfig().tlsCaCertPath;                 /* caCert path */
+    netOptions.caCrlPath = mConfig->GetNetConfig().tlsCaCrlPath;                  /* caCrl path */
+    netOptions.privateKeyPath = mConfig->GetNetConfig().tlsServerKeyPath;         /* private key path */
+    netOptions.privateKeyPassword = mConfig->GetNetConfig().tlsServerKeyPassPath; /* private key password */
+    netOptions.decrypterLibPath = mConfig->GetNetConfig().decrypterLibPath;       /* decrypter lib path */
     ret = StartRpcService(netOptions);
     ChkTrue(ret == BIO_OK, ret, "Start rpc service failed, result:" << ret << ".");
 
@@ -650,12 +661,12 @@ BResult BioServer::BioNetInit()
     netOptions.handlerCount = netConfig.ipcDataWorkersCnt;
     netOptions.connCount = netConfig.ipcDataWorkersCnt;
     netOptions.enableTls = mConfig->GetNetConfig().enableTls;
-    netOptions.certificationPath = mConfig->GetNetConfig().tlsServerCertPath;      /* certification path */
-    netOptions.caCerPath = mConfig->GetNetConfig().tlsCaCertPath;                  /* caCert path */
-    netOptions.caCrlPath = mConfig->GetNetConfig().tlsCaCrlPath;                   /* caCrl path */
-    netOptions.privateKeyPath = mConfig->GetNetConfig().tlsServerKeyPath;          /* private key path */
-    netOptions.privateKeyPassword = mConfig->GetNetConfig().tlsServerKeyPassPath;  /* private key password */
-    netOptions.decrypterLibPath = mConfig->GetNetConfig().decrypterLibPath;        /* decrypter lib path */
+    netOptions.certificationPath = mConfig->GetNetConfig().tlsServerCertPath;     /* certification path */
+    netOptions.caCerPath = mConfig->GetNetConfig().tlsCaCertPath;                 /* caCert path */
+    netOptions.caCrlPath = mConfig->GetNetConfig().tlsCaCrlPath;                  /* caCrl path */
+    netOptions.privateKeyPath = mConfig->GetNetConfig().tlsServerKeyPath;         /* private key path */
+    netOptions.privateKeyPassword = mConfig->GetNetConfig().tlsServerKeyPassPath; /* private key password */
+    netOptions.decrypterLibPath = mConfig->GetNetConfig().decrypterLibPath;       /* decrypter lib path */
     ret = StartIpcService(netOptions);
     ChkTrue(ret == BIO_OK, ret, "Start ipc service failed, result:" << ret << ".");
     mNetEngineInited = true;
@@ -750,15 +761,14 @@ BResult BioServer::BioStandaloneViewInit()
         mPtView = std::move(ptView);
         mCurPtTimes = Monotonic::TimeUs();
     }
-    LOG_INFO("Standalone view init success, localNid:" << mLocalNid.VNodeId() << ", ptNum:" << mPtView.size() <<
-        ".");
+    LOG_INFO("Standalone view init success, localNid:" << mLocalNid.VNodeId() << ", ptNum:" << mPtView.size() << ".");
 
     const auto &daemonConfig = mConfig->GetDaemonConfig();
     if (!daemonConfig.hasDiskCache) {
         return BIO_OK;
     }
     ret = mStandaloneView.Start(static_cast<uint32_t>(daemonConfig.diskList.size()),
-        std::bind(&BioServer::HandleStandaloneDiskFault, this, std::placeholders::_1));
+                                std::bind(&BioServer::HandleStandaloneDiskFault, this, std::placeholders::_1));
     if (UNLIKELY(ret != BIO_OK)) {
         LOG_ERROR("Start standalone disk fault handler failed, ret:" << ret << ".");
         return ret;
@@ -790,8 +800,8 @@ BResult BioServer::HandleStandaloneDiskFault(uint16_t diskId)
     StandaloneView::NodeView nextNodeView = mNodeView;
     StandaloneView::PtView nextPtView = mPtView;
     std::vector<std::pair<uint16_t, uint64_t>> faultPtCleanups;
-    BResult ret = mStandaloneView.FailoverDisk(diskId, mConfig->GetDaemonConfig().diskCaps, mLocalNid,
-        nextNodeView, nextPtView, faultPtCleanups);
+    BResult ret = mStandaloneView.FailoverDisk(diskId, mConfig->GetDaemonConfig().diskCaps, mLocalNid, nextNodeView,
+                                               nextPtView, faultPtCleanups);
     if (UNLIKELY(ret != BIO_OK)) {
         return ret;
     }
@@ -808,8 +818,8 @@ BResult BioServer::HandleStandaloneDiskFault(uint16_t diskId)
 
     nodeLock.unlock();
     ptLock.unlock();
-    LOG_INFO("Publish standalone disk fault view, diskId:" << diskId << ", viewTime:" << viewTime <<
-        ", faultPtCount:" << faultPtCleanups.size() << ".");
+    LOG_INFO("Publish standalone disk fault view, diskId:" << diskId << ", viewTime:" << viewTime
+                                                           << ", faultPtCount:" << faultPtCleanups.size() << ".");
 
     if (!mCacheInited) {
         // StandaloneView starts before Cache, so an early startup disk fault has
@@ -908,7 +918,7 @@ BResult BioServer::AddStandaloneDisk(std::string &diskPath)
     StandaloneView::PtView nextPtView = currentPtView;
     std::vector<CmPtInfo> changedPts;
     ret = mStandaloneView.AddDisk(static_cast<uint16_t>(diskId), static_cast<int64_t>(diskCapacity),
-        daemonConfig.diskCaps, mLocalNid, nextNodeView, nextPtView, changedPts);
+                                  daemonConfig.diskCaps, mLocalNid, nextNodeView, nextPtView, changedPts);
     if (UNLIKELY(ret != BIO_OK)) {
         rollbackPrepared();
         return ret;
@@ -919,9 +929,9 @@ BResult BioServer::AddStandaloneDisk(std::string &diskPath)
     // being rebuilt only becomes visible here. Publishing such a disk as
     // CM_DISK_NORMAL would advertise capacity that BDM already stopped serving.
     if (UNLIKELY(BdmGetDiskStatus(diskId) != BDM_DISK_STATE_NORMAL ||
-        mStandaloneView.IsDiskFault(static_cast<uint16_t>(diskId)))) {
-        LOG_ERROR("New standalone disk faulted before view publish, diskId:" << diskId << ", diskPath:" <<
-            diskPath << ".");
+                 mStandaloneView.IsDiskFault(static_cast<uint16_t>(diskId)))) {
+        LOG_ERROR("New standalone disk faulted before view publish, diskId:" << diskId << ", diskPath:" << diskPath
+                                                                             << ".");
         rollbackPrepared();
         return BIO_ERR;
     }
@@ -947,8 +957,7 @@ BResult BioServer::AddStandaloneDisk(std::string &diskPath)
     auto markReadOnly = [&changedPts]() {
         uint32_t markedWCacheCount = 0;
         for (const auto &pt : changedPts) {
-            markedWCacheCount += WCacheManager::Instance()->MarkPtFlowsReadOnly(pt.ptId, pt.version,
-                pt.masterDiskId);
+            markedWCacheCount += WCacheManager::Instance()->MarkPtFlowsReadOnly(pt.ptId, pt.version, pt.masterDiskId);
         }
         return markedWCacheCount;
     };
@@ -968,8 +977,9 @@ BResult BioServer::AddStandaloneDisk(std::string &diskPath)
         mCurPtTimes = viewTime;
     }
     markedWCacheCount += markReadOnly();
-    LOG_INFO("Publish standalone add disk view, diskId:" << diskId << ", capacity:" << diskCapacity <<
-        ", markedWCacheCount:" << markedWCacheCount << ", viewTime:" << viewTime << ".");
+    LOG_INFO("Publish standalone add disk view, diskId:" << diskId << ", capacity:" << diskCapacity
+                                                         << ", markedWCacheCount:" << markedWCacheCount
+                                                         << ", viewTime:" << viewTime << ".");
     return BIO_OK;
 }
 
@@ -978,8 +988,9 @@ BResult BioServer::AddStandaloneOldDisk(const std::string &diskPath, uint16_t di
     std::lock_guard<std::mutex> updateLock(mStandaloneViewUpdateMutex);
     const auto &daemonConfig = mConfig->GetDaemonConfig();
     if (diskId >= daemonConfig.diskList.size() || diskId >= daemonConfig.diskPhysicalCaps.size()) {
-        LOG_ERROR("Invalid standalone rejoin disk, diskId:" << diskId << ", diskNum:" << daemonConfig.diskList.size() <<
-            ", physicalCapNum:" << daemonConfig.diskPhysicalCaps.size() << ".");
+        LOG_ERROR("Invalid standalone rejoin disk, diskId:" << diskId << ", diskNum:" << daemonConfig.diskList.size()
+                                                            << ", physicalCapNum:"
+                                                            << daemonConfig.diskPhysicalCaps.size() << ".");
         return BIO_INVALID_PARAM;
     }
 
@@ -1027,9 +1038,10 @@ BResult BioServer::AddStandaloneOldDisk(const std::string &diskPath, uint16_t di
         return BIO_INVALID_PARAM;
     }
     if (physicalCapacity != daemonConfig.diskPhysicalCaps[diskId]) {
-        LOG_ERROR("Standalone rejoin disk capacity mismatch, diskId:" << diskId << ", diskPath:" << diskPath <<
-            ", expectedCapacity:" << daemonConfig.diskPhysicalCaps[diskId] << ", actualCapacity:" <<
-            physicalCapacity << ". Replace it with a disk of the same capacity or restart to adopt a new layout.");
+        LOG_ERROR("Standalone rejoin disk capacity mismatch, diskId:"
+                  << diskId << ", diskPath:" << diskPath << ", expectedCapacity:"
+                  << daemonConfig.diskPhysicalCaps[diskId] << ", actualCapacity:" << physicalCapacity
+                  << ". Replace it with a disk of the same capacity or restart to adopt a new layout.");
         return BIO_ERR;
     }
 
@@ -1046,10 +1058,10 @@ BResult BioServer::AddStandaloneOldDisk(const std::string &diskPath, uint16_t di
         if (ret == BDM_CODE_NOT_EXIST) {
             uint64_t diskCapacity = 0;
             int32_t bdmRet = BdmAttachDiskAt(const_cast<char *>(diskPath.c_str()), daemonConfig.segment,
-                static_cast<uint64_t>(physicalCapacity), diskId, &diskCapacity);
+                                             static_cast<uint64_t>(physicalCapacity), diskId, &diskCapacity);
             if (UNLIKELY(bdmRet != BDM_CODE_OK)) {
-                LOG_ERROR("Attach missing standalone BDM object failed, diskId:" << diskId << ", diskPath:" <<
-                    diskPath << ", ret:" << bdmRet << ".");
+                LOG_ERROR("Attach missing standalone BDM object failed, diskId:" << diskId << ", diskPath:" << diskPath
+                                                                                 << ", ret:" << bdmRet << ".");
                 return BIO_ERR;
             }
             ret = BIO_OK;
@@ -1068,7 +1080,7 @@ BResult BioServer::AddStandaloneOldDisk(const std::string &diskPath, uint16_t di
         uint64_t usedCapacity = 0;
         int32_t bdmRet = BdmGetCapacity(diskId, &totalCapacity, &usedCapacity);
         if (UNLIKELY(bdmRet != BDM_CODE_OK ||
-            totalCapacity > static_cast<uint64_t>(std::numeric_limits<int64_t>::max()))) {
+                     totalCapacity > static_cast<uint64_t>(std::numeric_limits<int64_t>::max()))) {
             BdmSetDiskUsedStatus(diskId, false);
             LOG_ERROR("Get rejoined standalone BDM capacity failed, diskId:" << diskId << ", ret:" << bdmRet << ".");
             return BIO_ERR;
@@ -1087,7 +1099,7 @@ BResult BioServer::AddStandaloneOldDisk(const std::string &diskPath, uint16_t di
             nextNodeView = currentNodeView;
             nextPtView = currentPtView;
             ret = mStandaloneView.RejoinDisk(diskId, daemonConfig.diskCaps, mLocalNid, nextNodeView, nextPtView,
-                changedPts);
+                                             changedPts);
             if (UNLIKELY(ret != BIO_OK)) {
                 BdmSetDiskUsedStatus(diskId, false);
                 return ret;
@@ -1103,8 +1115,7 @@ BResult BioServer::AddStandaloneOldDisk(const std::string &diskPath, uint16_t di
     auto markReadOnly = [&changedPts]() {
         uint32_t markedWCacheCount = 0;
         for (const auto &pt : changedPts) {
-            markedWCacheCount += WCacheManager::Instance()->MarkPtFlowsReadOnly(pt.ptId, pt.version,
-                pt.masterDiskId);
+            markedWCacheCount += WCacheManager::Instance()->MarkPtFlowsReadOnly(pt.ptId, pt.version, pt.masterDiskId);
         }
         return markedWCacheCount;
     };
@@ -1124,9 +1135,9 @@ BResult BioServer::AddStandaloneOldDisk(const std::string &diskPath, uint16_t di
         mCurPtTimes = viewTime;
     }
     markedWCacheCount += markReadOnly();
-    LOG_INFO("Publish standalone rejoin disk view, diskId:" << diskId << ", capacity:" <<
-        daemonConfig.diskCaps[diskId] << ", markedWCacheCount:" << markedWCacheCount << ", viewTime:" << viewTime <<
-        ".");
+    LOG_INFO("Publish standalone rejoin disk view, diskId:" << diskId << ", capacity:" << daemonConfig.diskCaps[diskId]
+                                                            << ", markedWCacheCount:" << markedWCacheCount
+                                                            << ", viewTime:" << viewTime << ".");
     return BIO_OK;
 }
 
@@ -1246,7 +1257,7 @@ BResult BioServer::BioCacheInit()
                 ReConnect(nodeId);
             }
             nodeId = (nodeId == 1024) ? mLocalNid.VNodeId() : nodeId;
-            QuotaHolder holder = { nodeId, static_cast<uint64_t>(pid) };
+            QuotaHolder holder = {nodeId, static_cast<uint64_t>(pid)};
             CacheOverloadCtrl::Instance().RecycleQuota(holder);
             if (mirror.Get() != nullptr) {
                 mirror->RecycleDataMsgMem(pid);
@@ -1311,7 +1322,7 @@ BResult BioServer::BioServerDiagnoseInit()
         return BIO_OK;
     }
 #endif
-    const char* soFileName = "libcli_agent.so";
+    const char *soFileName = "libcli_agent.so";
     void *handler = dlopen(soFileName, RTLD_NOW);
     if (handler == nullptr) {
         LOG_ERROR("Failed to open library() " << soFileName << " dlopen, error " << dlerror());
@@ -1398,8 +1409,8 @@ void BioServer::Connection()
         if (it->second.status != CM_NODE_NORMAL) {
             continue;
         }
-        LOG_INFO("Connect to node:" << it->second.id.VNodeId() << ", ip:" << it->second.ip << ", port:" <<
-            it->second.port << ".");
+        LOG_INFO("Connect to node:" << it->second.id.VNodeId() << ", ip:" << it->second.ip
+                                    << ", port:" << it->second.port << ".");
         ConnectInfo info(mLocalNid.VNodeId(), 0, it->second.id.VNodeId(), it->second.ip, it->second.port, NO_1);
         auto handler = [this](uintptr_t userCtx, int32_t ret, ConnectInfo &info) -> void {
             if (ret != BIO_OK) {
@@ -1544,8 +1555,8 @@ BResult BioServer::HandleCmNodeEvent(const std::map<CmNodeId, CmNodeInfo, CmNode
 
 bool BioServer::CheckNeedCrb(const std::map<uint16_t, CmPtInfo> &ptInfos)
 {
-    for (const auto &ptInfo: ptInfos) {
-        for (const auto &copy: ptInfo.second.copys) {
+    for (const auto &ptInfo : ptInfos) {
+        for (const auto &copy : ptInfo.second.copys) {
             if (copy.state == CM_COPY_RECOVERY) {
                 return true;
             }
@@ -1579,8 +1590,8 @@ BResult BioServer::HandleCmPtEvent(const std::map<uint16_t, CmPtInfo> &ptInfos)
     LOG_INFO("Cur pt times:" << mCurPtTimes);
     return BIO_OK;
 }
-}
-}
+} // namespace bio
+} // namespace ock
 
 using namespace ock::bio;
 
@@ -1785,21 +1796,21 @@ int32_t GetPtView(QueryPtViewRequest *req, QueryPtViewResponse *rsp)
 
 int32_t CreateFlowMaster(CreateFlowRequest *req, CreateFlowResponse *rsp)
 {
-    BResult ret = BioServer::Instance()->GetMirrorServer()->CreateFlowMaster(req->comm.pid, req->comm.ptId,
-        req->comm.ptv, *rsp);
+    BResult ret =
+        BioServer::Instance()->GetMirrorServer()->CreateFlowMaster(req->comm.pid, req->comm.ptId, req->comm.ptv, *rsp);
     return static_cast<int32_t>(ret);
 }
 
 int32_t CreateFlowSlave(CreateFlowRequest *req)
 {
-    return static_cast<int32_t>(BioServer::Instance()->GetMirrorServer()->CreateFlowSlave(req->comm.pid, req->comm.ptId,
-        req->comm.ptv, req->flowId, req->isDegrade));
+    return static_cast<int32_t>(BioServer::Instance()->GetMirrorServer()->CreateFlowSlave(
+        req->comm.pid, req->comm.ptId, req->comm.ptv, req->flowId, req->isDegrade));
 }
 
 int32_t DestroyFlow(DestroyFlowRequest *req)
 {
-    return BioServer::Instance()->GetMirrorServer()->DestroyFlow(req->comm.pid, req->comm.ptId,
-                                                                 req->comm.ptv, req->flowId);
+    return BioServer::Instance()->GetMirrorServer()->DestroyFlow(req->comm.pid, req->comm.ptId, req->comm.ptv,
+                                                                 req->flowId);
 }
 
 int32_t GetSlice(GetSliceRequest *req, GetSliceResponse **rsp)
@@ -1811,7 +1822,7 @@ int32_t GetSlice(GetSliceRequest *req, GetSliceResponse **rsp)
     }
     WCacheSlicePtr sliceP = nullptr;
     BResult ret = BioServer::Instance()->GetMirrorServer()->GetSlice(req->flowId, req->flowOffset, req->flowIndex,
-        req->length, sliceP);
+                                                                     req->length, sliceP);
     if (UNLIKELY(ret != BIO_OK)) {
         LOG_ERROR("Get slice failed:" << ret << ".");
         return static_cast<int32_t>(ret);
@@ -1887,8 +1898,8 @@ int32_t Put(PutRequest *req, PutResponse *rsp)
     BResult ret = BIO_OK;
     WCacheSlicePtr sliceP = nullptr;
     if (req->sliceLen == 0) {
-        MrInfo mrInfo = { req->mrAddress, static_cast<uint32_t>(req->mrSize) };
-        std::vector<FlowAddr> addrVec = { FlowAddr(mrInfo) };
+        MrInfo mrInfo = {req->mrAddress, static_cast<uint32_t>(req->mrSize)};
+        std::vector<FlowAddr> addrVec = {FlowAddr(mrInfo)};
         BIO_TP_START(PUT_SLICELEN_ZERO_ALLOC_SLICE_FAIL, &sliceP, nullptr);
         sliceP = MakeRef<WCacheSlice>(req->flowId, req->flowOffset, req->flowIndex, req->length, addrVec);
         BIO_TP_END;
@@ -2035,8 +2046,7 @@ int32_t Stat(StatRequest *req, StatResponse *rsp)
     return static_cast<int32_t>(ret);
 }
 
-int32_t BatchStat(const char **keys, ObjLocation *locations, uint32_t count, BatchObjStat *stats,
-    char *const *sessions)
+int32_t BatchStat(const char **keys, ObjLocation *locations, uint32_t count, BatchObjStat *stats, char *const *sessions)
 {
     return static_cast<int32_t>(
         BioServer::Instance()->GetMirrorServer()->BatchStatConvergence(keys, locations, count, stats, sessions));

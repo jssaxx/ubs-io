@@ -10,28 +10,28 @@
  * See the Mulan PSL v2 for more details.
  */
 
-#include <unistd.h>
-#include <stdio.h>
-#include <stdlib.h>
+#include "bdm_disk.h"
 #include <errno.h>
-#include <sys/mman.h>
-#include <sys/stat.h>
 #include <fcntl.h>
 #include <liburing.h>
 #include <linux/version.h>
 #include <pthread.h>
 #include <semaphore.h>
-#include "securec.h"
-#include "dlist.h"
-#include "bio_tracepoint_helper_c.h"
-#include "cm_c.h"
-#include "bdm_threadpool.h"
-#include "bdm_obj.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
+#include <unistd.h>
 #include "bdm_allocator.h"
 #include "bdm_common.h"
 #include "bdm_core.h"
-#include "bdm_disk.h"
+#include "bdm_obj.h"
+#include "bdm_threadpool.h"
+#include "bio_tracepoint_helper_c.h"
+#include "cm_c.h"
+#include "dlist.h"
 #include "htracer_c.h"
+#include "securec.h"
 
 #ifndef O_DIRECT
 #define O_DIRECT 00040000
@@ -177,7 +177,7 @@ typedef struct {
     void *item;
 } BdmIoContext;
 
-static BdmDiskMgr g_bdmDisk = { 0 };
+static BdmDiskMgr g_bdmDisk = {0};
 
 static uint64_t g_bdmIndex = 0;
 
@@ -271,7 +271,7 @@ int32_t BdmSetSyncWorkerNum(uint32_t workerNum)
 {
     if (UNLIKELY(workerNum == 0 || workerNum > BDM_SYNC_WORKER_MAX_NUM)) {
         BDM_LOGERROR(0, "Invalid bdm sync worker number(%u), range[1, %u].", workerNum,
-            (uint32_t)BDM_SYNC_WORKER_MAX_NUM);
+                     (uint32_t)BDM_SYNC_WORKER_MAX_NUM);
         return BDM_CODE_INVALID_PARAM;
     }
     g_bdmSyncWorkerNum = workerNum;
@@ -306,7 +306,7 @@ uint64_t BdmDiskInnerReadWriteImpl(int32_t fd, char *buff, uint64_t len, uint64_
         }
         if (UNLIKELY(rc <= 0)) {
             BDM_LOGWARN(0, "%s failed (%s), fd %d, rc %d, len %d, off %lu, remain %lu.", isRead ? "Read" : "Write",
-                strerror(errno), fd, rc, len, offset, remain);
+                        strerror(errno), fd, rc, len, offset, remain);
             break;
         }
         remain -= (uint64_t)rc;
@@ -323,8 +323,10 @@ static int32_t BdmDiskCheckRegionRange(const BdmDiskItem *item, uint64_t offset,
 
     uint64_t relativeOffset = offset - item->offset;
     if (UNLIKELY(relativeOffset > item->totalSize || len > item->totalSize - relativeOffset)) {
-        BDM_LOGERROR(0, "Disk io crosses region, bdmId(%u), device(%s), regionOffset(%llu), regionLength(%llu), "
-            "ioOffset(%llu), ioLength(%llu).", item->bdmId, item->name, item->offset, item->totalSize, offset, len);
+        BDM_LOGERROR(0,
+                     "Disk io crosses region, bdmId(%u), device(%s), regionOffset(%llu), regionLength(%llu), "
+                     "ioOffset(%llu), ioLength(%llu).",
+                     item->bdmId, item->name, item->offset, item->totalSize, offset, len);
         return BDM_CODE_CROSS_BOUND;
     }
     return BDM_CODE_OK;
@@ -353,9 +355,9 @@ int32_t BdmDiskInnerReadWrite(BdmDiskItem *itemPtr, char *buff, uint64_t len, ui
 }
 
 static int32_t BdmDiskPrepareDirectBuffer(char *userBuf, uint64_t len, uint64_t offset, int32_t isRead, char **ioBuf,
-    bool *needBounce);
+                                          bool *needBounce);
 static int32_t BdmDiskFinishDirectBuffer(char *userBuf, uint64_t len, int32_t isRead, char *ioBuf, bool needBounce,
-    int32_t ioRet);
+                                         int32_t ioRet);
 static int32_t BdmDiskFinishUringBuffer(BdmIoContext *bdmIo, int32_t ioRet);
 static int32_t BdmDiskPreCheckFileLen(int32_t fd, uint64_t offset, uint64_t length);
 
@@ -402,12 +404,12 @@ static bool BdmDiskCheckDirectRangeAligned(uint64_t len, uint64_t offset)
     }
 
     BDM_LOGWARN(0, "direct io range is not aligned, len(%llu), offset(%llu), blockSize(%lu).", len, offset,
-        BDM_DIRECT_IO_ALIGN_SIZE);
+                BDM_DIRECT_IO_ALIGN_SIZE);
     return false;
 }
 
 static int32_t BdmDiskPrepareDirectBuffer(char *userBuf, uint64_t len, uint64_t offset, int32_t isRead, char **ioBuf,
-    bool *needBounce)
+                                          bool *needBounce)
 {
     if (UNLIKELY(userBuf == NULL || ioBuf == NULL || needBounce == NULL)) {
         return BDM_CODE_INVALID_PARAM;
@@ -445,7 +447,7 @@ static int32_t BdmDiskPrepareDirectBuffer(char *userBuf, uint64_t len, uint64_t 
 }
 
 static int32_t BdmDiskFinishDirectBuffer(char *userBuf, uint64_t len, int32_t isRead, char *ioBuf, bool needBounce,
-    int32_t ioRet)
+                                         int32_t ioRet)
 {
     if (!needBounce) {
         return ioRet;
@@ -476,7 +478,7 @@ static int32_t BdmDiskFinishUringBuffer(BdmIoContext *bdmIo, int32_t ioRet)
         ret = memcpy_s(bdmIo->buf, bdmIo->userLen, (char *)bdmIo->ioBuf + bdmIo->userOffset, bdmIo->userLen);
         if (UNLIKELY(ret != EOK)) {
             BDM_LOGERROR(0, "Copy from io_uring bounce buffer failed, len(%llu), offset(%llu), ret(%d).",
-                bdmIo->userLen, bdmIo->userOffset, ret);
+                         bdmIo->userLen, bdmIo->userOffset, ret);
             ret = BDM_CODE_ERR;
         } else {
             ret = BDM_CODE_OK;
@@ -492,18 +494,18 @@ static int32_t BdmDiskPrepareUringBuffer(BdmIoContext *bdmIo, BdmDiskItem *item,
     bdmIo->userOffset = 0;
     if (!bdmIo->isRead || BdmDiskIsRangeAligned(bdmIo->len, rwOffset)) {
         return BdmDiskPrepareDirectBuffer((char *)bdmIo->buf, bdmIo->len, rwOffset, bdmIo->isRead,
-            (char **)&bdmIo->ioBuf, &bdmIo->needBounce);
+                                          (char **)&bdmIo->ioBuf, &bdmIo->needBounce);
     }
 
     uint64_t alignedOffset = rwOffset / BDM_DIRECT_IO_ALIGN_SIZE * BDM_DIRECT_IO_ALIGN_SIZE;
-    uint64_t alignedEnd = (rwOffset + bdmIo->len + BDM_DIRECT_IO_ALIGN_SIZE - 1) / BDM_DIRECT_IO_ALIGN_SIZE *
-        BDM_DIRECT_IO_ALIGN_SIZE;
+    uint64_t alignedEnd =
+        (rwOffset + bdmIo->len + BDM_DIRECT_IO_ALIGN_SIZE - 1) / BDM_DIRECT_IO_ALIGN_SIZE * BDM_DIRECT_IO_ALIGN_SIZE;
     uint64_t alignedLen = alignedEnd - alignedOffset;
     uint64_t userOffset = rwOffset - alignedOffset;
     if (UNLIKELY(userOffset > bdmIo->offset || bdmIo->offset - userOffset > item->minChunkSize ||
                  alignedLen > item->minChunkSize - (bdmIo->offset - userOffset))) {
         BDM_LOGWARN(0, "io_uring over-read cross chunk boundary, chunkId(%lu), offset(%llu), len(%llu).",
-            bdmIo->chunkId, bdmIo->offset, bdmIo->len);
+                    bdmIo->chunkId, bdmIo->offset, bdmIo->len);
         return BDM_CODE_INVALID_PARAM;
     }
 
@@ -520,12 +522,12 @@ static int32_t BdmDiskPrepareUringBuffer(BdmIoContext *bdmIo, BdmDiskItem *item,
     bdmIo->len = alignedLen;
     bdmIo->offset -= bdmIo->userOffset;
     BDM_LOGDEBUG(0, "Prepare io_uring over-read, chunkId(%lu), alignedLen(%llu), userLen(%llu), userOffset(%llu).",
-        bdmIo->chunkId, bdmIo->len, bdmIo->userLen, bdmIo->userOffset);
+                 bdmIo->chunkId, bdmIo->len, bdmIo->userLen, bdmIo->userOffset);
     return BDM_CODE_OK;
 }
 
 static int32_t BdmDiskPrepareSyncUringBuffer(BdmDiskItem *itemPtr, char *userBuf, uint64_t len, uint64_t offset,
-    int32_t isRead, BdmSyncUringBuffer *buffer)
+                                             int32_t isRead, BdmSyncUringBuffer *buffer)
 {
     if (UNLIKELY(itemPtr == NULL || userBuf == NULL || buffer == NULL)) {
         return BDM_CODE_INVALID_PARAM;
@@ -544,20 +546,20 @@ static int32_t BdmDiskPrepareSyncUringBuffer(BdmDiskItem *itemPtr, char *userBuf
 
     uint64_t dataStart = itemPtr->offset + itemPtr->dataOffset;
     if (UNLIKELY(offset < dataStart || itemPtr->minChunkSize == 0)) {
-        BDM_LOGWARN(0, "Invalid io_uring over-read offset, offset(%llu), dataStart(%llu), minChunkSize(%llu).",
-            offset, dataStart, itemPtr->minChunkSize);
+        BDM_LOGWARN(0, "Invalid io_uring over-read offset, offset(%llu), dataStart(%llu), minChunkSize(%llu).", offset,
+                    dataStart, itemPtr->minChunkSize);
         return BDM_CODE_INVALID_PARAM;
     }
 
     uint64_t alignedOffset = offset / BDM_DIRECT_IO_ALIGN_SIZE * BDM_DIRECT_IO_ALIGN_SIZE;
-    uint64_t alignedEnd = (offset + len + BDM_DIRECT_IO_ALIGN_SIZE - 1) / BDM_DIRECT_IO_ALIGN_SIZE *
-        BDM_DIRECT_IO_ALIGN_SIZE;
+    uint64_t alignedEnd =
+        (offset + len + BDM_DIRECT_IO_ALIGN_SIZE - 1) / BDM_DIRECT_IO_ALIGN_SIZE * BDM_DIRECT_IO_ALIGN_SIZE;
     uint64_t alignedLen = alignedEnd - alignedOffset;
     uint64_t userOffset = offset - alignedOffset;
     uint64_t chunkOffset = (offset - dataStart) % itemPtr->minChunkSize;
     if (UNLIKELY(userOffset > chunkOffset || alignedLen > itemPtr->minChunkSize - (chunkOffset - userOffset))) {
         BDM_LOGWARN(0, "io_uring sync over-read cross chunk boundary, offset(%llu), len(%llu), chunkOffset(%llu).",
-            offset, len, chunkOffset);
+                    offset, len, chunkOffset);
         return BDM_CODE_INVALID_PARAM;
     }
 
@@ -577,8 +579,8 @@ static int32_t BdmDiskPrepareSyncUringBuffer(BdmDiskItem *itemPtr, char *userBuf
     return BDM_CODE_OK;
 }
 
-static int32_t BdmDiskFinishSyncUringBuffer(char *userBuf, uint64_t userLen, int32_t isRead,
-    BdmSyncUringBuffer *buffer, int32_t ioRet)
+static int32_t BdmDiskFinishSyncUringBuffer(char *userBuf, uint64_t userLen, int32_t isRead, BdmSyncUringBuffer *buffer,
+                                            int32_t ioRet)
 {
     if (buffer == NULL) {
         return ioRet;
@@ -593,8 +595,8 @@ static int32_t BdmDiskFinishSyncUringBuffer(char *userBuf, uint64_t userLen, int
         char *src = buffer->overRead ? buffer->ioBuf + buffer->userOffset : buffer->ioBuf;
         ret = memcpy_s(userBuf, userLen, src, userLen);
         if (UNLIKELY(ret != EOK)) {
-            BDM_LOGERROR(0, "Copy from sync io_uring buffer failed, len(%llu), offset(%llu), ret(%d).",
-                userLen, buffer->userOffset, ret);
+            BDM_LOGERROR(0, "Copy from sync io_uring buffer failed, len(%llu), offset(%llu), ret(%d).", userLen,
+                         buffer->userOffset, ret);
             ret = BDM_CODE_ERR;
         } else {
             ret = BDM_CODE_OK;
@@ -606,8 +608,8 @@ static int32_t BdmDiskFinishSyncUringBuffer(char *userBuf, uint64_t userLen, int
 
 static void BdmDiskReportIoFault(BdmDiskItem *itemPtr, uint64_t offset, uint64_t len)
 {
-    BDM_LOGWARN(0, "Report disk fault, bdmId(%u), device(%s), offset(%llu), len(%llu).", itemPtr->bdmId,
-        itemPtr->name, offset, len);
+    BDM_LOGWARN(0, "Report disk fault, bdmId(%u), device(%s), offset(%llu), len(%llu).", itemPtr->bdmId, itemPtr->name,
+                offset, len);
     BdmSetDiskUsedStatus(itemPtr->bdmId, false);
     int32_t ret = BdmNotifyDiskFault((uint16_t)itemPtr->bdmId);
     if (UNLIKELY(ret != BDM_CODE_OK)) {
@@ -697,7 +699,8 @@ static void BdmDiskCleanupAllSyncUringCtxs(void)
 {
     pthread_mutex_lock(&g_bdmSyncUringCtxLock);
     DList *pos = NULL;
-    D_LIST_FOR_DEL_EACH(pos, &g_bdmSyncUringCtxList) {
+    D_LIST_FOR_DEL_EACH(pos, &g_bdmSyncUringCtxList)
+    {
         BdmSyncUringCtx *uringCtx = D_LIST_ENTRY(pos, BdmSyncUringCtx, node);
         DListDel(&uringCtx->node);
         D_INIT_LIST_HEAD(&uringCtx->node);
@@ -788,7 +791,7 @@ static int32_t BdmDiskSubmitAllUring(struct io_uring *ring, uint32_t submitNum, 
         if (UNLIKELY(ret < 0)) {
             if (noProgressRetry == 0 || (noProgressRetry % BDM_URING_SQE_RETRY_NUM) == 0) {
                 BDM_LOGWARN(0, "io_uring_submit failed, ret(%d), submitted(%u), expected(%u), errno(%s).", ret,
-                    submitted, submitNum, strerror(-ret));
+                            submitted, submitNum, strerror(-ret));
             }
             noProgressRetry++;
             if (noProgressRetry >= BDM_URING_SQE_RETRY_NUM) {
@@ -809,8 +812,7 @@ static int32_t BdmDiskSubmitAllUring(struct io_uring *ring, uint32_t submitNum, 
         }
         if (UNLIKELY(ret == 0)) {
             if (noProgressRetry == 0 || (noProgressRetry % BDM_URING_SQE_RETRY_NUM) == 0) {
-                BDM_LOGWARN(0, "io_uring_submit made no progress, submitted(%u), expected(%u).", submitted,
-                    submitNum);
+                BDM_LOGWARN(0, "io_uring_submit made no progress, submitted(%u), expected(%u).", submitted, submitNum);
             }
             noProgressRetry++;
             if (noProgressRetry >= BDM_URING_SQE_RETRY_NUM) {
@@ -940,7 +942,7 @@ static int32_t BdmDiskSubmitWaitUring(int32_t fd, char *buff, uint64_t len, uint
 }
 
 static int32_t BdmDiskInnerReadWriteUring(BdmDiskItem *itemPtr, char *buff, uint64_t len, uint64_t offset,
-    int32_t isRead)
+                                          int32_t isRead)
 {
     BdmSyncUringBuffer buffer;
     int32_t ret = BdmDiskPrepareSyncUringBuffer(itemPtr, buff, len, offset, isRead, &buffer);
@@ -1021,8 +1023,8 @@ static int32_t BdmDiskSyncZeroChunk(BdmDiskItem *item, uint64_t offset, uint64_t
         ret = fdatasync(item->asyncfd[0]);
     } while (ret != 0 && errno == EINTR);
     if (UNLIKELY(ret != 0)) {
-        BDM_LOGERROR(0, "Sync zeroed chunk failed, bdmId(%u), offset(%llu), len(%llu), errno(%s).",
-            item->bdmId, offset, len, strerror(errno));
+        BDM_LOGERROR(0, "Sync zeroed chunk failed, bdmId(%u), offset(%llu), len(%llu), errno(%s).", item->bdmId, offset,
+                     len, strerror(errno));
         BdmDiskReportIoFault(item, offset, len);
         return BDM_CODE_ERR_IO;
     }
@@ -1070,7 +1072,7 @@ static int32_t BdmDiskZeroChunk(uintptr_t context, uint64_t chunkId, uint64_t le
 }
 
 static int32_t BdmDiskAllocImpl(uintptr_t objPtr, uint64_t bucketId, uint64_t bucketOffset, uint64_t len,
-    uint64_t *chunkId, bool zeroed)
+                                uint64_t *chunkId, bool zeroed)
 {
     BdmObj *obj = (BdmObj *)objPtr;
     BdmDiskItem *item = (BdmDiskItem *)obj->opsInfo;
@@ -1087,8 +1089,8 @@ static int32_t BdmDiskAllocImpl(uintptr_t objPtr, uint64_t bucketId, uint64_t bu
     int32_t ret = BDM_CODE_OK;
     BIO_TP_START(BDM_ALLOC_BLOCK_FAIL, &ret, BDM_CODE_ERR);
     ret = zeroed ? BdmAllocatorAllocChunkWithInit(item->allocator, bucketId, bucketOffset, len, chunkId,
-        BdmDiskZeroChunk, (uintptr_t)item) :
-        BdmAllocatorAllocChunk(item->allocator, bucketId, bucketOffset, len, chunkId);
+                                                  BdmDiskZeroChunk, (uintptr_t)item) :
+                   BdmAllocatorAllocChunk(item->allocator, bucketId, bucketOffset, len, chunkId);
     BIO_TP_END;
     if (UNLIKELY(ret != BDM_CODE_OK)) {
         BDM_LOGWARN(0, "Alloc chunk failed, bdm id(%u) length(%lu).", obj->bdmId, len);
@@ -1104,7 +1106,7 @@ int32_t BdmDiskAlloc(uintptr_t objPtr, uint64_t bucketId, uint64_t bucketOffset,
 }
 
 static int32_t BdmDiskAllocZeroed(uintptr_t objPtr, uint64_t bucketId, uint64_t bucketOffset, uint64_t len,
-    uint64_t *chunkId)
+                                  uint64_t *chunkId)
 {
     return BdmDiskAllocImpl(objPtr, bucketId, bucketOffset, len, chunkId, true);
 }
@@ -1233,7 +1235,7 @@ int32_t BdmDiskAllocatorReset(uintptr_t objPtr)
 }
 
 int32_t BdmDiskGetNextChunk(uintptr_t objPtr, uint64_t *chunkId, uint64_t *chunkSize, uint64_t *bucketId,
-    uint64_t *bucketOffset)
+                            uint64_t *bucketOffset)
 {
     BdmObj *obj = (BdmObj *)objPtr;
     BdmDiskItem *item = (BdmDiskItem *)obj->opsInfo;
@@ -1476,11 +1478,10 @@ static int32_t BdmDiskSubmitUring(void **argList, uint32_t argNum, void *ctx)
     }
 
     uint32_t realSubmitted = 0;
-    int32_t ret =
-        BdmDiskSubmitAllUring(ring, submittedNum, &realSubmitted, bdmPool->ringSqpoll[threadIdx]);
+    int32_t ret = BdmDiskSubmitAllUring(ring, submittedNum, &realSubmitted, bdmPool->ringSqpoll[threadIdx]);
     if (UNLIKELY(ret != BDM_CODE_OK)) {
         BDM_LOGERROR(0, "io_uring_submit batch failed, submitted(%u), expected(%u), argNum(%u).", realSubmitted,
-            submittedNum, argNum);
+                     submittedNum, argNum);
         for (uint32_t i = realSubmitted; i < submittedNum; i++) {
             BdmDiskCancelPreparedSqe(submittedSqes[i]);
             BdmDiskReleaseUringSlot(submitted[i], bdmPool, threadIdx);
@@ -1510,9 +1511,11 @@ static bool BdmCompleteUringHandler(const struct io_uring_cqe *cqe, BdmThreadCtx
                 BdmDiskItem *item = (BdmDiskItem *)bdmIo->item;
                 uint32_t threadIdx = threadCtx->index;
                 uint64_t rwOffset = item == NULL ? 0 :
-                    item->offset + item->dataOffset + item->minChunkSize * bdmIo->chunkId + bdmIo->offset;
+                                                   item->offset + item->dataOffset +
+                                                       item->minChunkSize * bdmIo->chunkId + bdmIo->offset;
                 if (bdmIo->eagainRetryNum == 0 || (bdmIo->eagainRetryNum % 16) == 15) {
-                    BDM_LOGWARN(0,
+                    BDM_LOGWARN(
+                        0,
                         "retry bdm io_uring after EAGAIN, pid(%d), rw(%s), bdmId(%u), device(%s), threadIdx(%u), "
                         "chunkId(%lu), offset(%lu), len(%lu), retry(%u), backoffUs(%u).",
                         getpid(), bdmIo->isRead ? "read" : "write", item == NULL ? UINT32_MAX : item->bdmId,
@@ -1525,7 +1528,8 @@ static bool BdmCompleteUringHandler(const struct io_uring_cqe *cqe, BdmThreadCtx
                 if (retryRet == BDM_CODE_OK) {
                     return false;
                 }
-                BDM_LOGWARN(0,
+                BDM_LOGWARN(
+                    0,
                     "resubmit bdm io_uring after EAGAIN failed, ret(%d), pid(%d), rw(%s), bdmId(%u), device(%s), "
                     "threadIdx(%u), chunkId(%lu), offset(%lu), len(%lu), retry(%u).",
                     retryRet, getpid(), bdmIo->isRead ? "read" : "write", item == NULL ? UINT32_MAX : item->bdmId,
@@ -1534,8 +1538,8 @@ static bool BdmCompleteUringHandler(const struct io_uring_cqe *cqe, BdmThreadCtx
             }
 
             BdmDiskItem *item = (BdmDiskItem *)bdmIo->item;
-            BDM_LOGERROR(0,
-                "bdm io_uring EAGAIN retry exhausted, bdmId(%u), device(%s), chunkId(%lu), len(%lu), retry(%u).",
+            BDM_LOGERROR(
+                0, "bdm io_uring EAGAIN retry exhausted, bdmId(%u), device(%s), chunkId(%lu), len(%lu), retry(%u).",
                 item->bdmId, item->name, bdmIo->chunkId, bdmIo->len, bdmIo->eagainRetryNum);
             BdmDiskReleaseUringSlot(bdmIo, bdmPool, threadCtx->index);
             BdmDiskCompleteUringContext(bdmIo, BDM_CODE_ERR_IO);
@@ -1544,7 +1548,7 @@ static bool BdmCompleteUringHandler(const struct io_uring_cqe *cqe, BdmThreadCtx
 
         if (bdmIo->retryNum < BDM_IO_RETRY_NUM) {
             BDM_LOGWARN(0, "retry bdm io_uring, chunkId(%lu), len(%lu), res(%d).", bdmIo->chunkId, bdmIo->len,
-                cqe->res);
+                        cqe->res);
             bdmIo->retryNum++;
             if (BdmDiskRetryUring(bdmIo, threadCtx) == BDM_CODE_OK) {
                 return false;
@@ -1554,7 +1558,7 @@ static bool BdmCompleteUringHandler(const struct io_uring_cqe *cqe, BdmThreadCtx
         BdmDiskItem *item = (BdmDiskItem *)bdmIo->item;
         uint64_t rwOffset = item->offset + item->dataOffset + item->minChunkSize * bdmIo->chunkId + bdmIo->offset;
         BDM_LOGERROR(0, "bdm io_uring failed, bdmId(%u), device(%s), chunkId(%lu), len(%lu), res(%d).", item->bdmId,
-            item->name, bdmIo->chunkId, bdmIo->len, cqe->res);
+                     item->name, bdmIo->chunkId, bdmIo->len, cqe->res);
         BdmDiskReportIoFault(item, rwOffset, bdmIo->len);
         BdmDiskReleaseUringSlot(bdmIo, bdmPool, threadCtx->index);
         BdmDiskCompleteUringContext(bdmIo, BDM_CODE_ERR_IO);
@@ -1610,7 +1614,7 @@ static int32_t BdmDiskPrepareAsyncContext(BdmAsyncOpsReq *req, bool isRead, bool
     bdmIo->needBounce = false;
     bdmIo->slotAcquired = false;
     bdmIo->traceId = useUring ? (isRead ? BDM_DISK_TRACE_READ_ASYNC_C : BDM_DISK_TRACE_WRITE_ASYNC_C) :
-                               (isRead ? BDM_DISK_TRACE_READ_SYNC_C : BDM_DISK_TRACE_WRITE_SYNC_C);
+                                (isRead ? BDM_DISK_TRACE_READ_SYNC_C : BDM_DISK_TRACE_WRITE_SYNC_C);
     bdmIo->traceStartNs = 0;
     bdmIo->queueTraceStartNs = 0;
     if (HTracerIsEnableC()) {
@@ -1653,8 +1657,8 @@ static int32_t BdmDiskExecuteSyncBatch(void **argList, uint32_t argNum, void *ct
             HTracerDelayBeginC(BDM_DISK_TRACE_READ_PREAD_C, "BDM_DISK_TRACE_READ_PREAD");
         }
         int32_t ret = BdmDiskIsRangeAligned(bdmIo->len, rwOffset) ?
-            BdmDiskInnerReadWriteDirect(item, (char *)bdmIo->buf, bdmIo->len, rwOffset, bdmIo->isRead) :
-            BdmDiskInnerReadWrite(item, (char *)bdmIo->buf, bdmIo->len, rwOffset, bdmIo->isRead);
+                          BdmDiskInnerReadWriteDirect(item, (char *)bdmIo->buf, bdmIo->len, rwOffset, bdmIo->isRead) :
+                          BdmDiskInnerReadWrite(item, (char *)bdmIo->buf, bdmIo->len, rwOffset, bdmIo->isRead);
         if (bdmIo->isRead) {
             HTRACER_C_DELAY_END(BDM_DISK_TRACE_READ_PREAD_C, preadTraceStartNs, ret);
         }
@@ -1712,8 +1716,10 @@ int32_t BdmDiskHandleAsync(BdmAsyncOpsReq *req, bool isRead)
             HTRACER_C_DELAY_BEGIN(BDM_DISK_TRACE_WRITE_ASYNC_C, "BDM_DISK_TRACE_WRITE_ASYNC", traceStartNs);
             ret = BdmDiskInnerReadWrite(item, (char *)req->buf, req->len, rwOffset, FALSE);
             HTRACER_C_DELAY_END(BDM_DISK_TRACE_WRITE_ASYNC_C, traceStartNs, ret);
-            BDM_LOGDEBUG(0, "Fallback io_uring non-aligned write to sync fd, bdmId(%u), chunkId(%lu), offset(%llu), "
-                "len(%llu).", obj->bdmId, req->chunkId, rwOffset, req->len);
+            BDM_LOGDEBUG(0,
+                         "Fallback io_uring non-aligned write to sync fd, bdmId(%u), chunkId(%lu), offset(%llu), "
+                         "len(%llu).",
+                         obj->bdmId, req->chunkId, rwOffset, req->len);
             req->ioCtx->cb(req->ioCtx->ctx, ret);
             return BDM_CODE_OK;
         }
@@ -1730,8 +1736,7 @@ int32_t BdmDiskHandleAsync(BdmAsyncOpsReq *req, bool isRead)
         }
         uint64_t rwOffset = item->offset + item->dataOffset + item->minChunkSize * req->chunkId + req->offset;
         int32_t traceId = isRead ? BDM_DISK_TRACE_READ_SYNC_C : BDM_DISK_TRACE_WRITE_SYNC_C;
-        HTRACER_C_DELAY_BEGIN(traceId, isRead ? "BDM_DISK_TRACE_READ_SYNC" : "BDM_DISK_TRACE_WRITE_SYNC",
-            traceStartNs);
+        HTRACER_C_DELAY_BEGIN(traceId, isRead ? "BDM_DISK_TRACE_READ_SYNC" : "BDM_DISK_TRACE_WRITE_SYNC", traceStartNs);
         ret = BdmDiskIsRangeAligned(req->len, rwOffset) ?
                   BdmDiskInnerReadWriteDirect(item, (char *)req->buf, req->len, rwOffset, isRead) :
                   BdmDiskInnerReadWrite(item, (char *)req->buf, req->len, rwOffset, isRead);
@@ -1848,7 +1853,8 @@ void *BdmDiskEventsThread(void *argsP)
         bool needStop = false;
         uint32_t head = 0;
         uint32_t completed = 0;
-        io_uring_for_each_cqe(ring, head, cqe) {
+        io_uring_for_each_cqe(ring, head, cqe)
+        {
             needStop = BdmCompleteUringHandler(cqe, threadCtx);
             completed++;
             if (needStop) {
@@ -1911,7 +1917,7 @@ int32_t BdmDiskOpenDisk(BdmCreatePara *para, BdmDiskItem *item)
         return BDM_CODE_ERR;
     }
 
-    struct stat diskStat = { 0 };
+    struct stat diskStat = {0};
     if (UNLIKELY(fstat(item->fd, &diskStat) != 0)) {
         BDM_LOGERROR(0, "Get device(%s) status failed, errno(%s).", item->name, strerror(errno));
         BdmDiskCloseDisk(item);
@@ -1920,7 +1926,7 @@ int32_t BdmDiskOpenDisk(BdmCreatePara *para, BdmDiskItem *item)
     if (S_ISBLK(diskStat.st_mode) &&
         UNLIKELY(BdmDiskPreCheckFileLen(item->fd, item->offset, item->totalSize) != BDM_CODE_OK)) {
         BDM_LOGERROR(0, "Disk region exceeds device capacity, device(%s), offset(%llu), length(%llu).", item->name,
-            item->offset, item->totalSize);
+                     item->offset, item->totalSize);
         BdmDiskCloseDisk(item);
         return BDM_CODE_CROSS_BOUND;
     }
@@ -1948,8 +1954,7 @@ static uint32_t BdmDiskHeadLayoutVersion(uint32_t pad)
 
 static bool BdmDiskHeadHasVirtualLayout(uint32_t pad)
 {
-    return BdmDiskHeadHasStandaloneInfo(pad) &&
-        BdmDiskHeadLayoutVersion(pad) == BDM_DISK_HEAD_VIRTUAL_LAYOUT_VERSION;
+    return BdmDiskHeadHasStandaloneInfo(pad) && BdmDiskHeadLayoutVersion(pad) == BDM_DISK_HEAD_VIRTUAL_LAYOUT_VERSION;
 }
 
 static const char *BdmDiskHeadMode(uint32_t pad)
@@ -1973,24 +1978,25 @@ static int32_t BdmDiskClearVirtualHeaders(BdmDiskItem *item, const BdmDiskHead *
     uint32_t currentSlotCount = BdmDiskHeadSlotCount(item->pad);
     if (UNLIKELY(currentSlotCount == 0 || currentSlotCount > BDM_VIRTUAL_LAYOUT_SLOT_NUM)) {
         BDM_LOGERROR(0, "Invalid current virtual disk metadata, device(%s), bdmId(%u), currentSlotCount(%u).",
-            item->name, item->bdmId, currentSlotCount);
+                     item->name, item->bdmId, currentSlotCount);
         return BDM_CODE_ERR_IO;
     }
 
     /* A current Region is a union of 16-way slots; clear the 2 MiB header area of every owned slot. */
     uint32_t headerSlotCount = BDM_VIRTUAL_LAYOUT_SLOT_NUM / currentSlotCount;
-    if (UNLIKELY(item->totalSize % headerSlotCount != 0 ||
-        item->totalSize / headerSlotCount < BDM_RESTORE_META_SIZE)) {
-        BDM_LOGERROR(0, "Invalid current virtual disk region, device(%s), bdmId(%u), regionLength(%llu), "
-            "headerSlotCount(%u).", item->name, item->bdmId, item->totalSize, headerSlotCount);
+    if (UNLIKELY(item->totalSize % headerSlotCount != 0 || item->totalSize / headerSlotCount < BDM_RESTORE_META_SIZE)) {
+        BDM_LOGERROR(0,
+                     "Invalid current virtual disk region, device(%s), bdmId(%u), regionLength(%llu), "
+                     "headerSlotCount(%u).",
+                     item->name, item->bdmId, item->totalSize, headerSlotCount);
         return BDM_CODE_ERR_IO;
     }
     uint64_t headerStride = item->totalSize / headerSlotCount;
 
     char *clearBuff = (char *)calloc(1, BDM_RESTORE_META_SIZE);
     if (UNLIKELY(clearBuff == NULL)) {
-        BDM_LOGERROR(0, "Allocate old virtual disk header clear buffer failed, device(%s), bdmId(%u).",
-            item->name, item->bdmId);
+        BDM_LOGERROR(0, "Allocate old virtual disk header clear buffer failed, device(%s), bdmId(%u).", item->name,
+                     item->bdmId);
         return BDM_CODE_ERR_IO;
     }
 
@@ -2002,7 +2008,7 @@ static int32_t BdmDiskClearVirtualHeaders(BdmDiskItem *item, const BdmDiskHead *
         ret = BdmDiskInnerReadWrite(item, clearBuff, BDM_RESTORE_META_SIZE, headerOffset, FALSE);
         if (UNLIKELY(ret != BDM_CODE_OK)) {
             BDM_LOGERROR(0, "Clear old virtual disk header failed, device(%s), bdmId(%u), headerOffset(%llu).",
-                item->name, item->bdmId, headerOffset);
+                         item->name, item->bdmId, headerOffset);
             ret = BDM_CODE_ERR_IO;
             break;
         }
@@ -2010,11 +2016,12 @@ static int32_t BdmDiskClearVirtualHeaders(BdmDiskItem *item, const BdmDiskHead *
 
     free(clearBuff);
     if (ret == BDM_CODE_OK) {
-        BDM_LOGWARN(0, "Cleared old virtual disk headers, device(%s), bdmId(%u), storedSlotCount(%u), "
-            "currentSlotCount(%u), currentSlotIndex(%u), regionOffset(%llu), regionLength(%llu), "
-            "headerStride(%llu), headerSlotCount(%u).",
-            item->name, item->bdmId, storedSlotCount, BdmDiskHeadSlotCount(item->pad),
-            BdmDiskHeadSlotIndex(item->pad), item->offset, item->totalSize, headerStride, headerSlotCount);
+        BDM_LOGWARN(0,
+                    "Cleared old virtual disk headers, device(%s), bdmId(%u), storedSlotCount(%u), "
+                    "currentSlotCount(%u), currentSlotIndex(%u), regionOffset(%llu), regionLength(%llu), "
+                    "headerStride(%llu), headerSlotCount(%u).",
+                    item->name, item->bdmId, storedSlotCount, BdmDiskHeadSlotCount(item->pad),
+                    BdmDiskHeadSlotIndex(item->pad), item->offset, item->totalSize, headerStride, headerSlotCount);
     }
     return ret;
 }
@@ -2022,10 +2029,10 @@ static int32_t BdmDiskClearVirtualHeaders(BdmDiskItem *item, const BdmDiskHead *
 static bool BdmDiskCheckFixedItem(const BdmDiskHead *head, const BdmDiskItem *item)
 {
     return (head->magic == BDM_DISK_MAGIC && head->bdmId == item->bdmId && head->minChunkSize == item->minChunkSize &&
-        head->maxChunkSize == item->maxChunkSize && head->totalSize == item->totalSize &&
-        head->metaOffset == item->metaOffset && head->metaLength == item->metaLength &&
-        head->dataOffset == item->dataOffset && head->dataLength == item->dataLength && head->offset == item->offset &&
-        head->headSize == item->headSize);
+            head->maxChunkSize == item->maxChunkSize && head->totalSize == item->totalSize &&
+            head->metaOffset == item->metaOffset && head->metaLength == item->metaLength &&
+            head->dataOffset == item->dataOffset && head->dataLength == item->dataLength &&
+            head->offset == item->offset && head->headSize == item->headSize);
 }
 
 static int32_t BdmDiskCheckItem(const BdmDiskHead *head, const BdmDiskItem *item)
@@ -2038,17 +2045,17 @@ static int32_t BdmDiskCheckItem(const BdmDiskHead *head, const BdmDiskItem *item
     }
     if (UNLIKELY(!BdmDiskHeadHasStandaloneInfo(head->pad) && !BdmDiskHeadHasStandaloneInfo(item->pad))) {
         BDM_LOGWARN(0, "Disk metadata without standalone startup info, device(%s), bdmId(%u), currentSlotIndex(%u).",
-            item->name, item->bdmId, BdmDiskHeadSlotIndex(item->pad));
+                    item->name, item->bdmId, BdmDiskHeadSlotIndex(item->pad));
         return BDM_CODE_OK;
     }
 
-    BDM_LOGERROR(0,
+    BDM_LOGERROR(
+        0,
         "Disk metadata mismatch, device(%s), bdmId(%u), storedMode(%s), storedVersion(%u), storedSlotCount(%u), "
         "storedSlotIndex(%u), currentMode(%s), currentVersion(%u), currentSlotCount(%u), currentSlotIndex(%u).",
         item->name, item->bdmId, BdmDiskHeadMode(head->pad), BdmDiskHeadLayoutVersion(head->pad),
-        BdmDiskHeadSlotCount(head->pad), BdmDiskHeadSlotIndex(head->pad),
-        BdmDiskHeadMode(item->pad), BdmDiskHeadLayoutVersion(item->pad), BdmDiskHeadSlotCount(item->pad),
-        BdmDiskHeadSlotIndex(item->pad));
+        BdmDiskHeadSlotCount(head->pad), BdmDiskHeadSlotIndex(head->pad), BdmDiskHeadMode(item->pad),
+        BdmDiskHeadLayoutVersion(item->pad), BdmDiskHeadSlotCount(item->pad), BdmDiskHeadSlotIndex(item->pad));
     return BDM_CODE_METADATA_MISMATCH;
 }
 
@@ -2081,8 +2088,8 @@ int32_t BdmDiskRestoreCheckOK(BdmDiskItem *item)
 
     bool currentVirtualLayout = BdmDiskHeadHasVirtualLayout(item->pad);
     bool storedVirtualLayout = head.magic == BDM_DISK_MAGIC && BdmDiskHeadHasVirtualLayout(head.pad);
-    if (currentVirtualLayout && (!storedVirtualLayout ||
-        BdmDiskHeadSlotCount(head.pad) != BdmDiskHeadSlotCount(item->pad))) {
+    if (currentVirtualLayout &&
+        (!storedVirtualLayout || BdmDiskHeadSlotCount(head.pad) != BdmDiskHeadSlotCount(item->pad))) {
         ret = BdmDiskClearVirtualHeaders(item, &head);
         if (UNLIKELY(ret != BDM_CODE_OK)) {
             return ret;
@@ -2132,7 +2139,7 @@ int32_t BdmDiskRestoreAllocator(BdmDiskItem *item)
         return ret;
     }
 
-    BdmAllocatorPara allocatorPara = { 0 };
+    BdmAllocatorPara allocatorPara = {0};
     allocatorPara.metaOps.itemPtr = (uintptr_t)item;
     allocatorPara.metaOps.writeMeta = BdmDiskWriteMeta;
     allocatorPara.metaOps.readMeta = BdmDiskReadMeta;
@@ -2194,7 +2201,7 @@ int32_t BdmDiskStoreDiskHead(BdmDiskItem *item)
     }
 
     if (UNLIKELY(memset_s(restoreBuff, BDM_RESTORE_META_SIZE, 0, BDM_RESTORE_META_SIZE) != BDM_CODE_OK ||
-        memcpy_s(restoreBuff, BDM_RESTORE_META_SIZE, &head, sizeof(BdmDiskHead)) != BDM_CODE_OK)) {
+                 memcpy_s(restoreBuff, BDM_RESTORE_META_SIZE, &head, sizeof(BdmDiskHead)) != BDM_CODE_OK)) {
         BDM_LOGERROR(0, "Memcpy restore buff failed, name(%s).", item->name);
         free(restoreBuff);
         restoreBuff = NULL;
@@ -2238,7 +2245,7 @@ int32_t BdmDiskNewAllocator(BdmDiskItem *item)
         return ret;
     }
 
-    BdmAllocatorPara allocatorPara = { 0 };
+    BdmAllocatorPara allocatorPara = {0};
     allocatorPara.metaOps.itemPtr = (uintptr_t)item;
     allocatorPara.metaOps.writeMeta = BdmDiskWriteMeta;
     allocatorPara.metaOps.readMeta = BdmDiskReadMeta;
@@ -2258,7 +2265,7 @@ int32_t BdmDiskCreateAllocator(BdmDiskItem *item)
 {
     if (g_bdmForceNew != 0) {
         BDM_LOGINFO(0, "Force new disk enabled, skip recovery and create a fresh allocator, device(%s), bdmId(%u).",
-            item->name, item->bdmId);
+                    item->name, item->bdmId);
         return BdmDiskNewAllocator(item);
     }
 
@@ -2274,8 +2281,10 @@ int32_t BdmDiskCreateAllocator(BdmDiskItem *item)
         return ret;
     }
     if (ret == BDM_CODE_METADATA_MISMATCH) {
-        BDM_LOGWARN(0, "Virtual disk metadata does not match current layout, create a fresh allocator, device(%s), "
-            "bdmId(%u).", item->name, item->bdmId);
+        BDM_LOGWARN(0,
+                    "Virtual disk metadata does not match current layout, create a fresh allocator, device(%s), "
+                    "bdmId(%u).",
+                    item->name, item->bdmId);
     }
     return BdmDiskNewAllocator(item);
 }
@@ -2476,17 +2485,17 @@ static int32_t BdmPoolInit(BdmThreadPool *bdmPool, uint32_t index, bool useSqpol
         }
         int32_t err = -ret;
         BDM_LOGERROR(0,
-            "io_uring queue init failed, mode(%s), worker(%u), entries(%u), flags(0x%x), sq_thread_idle(%u), "
-            "ret(%d), errno(%d:%s).",
-            useSqpoll ? "sqpoll" : "normal", index, (uint32_t)BDM_IOCTX_EVENTS_NUM, params.flags,
-            params.sq_thread_idle, ret, err, strerror(err));
+                     "io_uring queue init failed, mode(%s), worker(%u), entries(%u), flags(0x%x), sq_thread_idle(%u), "
+                     "ret(%d), errno(%d:%s).",
+                     useSqpoll ? "sqpoll" : "normal", index, (uint32_t)BDM_IOCTX_EVENTS_NUM, params.flags,
+                     params.sq_thread_idle, ret, err, strerror(err));
         if (useSqpoll && (err == EPERM || err == EACCES)) {
-            BDM_LOGERROR(0,
+            BDM_LOGERROR(
+                0,
                 "io_uring SQPOLL permission denied. Check process capabilities, container seccomp policy, and kernel "
                 "io_uring/SQPOLL permission settings.");
         } else if (useSqpoll && (err == EINVAL || err == ENOSYS || err == EOPNOTSUPP)) {
-            BDM_LOGERROR(0,
-                "io_uring SQPOLL is not supported by current kernel or system policy.");
+            BDM_LOGERROR(0, "io_uring SQPOLL is not supported by current kernel or system policy.");
         }
         return BDM_CODE_ERR;
     }
@@ -2522,14 +2531,13 @@ static int32_t BdmDiskSyncThreadPoolInit(void)
     cpus.cpus[0] = BDM_BIND_CPU_DEFAULT;
     BDM_BATCH_CTX_S batchCtx = {0};
     batchCtx.batchHandle = BdmDiskExecuteSyncBatch;
-    g_bdmSyncThreadPool =
-        BdmThreadPoolCreate(g_bdmSyncWorkerNum, BDM_SYNC_QUEUE_SIZE, &cpus, "bdm_sync", &batchCtx);
+    g_bdmSyncThreadPool = BdmThreadPoolCreate(g_bdmSyncWorkerNum, BDM_SYNC_QUEUE_SIZE, &cpus, "bdm_sync", &batchCtx);
     if (UNLIKELY(g_bdmSyncThreadPool == NULL)) {
         BDM_LOGERROR(0, "Create bdm sync thread pool failed, workerNum(%u).", g_bdmSyncWorkerNum);
         return BDM_CODE_ERR;
     }
     BDM_LOGINFO(0, "Bdm sync thread pool initialized, workerNum(%u), queueSize(%u).", g_bdmSyncWorkerNum,
-        (uint32_t)BDM_SYNC_QUEUE_SIZE);
+                (uint32_t)BDM_SYNC_QUEUE_SIZE);
     return BDM_CODE_OK;
 }
 
@@ -2596,8 +2604,7 @@ int32_t BdmDiskThreadPoolInit(void)
     int32_t ret = BdmDiskUringResourcesInit(bdmPool, useSqpoll, &queueRet);
     if (UNLIKELY(ret != BDM_CODE_OK)) {
         BdmDiskThreadPoolCleanup(bdmPool);
-        if (useSqpoll && g_bdmUringSqpollMode == BDM_URING_SQPOLL_AUTO &&
-            BdmDiskCanFallbackSqpoll(queueRet)) {
+        if (useSqpoll && g_bdmUringSqpollMode == BDM_URING_SQPOLL_AUTO && BdmDiskCanFallbackSqpoll(queueRet)) {
             BDM_LOGWARN(0, "io_uring SQPOLL unavailable, ret(%d), retry all workers with normal io_uring.", queueRet);
             useSqpoll = false;
             queueRet = 0;
@@ -2606,7 +2613,7 @@ int32_t BdmDiskThreadPoolInit(void)
         if (UNLIKELY(ret != BDM_CODE_OK)) {
             BdmDiskThreadPoolCleanup(bdmPool);
             BDM_LOGERROR(0, "Initialize io_uring resources failed, requestedMode(%d), actualMode(%s), ret(%d).",
-                g_bdmUringSqpollMode, useSqpoll ? "sqpoll" : "normal", queueRet);
+                         g_bdmUringSqpollMode, useSqpoll ? "sqpoll" : "normal", queueRet);
             return BDM_CODE_ERR;
         }
     }
@@ -2617,7 +2624,7 @@ int32_t BdmDiskThreadPoolInit(void)
         return ret;
     }
     BDM_LOGINFO(0, "Bdm io_uring thread pool initialized, requestedMode(%d), actualMode(%s), workerNum(%u).",
-        g_bdmUringSqpollMode, useSqpoll ? "sqpoll" : "normal", (uint32_t)BDM_WORKER_THREAD_NUM);
+                g_bdmUringSqpollMode, useSqpoll ? "sqpoll" : "normal", (uint32_t)BDM_WORKER_THREAD_NUM);
     return BDM_CODE_OK;
 }
 

@@ -31,10 +31,9 @@ class BdmCopyBatchContext {
 public:
     explicit BdmCopyBatchContext(const ExecutorServicePtr &copyExecutor = nullptr);
     ~BdmCopyBatchContext();
-    BResult EnqueueDiskToMemory(const SlicePtr &from, const SlicePtr &to, BResult *result,
-        WCacheSliceRefPtr &sliceRef);
+    BResult EnqueueDiskToMemory(const SlicePtr &from, const SlicePtr &to, BResult *result, WCacheSliceRefPtr &sliceRef);
     BResult EnqueueDiskToTempThenCopy(const SlicePtr &from, const SlicePtr &to, BResult *result,
-        WCacheSliceRefPtr &sliceRef);
+                                      WCacheSliceRefPtr &sliceRef);
     BResult Submit();
     bool Empty() const;
 
@@ -42,17 +41,25 @@ private:
     struct SubmittedBatch;
 
     struct Entry {
-        Entry(const SlicePtr &src, const SlicePtr &dst, BResult *keyResult, WCacheSliceRefPtr &&lease,
-            bool tempRead)
-            : from(src), to(dst), result(keyResult), sliceRef(std::move(lease)), useTemp(tempRead)
+        Entry(const SlicePtr &src, const SlicePtr &dst, BResult *keyResult, WCacheSliceRefPtr &&lease, bool tempRead)
+            : from(src),
+              to(dst),
+              result(keyResult),
+              sliceRef(std::move(lease)),
+              useTemp(tempRead)
         {
         }
         Entry(const Entry &) = delete;
         Entry &operator=(const Entry &) = delete;
         Entry(Entry &&other) noexcept
-            : from(std::move(other.from)), to(std::move(other.to)), result(other.result),
-              sliceRef(std::move(other.sliceRef)), useTemp(other.useTemp), tempBuf(other.tempBuf),
-              tempLen(other.tempLen), tempOwned(other.tempOwned)
+            : from(std::move(other.from)),
+              to(std::move(other.to)),
+              result(other.result),
+              sliceRef(std::move(other.sliceRef)),
+              useTemp(other.useTemp),
+              tempBuf(other.tempBuf),
+              tempLen(other.tempLen),
+              tempOwned(other.tempOwned)
         {
             other.result = nullptr;
             other.useTemp = false;
@@ -97,7 +104,7 @@ private:
     std::vector<std::unique_ptr<SubmittedBatch>> mSubmitted;
     ExecutorServicePtr mCopyExecutor;
     uint64_t mPendingBytes = 0;
-    std::atomic<int32_t> mResult { BIO_OK };
+    std::atomic<int32_t> mResult{BIO_OK};
 };
 
 class CacheSliceOperator : public SliceOperator {
@@ -107,7 +114,7 @@ public:
     BResult Copy(const SlicePtr &from, char *to, uint32_t toLen) override;
     BResult Copy(const char *from, uint64_t start, uint32_t len, const SlicePtr &to) override;
     BResult GetSliceFromSliceIO(SlicePtr &partialSlice, const SlicePtr &wholeSlice, uint64_t offset,
-        uint64_t length) override;
+                                uint64_t length) override;
     // Both arguments describe complete cache slots with initialized tail padding.
     static BResult CopySlot(const SlicePtr &from, const SlicePtr &to);
     static bool CanBatchDiskToMemory(const SlicePtr &from, const SlicePtr &to);
@@ -121,8 +128,7 @@ private:
     static BResult CopyFromMemoryToMemory(const SlicePtr &from, const SlicePtr &to);
     static uint64_t MinLen(uint64_t from, uint64_t to);
 };
-}
-}
-
+} // namespace bio
+} // namespace ock
 
 #endif // BOOSTIO_CACHE_SLICE_OPERATOR_H

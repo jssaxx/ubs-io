@@ -13,8 +13,8 @@
 #ifndef BOOSTIO_LOCAL_FILE_PACK_H
 #define BOOSTIO_LOCAL_FILE_PACK_H
 
-#include <cstdint>
 #include <cstddef>
+#include <cstdint>
 #include <ctime>
 #include <string>
 #include "file_system.h"
@@ -39,11 +39,11 @@ public:
     static BResult Serialize(const char *key, uint64_t valueSize, char *metadata, size_t &metadataSize) noexcept;
 
     static BResult Deserialize(const char *metadata, size_t metadataSize, std::string &key,
-        uint64_t &valueSize) noexcept;
+                               uint64_t &valueSize) noexcept;
 
     static void EncodeInteger(char *target, uint64_t value, size_t bytes) noexcept;
     static uint64_t DecodeInteger(const char *source, size_t bytes) noexcept;
 };
-}
-}
+} // namespace bio
+} // namespace ock
 #endif // BOOSTIO_LOCAL_FILE_PACK_H

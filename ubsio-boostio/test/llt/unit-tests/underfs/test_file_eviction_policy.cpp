@@ -54,8 +54,9 @@ protected:
     std::vector<EvictionCandidate> Take(size_t limit)
     {
         std::vector<EvictionCandidate> candidates;
-        EXPECT_EQ(policy->TakeCandidates(limit,
-            [](const FileRecord &) noexcept { return true; }, candidates), BIO_OK);
+        EXPECT_EQ(policy->TakeCandidates(
+                      limit, [](const FileRecord &) noexcept { return true; }, candidates),
+                  BIO_OK);
         return candidates;
     }
 
@@ -67,7 +68,7 @@ protected:
 
     std::unique_ptr<FileEvictionPolicy> policy;
 };
-}
+} // namespace
 
 TEST_F(TestFileEvictionPolicy, LruPromotesLookupHitsAndDuplicateInserts)
 {
@@ -138,7 +139,7 @@ TEST_F(TestFileEvictionPolicy, SizeTracksIndexEntriesAcrossWriteDetachRestoreAnd
     EXPECT_EQ(policy->Size(), 1U);
     FileIndex recovered;
     recovered.emplace(std::piecewise_construct, std::forward_as_tuple("recovered"),
-        std::forward_as_tuple(FileRecord{"aa/bbb", 2048}));
+                      std::forward_as_tuple(FileRecord{"aa/bbb", 2048}));
     ASSERT_EQ(policy->Recover(recovered), BIO_OK);
     EXPECT_EQ(policy->Size(), 1U);
     FileIndex empty;
@@ -166,7 +167,8 @@ TEST_F(TestFileEvictionPolicy, TakeCandidatesRemovesTheBatchFromEveryIndexView)
         indexed.push_back(key);
         EXPECT_EQ(file.sizeBytes, 512U);
         return BIO_OK;
-    }), BIO_OK);
+    }),
+              BIO_OK);
     EXPECT_EQ(indexed, (std::vector<std::string>{"remaining"}));
     EXPECT_EQ(policy->Size(), 1U);
 }
@@ -178,10 +180,14 @@ TEST_F(TestFileEvictionPolicy, CallerVisitorControlsWhereSelectionStops)
     Write("third", 1536);
     std::vector<uint64_t> visited;
     std::vector<EvictionCandidate> batch;
-    ASSERT_EQ(policy->TakeCandidates(3, [&](const FileRecord &file) noexcept {
-        visited.push_back(file.sizeBytes);
-        return visited.size() < 2;
-    }, batch), BIO_OK);
+    ASSERT_EQ(policy->TakeCandidates(
+                  3,
+                  [&](const FileRecord &file) noexcept {
+                      visited.push_back(file.sizeBytes);
+                      return visited.size() < 2;
+                  },
+                  batch),
+              BIO_OK);
     ASSERT_EQ(batch.size(), 2U);
     EXPECT_EQ(visited, (std::vector<uint64_t>{512, 1024}));
     EXPECT_EQ(Keys(), (std::vector<std::string>{"third"}));
@@ -242,10 +248,12 @@ TEST_F(TestFileEvictionPolicy, InsertQueuesTheKeyBeforePublicationWithoutPublish
     EXPECT_EQ(policy->Lookup("key", output, reader), BIO_NOT_EXISTS);
     EXPECT_FALSE(reader.IsValid());
     bool published = false;
-    ASSERT_EQ(policy->CommitWrite("key", incoming, [&]() noexcept {
-        published = true;
-        return BIO_OK;
-    }), BIO_OK);
+    ASSERT_EQ(policy->CommitWrite("key", incoming,
+                                  [&]() noexcept {
+                                      published = true;
+                                      return BIO_OK;
+                                  }),
+              BIO_OK);
     EXPECT_TRUE(published);
     EXPECT_EQ(Keys(), (std::vector<std::string>{"key", "later"}));
     EXPECT_EQ(policy->Size(), 2U);
@@ -278,7 +286,7 @@ TEST_F(TestFileEvictionPolicy, RecoverLinksTheRecoveredOrderAndKeepsSnapshotsInd
     FileIndex recovered;
     for (const char *key : {"first", "second", "third"}) {
         recovered.emplace(std::piecewise_construct, std::forward_as_tuple(key),
-            std::forward_as_tuple(FileRecord{"aa/bbb", 2048}));
+                          std::forward_as_tuple(FileRecord{"aa/bbb", 2048}));
     }
     std::vector<std::string> order;
     for (const auto &entry : recovered) {
@@ -334,9 +342,7 @@ TEST_F(TestFileEvictionPolicy, PublicationErrorsRollbackTheInsertedEntryAndKeepP
     Write("key");
     FileRecord incoming{"cc/ddd", 1024};
     ASSERT_EQ(policy->Insert("new"), BIO_OK);
-    EXPECT_EQ(policy->CommitWrite("new", incoming, []() noexcept -> BResult {
-        return BIO_UFS_IOERR;
-    }), BIO_UFS_IOERR);
+    EXPECT_EQ(policy->CommitWrite("new", incoming, []() noexcept -> BResult { return BIO_UFS_IOERR; }), BIO_UFS_IOERR);
     policy->RollbackWrite("new");
     FileRecord output;
     EXPECT_EQ(Lookup("new", output), BIO_NOT_EXISTS);
@@ -345,8 +351,7 @@ TEST_F(TestFileEvictionPolicy, PublicationErrorsRollbackTheInsertedEntryAndKeepP
     EXPECT_EQ(output.leaf, "aa/bbb");
     EXPECT_EQ(output.sizeBytes, 512U);
 
-    EXPECT_EQ(policy->ForEachFile([](const std::string &, const FileRecord &) -> BResult {
-        return BIO_UFS_IOERR;
-    }), BIO_UFS_IOERR);
+    EXPECT_EQ(policy->ForEachFile([](const std::string &, const FileRecord &) -> BResult { return BIO_UFS_IOERR; }),
+              BIO_UFS_IOERR);
     EXPECT_EQ(Keys(), (std::vector<std::string>{"key"}));
 }

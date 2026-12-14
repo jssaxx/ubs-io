@@ -112,8 +112,7 @@ const auto UNDERFS_HDFS_WORKING_PATH = std::make_pair("ubsio.underfs.hdfs.workin
 const auto UNDERFS_ROOT_PATH = std::make_pair("ubsio.underfs.root_path", "/mnt/kv");
 const auto UNDERFS_EVICTION_POLICY =
     std::make_pair("ubsio.underfs.eviction.policy", FileEvictionPolicyName(FileEvictionPolicyType::LRU));
-const auto UNDERFS_CHECK_INTERVAL =
-    std::make_pair("ubsio.underfs.eviction.check_interval_seconds", 10);
+const auto UNDERFS_CHECK_INTERVAL = std::make_pair("ubsio.underfs.eviction.check_interval_seconds", 10);
 const auto UNDERFS_BATCH_READ_WORKER_NUM = std::make_pair("ubsio.underfs.batch_read.worker_num", 8);
 
 const auto PROMETHEUS_ENABLE = std::make_pair("ubsio.prometheus.enable", "false");
@@ -142,13 +141,13 @@ public:
         uint16_t handleRequestThreadNum = 8;
         uint16_t handleRequestQueueSize = 1024;
         bool enableTls = true;
-        std::string tlsCaCertPath = "/path/CA/cacert.pem";                  /* CA根证书 */
-        std::string tlsCaCrlPath = "";                                      /* 吊销列表文件，可选，如果无吊销证书可以不设置 */
-        std::string tlsServerCertPath = "/path/server/servercert.pem";      /* server工作证书 */
-        std::string tlsServerKeyPath = "/path/server/serverkey.pem";        /* server公钥 */
-        std::string tlsServerKeyPassPath = "";                              /* server端私钥密文文件 */
-        std::string decrypterLibPath = "";                                  /* server端解密函数文件 */
-        std::string opensslLibDir = "";                                     /* openssl lib 目录 */
+        std::string tlsCaCertPath = "/path/CA/cacert.pem"; /* CA根证书 */
+        std::string tlsCaCrlPath = ""; /* 吊销列表文件，可选，如果无吊销证书可以不设置 */
+        std::string tlsServerCertPath = "/path/server/servercert.pem"; /* server工作证书 */
+        std::string tlsServerKeyPath = "/path/server/serverkey.pem";   /* server公钥 */
+        std::string tlsServerKeyPassPath = "";                         /* server端私钥密文文件 */
+        std::string decrypterLibPath = "";                             /* server端解密函数文件 */
+        std::string opensslLibDir = "";                                /* openssl lib 目录 */
     };
 
     struct CmConfig {
@@ -364,8 +363,8 @@ private:
 
 private:
     struct StandaloneDeviceInfo {
-        bool configured{ false };
-        uint32_t deviceId{ 0 };
+        bool configured{false};
+        uint32_t deviceId{0};
     };
 
     NetConfig mNetConfig;
@@ -373,16 +372,16 @@ private:
     DaemonConfig mDaemonConfig;
     ClientConfig mClientConfig;
     UnderFsConfig mUnderFsConfig;
-    uint64_t mQosEvictWaterLevelLimit{ NO_100 };
-    bool mStandaloneMode{ false };
-    bool mInited{ false };
+    uint64_t mQosEvictWaterLevelLimit{NO_100};
+    bool mStandaloneMode{false};
+    bool mInited{false};
     StandaloneDeviceInfo mStandaloneDeviceInfo;
     std::string mConfigPath;
     std::string mConfigBakPath;
     std::string mConfigBakInitPath;
     std::string mConfigLockPath;
-    int32_t mDiskConfigLockFd{ -1 };
+    int32_t mDiskConfigLockFd{-1};
 };
-}
-}
+} // namespace bio
+} // namespace ock
 #endif // BOOSTIO_BIO_CONFIG_INSTANCE_H

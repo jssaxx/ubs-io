@@ -10,26 +10,26 @@
  * See the Mulan PSL v2 for more details.
  */
 
+#include "test_disk.h"
 #include <fcntl.h>
-#include <mockcpp/mockcpp.hpp>
 #include <semaphore.h>
+#include <unistd.h>
+#include <mockcpp/mockcpp.hpp>
 #include <string>
 #include <vector>
-#include <unistd.h>
-#include "wcache_tier.h"
-#include "securec.h"
-#include "tracepoint.h"
-#include "bio_mock.h"
-#include "bio_file_util.h"
-#include "bio_types.h"
+#include "bdm_allocator.h"
 #include "bdm_core.h"
 #include "bdm_disk.h"
-#include "bio_err.h"
-#include "bio_log.h"
 #include "bdm_threadpool.h"
+#include "bio_err.h"
+#include "bio_file_util.h"
+#include "bio_log.h"
+#include "bio_mock.h"
+#include "bio_types.h"
 #include "ngx_rbtree.h"
-#include "bdm_allocator.h"
-#include "test_disk.h"
+#include "securec.h"
+#include "tracepoint.h"
+#include "wcache_tier.h"
 
 using namespace ock::bio;
 
@@ -47,8 +47,8 @@ uint32_t BuildStandalonePad(uint32_t slotIndex)
 uint32_t BuildVirtualPad(uint32_t slotIndex, uint32_t slotCount)
 {
     return (BDM_DISK_HEAD_VIRTUAL_LAYOUT_VERSION << BDM_DISK_HEAD_LAYOUT_VERSION_SHIFT) |
-        ((slotCount << BDM_DISK_HEAD_SLOT_COUNT_SHIFT) & BDM_DISK_HEAD_SLOT_COUNT_MASK) |
-        BuildStandalonePad(slotIndex);
+           ((slotCount << BDM_DISK_HEAD_SLOT_COUNT_SHIFT) & BDM_DISK_HEAD_SLOT_COUNT_MASK) |
+           BuildStandalonePad(slotIndex);
 }
 
 std::string MakeBdmMetaPath(uint32_t bdmId)
@@ -151,7 +151,7 @@ bool WriteFileMarker(const std::string &path, uint64_t offset)
     }
     char marker = 1;
     bool success = pwrite(fd, &marker, sizeof(marker), static_cast<off_t>(offset)) ==
-        static_cast<ssize_t>(sizeof(marker));
+                   static_cast<ssize_t>(sizeof(marker));
     close(fd);
     return success;
 }
@@ -164,11 +164,11 @@ bool ClearFileMagic(const std::string &path, uint64_t offset)
     }
     uint64_t invalidMagic = 0;
     bool success = pwrite(fd, &invalidMagic, sizeof(invalidMagic), static_cast<off_t>(offset)) ==
-        static_cast<ssize_t>(sizeof(invalidMagic));
+                   static_cast<ssize_t>(sizeof(invalidMagic));
     close(fd);
     return success;
 }
-}
+} // namespace
 
 void TestDisk::SetUp()
 {
@@ -187,7 +187,7 @@ void TestDisk::TearDown()
 void TestDisk::Stub()
 {
     MOCKER_CPP(&FileUtil::GetDiskCapacity, int64_t(*)(std::string & diskPath)).stubs().will(returnValue(1073741824));
-    MOCKER_CPP(&FileUtil::ValidateRawDisk, bool(*)(const std::string &, std::string &))
+    MOCKER_CPP(&FileUtil::ValidateRawDisk, bool (*)(const std::string &, std::string &))
         .stubs()
         .will(returnValue(true));
 }
@@ -516,7 +516,7 @@ TEST_F(TestDisk, test_disk_alloc_case_return_fail)
     uint64_t bucketOffset = 0UL;
     uint64_t len = 0UL;
     uint64_t chunkId = 11UL;
-    auto ret = BdmAlloc(bdmId, bucketId, bucketOffset, BDM_MAX_CHUNK_LENGTH+1, &chunkId);
+    auto ret = BdmAlloc(bdmId, bucketId, bucketOffset, BDM_MAX_CHUNK_LENGTH + 1, &chunkId);
     EXPECT_EQ(ret, BDM_CODE_INVALID_PARAM);
 
     ret = BdmAlloc(bdmId, bucketId, bucketOffset, len, nullptr);
@@ -719,27 +719,26 @@ TEST_F(TestDisk, test_bdm_calculate_virtual_region)
     EXPECT_EQ(BdmCalculateVirtualRegion(capacity, NO_4194304, 3, 8, &offset, &length), BDM_CODE_OK);
     EXPECT_EQ(length, TEST_BDM_META_DISK_LEN / 8);
     EXPECT_EQ(offset, length * 3);
-    EXPECT_EQ(BdmCalculateVirtualRegion(capacity, NO_4194304, 8, 8, &offset, &length),
-        BDM_CODE_INVALID_PARAM);
-    EXPECT_EQ(BdmCalculateVirtualRegion(capacity, NO_4194304, 0,
-        BDM_VIRTUAL_LAYOUT_SLOT_NUM + 1, &offset, &length), BDM_CODE_INVALID_PARAM);
+    EXPECT_EQ(BdmCalculateVirtualRegion(capacity, NO_4194304, 8, 8, &offset, &length), BDM_CODE_INVALID_PARAM);
+    EXPECT_EQ(BdmCalculateVirtualRegion(capacity, NO_4194304, 0, BDM_VIRTUAL_LAYOUT_SLOT_NUM + 1, &offset, &length),
+              BDM_CODE_INVALID_PARAM);
     EXPECT_EQ(BdmCalculateVirtualRegion(capacity, NO_4194304, 0, 3, &offset, &length), BDM_CODE_OK);
-    EXPECT_EQ(length, TEST_BDM_META_DISK_LEN / BDM_VIRTUAL_LAYOUT_SLOT_NUM *
-        (BDM_VIRTUAL_LAYOUT_SLOT_NUM / 3));
+    EXPECT_EQ(length, TEST_BDM_META_DISK_LEN / BDM_VIRTUAL_LAYOUT_SLOT_NUM * (BDM_VIRTUAL_LAYOUT_SLOT_NUM / 3));
     EXPECT_EQ(offset, 0);
     EXPECT_EQ(BdmCalculateVirtualRegion(BDM_RESTORE_META_SIZE + NO_4194304, NO_4194304, 0, 2, &offset, &length),
-        BDM_CODE_INVALID_PARAM);
+              BDM_CODE_INVALID_PARAM);
 
     constexpr uint64_t unalignedCapacity = TEST_BDM_META_DISK_LEN + BDM_ALIGN_SIZE * 7;
     uint64_t smallestRegionOffset = 0;
     uint64_t smallestRegionLength = 0;
     ASSERT_EQ(BdmCalculateVirtualRegion(unalignedCapacity, NO_4194304, 0, BDM_VIRTUAL_LAYOUT_SLOT_NUM,
-        &smallestRegionOffset, &smallestRegionLength), BDM_CODE_OK);
+                                        &smallestRegionOffset, &smallestRegionLength),
+              BDM_CODE_OK);
     EXPECT_EQ(smallestRegionOffset, 0);
     for (uint32_t slotCount = 1; slotCount <= BDM_VIRTUAL_LAYOUT_SLOT_NUM; slotCount++) {
         for (uint32_t slotIndex = 0; slotIndex < slotCount; slotIndex++) {
-            ASSERT_EQ(BdmCalculateVirtualRegion(unalignedCapacity, NO_4194304, slotIndex, slotCount, &offset,
-                &length), BDM_CODE_OK);
+            ASSERT_EQ(BdmCalculateVirtualRegion(unalignedCapacity, NO_4194304, slotIndex, slotCount, &offset, &length),
+                      BDM_CODE_OK);
             EXPECT_EQ(length, smallestRegionLength * (BDM_VIRTUAL_LAYOUT_SLOT_NUM / slotCount));
             EXPECT_EQ(offset, length * slotIndex);
             EXPECT_EQ(offset % smallestRegionLength, 0);
@@ -757,19 +756,21 @@ TEST_F(TestDisk, test_bdm_virtual_regions_restore_independently)
     uint64_t region0Length = 0;
     uint64_t region1Offset = 0;
     uint64_t region1Length = 0;
-    ASSERT_EQ(BdmCalculateVirtualRegion(TEST_BDM_META_DISK_LEN, NO_4194304, 0, slotCount, &region0Offset,
-        &region0Length), BDM_CODE_OK);
-    ASSERT_EQ(BdmCalculateVirtualRegion(TEST_BDM_META_DISK_LEN, NO_4194304, 1, slotCount, &region1Offset,
-        &region1Length), BDM_CODE_OK);
+    ASSERT_EQ(
+        BdmCalculateVirtualRegion(TEST_BDM_META_DISK_LEN, NO_4194304, 0, slotCount, &region0Offset, &region0Length),
+        BDM_CODE_OK);
+    ASSERT_EQ(
+        BdmCalculateVirtualRegion(TEST_BDM_META_DISK_LEN, NO_4194304, 1, slotCount, &region1Offset, &region1Length),
+        BDM_CODE_OK);
 
     EXPECT_EQ(CreateBdmAndDestroy(diskFile.path, bdmId, BuildVirtualPad(0, slotCount), region0Offset, region0Length),
-        BDM_CODE_OK);
+              BDM_CODE_OK);
     EXPECT_EQ(CreateBdmAndDestroy(diskFile.path, bdmId, BuildVirtualPad(1, slotCount), region1Offset, region1Length),
-        BDM_CODE_OK);
+              BDM_CODE_OK);
     EXPECT_EQ(CreateBdmAndDestroy(diskFile.path, bdmId, BuildVirtualPad(0, slotCount), region0Offset, region0Length),
-        BDM_CODE_OK);
+              BDM_CODE_OK);
     EXPECT_EQ(CreateBdmAndDestroy(diskFile.path, bdmId, BuildVirtualPad(1, slotCount), region1Offset, region1Length),
-        BDM_CODE_OK);
+              BDM_CODE_OK);
 }
 
 TEST_F(TestDisk, test_bdm_virtual_metadata_restore_does_not_depend_on_previous_owner_slot_tag)
@@ -779,13 +780,13 @@ TEST_F(TestDisk, test_bdm_virtual_metadata_restore_does_not_depend_on_previous_o
     TempBdmFile diskFile(bdmId);
     uint64_t regionOffset = 0;
     uint64_t regionLength = 0;
-    ASSERT_EQ(BdmCalculateVirtualRegion(TEST_BDM_META_DISK_LEN, NO_4194304, 1, slotCount, &regionOffset,
-        &regionLength), BDM_CODE_OK);
+    ASSERT_EQ(BdmCalculateVirtualRegion(TEST_BDM_META_DISK_LEN, NO_4194304, 1, slotCount, &regionOffset, &regionLength),
+              BDM_CODE_OK);
 
     ASSERT_EQ(CreateBdmAndDestroy(diskFile.path, bdmId, BuildVirtualPad(1, slotCount), regionOffset, regionLength),
-        BDM_CODE_OK);
+              BDM_CODE_OK);
     EXPECT_EQ(CreateBdmAndDestroy(diskFile.path, bdmId, BuildVirtualPad(6, slotCount), regionOffset, regionLength),
-        BDM_CODE_OK);
+              BDM_CODE_OK);
 }
 
 TEST_F(TestDisk, test_bdm_virtual_pad_mismatch_creates_fresh_allocator)
@@ -795,9 +796,9 @@ TEST_F(TestDisk, test_bdm_virtual_pad_mismatch_creates_fresh_allocator)
     constexpr uint64_t regionLength = TEST_BDM_META_DISK_LEN / 8;
 
     EXPECT_EQ(CreateBdmAndDestroy(diskFile.path, bdmId, BuildVirtualPad(2, 8), 2 * regionLength, regionLength),
-        BDM_CODE_OK);
+              BDM_CODE_OK);
     EXPECT_EQ(CreateBdmAndDestroy(diskFile.path, bdmId, BuildVirtualPad(2, 16), 2 * regionLength, regionLength),
-        BDM_CODE_OK);
+              BDM_CODE_OK);
 }
 
 TEST_F(TestDisk, test_bdm_non_divisor_device_count_creates_fresh_allocator)
@@ -808,14 +809,14 @@ TEST_F(TestDisk, test_bdm_non_divisor_device_count_creates_fresh_allocator)
     uint64_t regionLength = 0;
 
     ASSERT_EQ(BdmCalculateVirtualRegion(TEST_BDM_META_DISK_LEN, NO_4194304, 0, 4, &regionOffset, &regionLength),
-        BDM_CODE_OK);
+              BDM_CODE_OK);
     ASSERT_EQ(CreateBdmAndDestroy(diskFile.path, bdmId, BuildVirtualPad(0, 4), regionOffset, regionLength),
-        BDM_CODE_OK);
+              BDM_CODE_OK);
 
     ASSERT_EQ(BdmCalculateVirtualRegion(TEST_BDM_META_DISK_LEN, NO_4194304, 0, 3, &regionOffset, &regionLength),
-        BDM_CODE_OK);
+              BDM_CODE_OK);
     EXPECT_EQ(CreateBdmAndDestroy(diskFile.path, bdmId, BuildVirtualPad(0, 3), regionOffset, regionLength),
-        BDM_CODE_OK);
+              BDM_CODE_OK);
 }
 
 TEST_F(TestDisk, test_bdm_device_count_change_clears_old_headers_in_current_region)
@@ -825,28 +826,33 @@ TEST_F(TestDisk, test_bdm_device_count_change_clears_old_headers_in_current_regi
     uint64_t oldOffsets[3] = {0};
     uint64_t oldRegionLength = 0;
     for (uint32_t slotIndex = 0; slotIndex < 3; slotIndex++) {
-        ASSERT_EQ(BdmCalculateVirtualRegion(TEST_BDM_META_DISK_LEN, NO_4194304, slotIndex, 8,
-            &oldOffsets[slotIndex], &oldRegionLength), BDM_CODE_OK);
+        ASSERT_EQ(BdmCalculateVirtualRegion(TEST_BDM_META_DISK_LEN, NO_4194304, slotIndex, 8, &oldOffsets[slotIndex],
+                                            &oldRegionLength),
+                  BDM_CODE_OK);
         ASSERT_EQ(CreateBdmAndDestroy(diskFile.path, bdmId, BuildVirtualPad(slotIndex, 8), oldOffsets[slotIndex],
-            oldRegionLength), BDM_CODE_OK);
+                                      oldRegionLength),
+                  BDM_CODE_OK);
     }
     ASSERT_FALSE(IsFileRangeZero(diskFile.path, oldOffsets[1], BDM_RESTORE_META_SIZE));
     ASSERT_FALSE(IsFileRangeZero(diskFile.path, oldOffsets[2], BDM_RESTORE_META_SIZE));
 
     uint64_t smallestRegionOffset = 0;
     uint64_t smallestRegionLength = 0;
-    ASSERT_EQ(BdmCalculateVirtualRegion(TEST_BDM_META_DISK_LEN, NO_4194304, 0,
-        BDM_VIRTUAL_LAYOUT_SLOT_NUM, &smallestRegionOffset, &smallestRegionLength), BDM_CODE_OK);
+    ASSERT_EQ(BdmCalculateVirtualRegion(TEST_BDM_META_DISK_LEN, NO_4194304, 0, BDM_VIRTUAL_LAYOUT_SLOT_NUM,
+                                        &smallestRegionOffset, &smallestRegionLength),
+              BDM_CODE_OK);
     EXPECT_EQ(smallestRegionOffset, 0);
     ASSERT_TRUE(WriteFileMarker(diskFile.path, smallestRegionLength));
     ASSERT_TRUE(WriteFileMarker(diskFile.path, smallestRegionLength * 3));
 
     uint64_t currentRegionOffset = 0;
     uint64_t currentRegionLength = 0;
-    ASSERT_EQ(BdmCalculateVirtualRegion(TEST_BDM_META_DISK_LEN, NO_4194304, 0, 4, &currentRegionOffset,
-        &currentRegionLength), BDM_CODE_OK);
-    ASSERT_EQ(CreateBdmAndDestroy(diskFile.path, bdmId, BuildVirtualPad(0, 4), currentRegionOffset,
-        currentRegionLength), BDM_CODE_OK);
+    ASSERT_EQ(
+        BdmCalculateVirtualRegion(TEST_BDM_META_DISK_LEN, NO_4194304, 0, 4, &currentRegionOffset, &currentRegionLength),
+        BDM_CODE_OK);
+    ASSERT_EQ(
+        CreateBdmAndDestroy(diskFile.path, bdmId, BuildVirtualPad(0, 4), currentRegionOffset, currentRegionLength),
+        BDM_CODE_OK);
 
     EXPECT_TRUE(IsFileRangeZero(diskFile.path, smallestRegionLength, BDM_RESTORE_META_SIZE));
     EXPECT_TRUE(IsFileRangeZero(diskFile.path, oldOffsets[1], BDM_RESTORE_META_SIZE));
@@ -861,16 +867,19 @@ TEST_F(TestDisk, test_bdm_invalid_virtual_anchor_clears_all_header_slots_in_curr
     uint64_t oldOffsets[3] = {0};
     uint64_t oldRegionLength = 0;
     for (uint32_t slotIndex = 0; slotIndex < 3; slotIndex++) {
-        ASSERT_EQ(BdmCalculateVirtualRegion(TEST_BDM_META_DISK_LEN, NO_4194304, slotIndex, 8,
-            &oldOffsets[slotIndex], &oldRegionLength), BDM_CODE_OK);
+        ASSERT_EQ(BdmCalculateVirtualRegion(TEST_BDM_META_DISK_LEN, NO_4194304, slotIndex, 8, &oldOffsets[slotIndex],
+                                            &oldRegionLength),
+                  BDM_CODE_OK);
         ASSERT_EQ(CreateBdmAndDestroy(diskFile.path, bdmId, BuildVirtualPad(slotIndex, 8), oldOffsets[slotIndex],
-            oldRegionLength), BDM_CODE_OK);
+                                      oldRegionLength),
+                  BDM_CODE_OK);
     }
 
     uint64_t smallestRegionOffset = 0;
     uint64_t smallestRegionLength = 0;
-    ASSERT_EQ(BdmCalculateVirtualRegion(TEST_BDM_META_DISK_LEN, NO_4194304, 0,
-        BDM_VIRTUAL_LAYOUT_SLOT_NUM, &smallestRegionOffset, &smallestRegionLength), BDM_CODE_OK);
+    ASSERT_EQ(BdmCalculateVirtualRegion(TEST_BDM_META_DISK_LEN, NO_4194304, 0, BDM_VIRTUAL_LAYOUT_SLOT_NUM,
+                                        &smallestRegionOffset, &smallestRegionLength),
+              BDM_CODE_OK);
     EXPECT_EQ(smallestRegionOffset, 0);
     ASSERT_TRUE(WriteFileMarker(diskFile.path, smallestRegionLength));
     ASSERT_TRUE(WriteFileMarker(diskFile.path, smallestRegionLength * 3));
@@ -878,10 +887,12 @@ TEST_F(TestDisk, test_bdm_invalid_virtual_anchor_clears_all_header_slots_in_curr
 
     uint64_t currentRegionOffset = 0;
     uint64_t currentRegionLength = 0;
-    ASSERT_EQ(BdmCalculateVirtualRegion(TEST_BDM_META_DISK_LEN, NO_4194304, 0, 4, &currentRegionOffset,
-        &currentRegionLength), BDM_CODE_OK);
-    ASSERT_EQ(CreateBdmAndDestroy(diskFile.path, bdmId, BuildVirtualPad(0, 4), currentRegionOffset,
-        currentRegionLength), BDM_CODE_OK);
+    ASSERT_EQ(
+        BdmCalculateVirtualRegion(TEST_BDM_META_DISK_LEN, NO_4194304, 0, 4, &currentRegionOffset, &currentRegionLength),
+        BDM_CODE_OK);
+    ASSERT_EQ(
+        CreateBdmAndDestroy(diskFile.path, bdmId, BuildVirtualPad(0, 4), currentRegionOffset, currentRegionLength),
+        BDM_CODE_OK);
 
     EXPECT_TRUE(IsFileRangeZero(diskFile.path, smallestRegionLength, BDM_RESTORE_META_SIZE));
     EXPECT_TRUE(IsFileRangeZero(diskFile.path, oldOffsets[1], BDM_RESTORE_META_SIZE));
@@ -929,7 +940,7 @@ TEST_F(TestDisk, test_disk_thread_destroy)
     EXPECT_EQ(ret, BDM_CODE_ERR);
 
     int someData = 1;
-    void* ctx = &someData;
+    void *ctx = &someData;
     BDM_BATCH_CTX_S batchCtx;
     batchCtx.batchHandle = nullptr;
     batchCtx.batchCtx = ctx;

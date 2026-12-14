@@ -108,7 +108,7 @@ public:
             return BIO_ALREADY_EXISTS;
         }
         auto inserted = mIndex.emplace(std::piecewise_construct, std::forward_as_tuple(key),
-            std::forward_as_tuple(FileRecord{"", 0}));
+                                       std::forward_as_tuple(FileRecord{"", 0}));
         auto &entry = inserted.first->second;
         entry.eviction.key = &inserted.first->first;
         entry.references.store(1, std::memory_order_relaxed);
@@ -120,7 +120,7 @@ public:
     {
         std::lock_guard<std::mutex> metadata(mMetadataMutex);
         auto inserted = mIndex.emplace(std::piecewise_construct, std::forward_as_tuple(candidate.key),
-            std::forward_as_tuple(candidate.record));
+                                       std::forward_as_tuple(candidate.record));
         if (UNLIKELY(!inserted.second)) {
             return BIO_INNER_ERR;
         }
@@ -131,12 +131,12 @@ public:
     }
 
     BResult CommitWrite(const std::string &key, FileRecord &file,
-        const std::function<BResult()> &publish) noexcept override
+                        const std::function<BResult()> &publish) noexcept override
     {
         std::lock_guard<std::mutex> metadata(mMetadataMutex);
         auto found = mIndex.find(key);
         if (UNLIKELY(found == mIndex.end() || found->second.record.sizeBytes != 0 ||
-            found->second.references.load(std::memory_order_relaxed) == 0)) {
+                     found->second.references.load(std::memory_order_relaxed) == 0)) {
             return BIO_NOT_READY;
         }
         if (UNLIKELY(file.sizeBytes == 0)) {
@@ -163,9 +163,8 @@ public:
         mIndex.erase(found);
     }
 
-    BResult TakeCandidates(size_t limit,
-        const std::function<bool(const FileRecord &)> &keepSelecting,
-        std::vector<EvictionCandidate> &candidates) noexcept override
+    BResult TakeCandidates(size_t limit, const std::function<bool(const FileRecord &)> &keepSelecting,
+                           std::vector<EvictionCandidate> &candidates) noexcept override
     {
         std::vector<EvictionCandidate> result;
         std::lock_guard<std::mutex> metadata(mMetadataMutex);
@@ -244,7 +243,7 @@ private:
     FileIndex mIndex;
     FileEvictionNode mHead;
 };
-}
+} // namespace
 
 std::unique_ptr<FileEvictionPolicy> CreateFileEvictionPolicy(FileEvictionPolicyType type) noexcept
 {
@@ -253,5 +252,5 @@ std::unique_ptr<FileEvictionPolicy> CreateFileEvictionPolicy(FileEvictionPolicyT
     }
     return std::unique_ptr<FileEvictionPolicy>(new LruFileEvictionPolicy());
 }
-}
-}
+} // namespace bio
+} // namespace ock

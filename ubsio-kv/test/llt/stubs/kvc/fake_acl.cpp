@@ -33,7 +33,7 @@ int ResultLocked(AclStubState &state, const char *name)
     auto found = state.results.find(name);
     return found == state.results.end() ? 0 : found->second;
 }
-}
+} // namespace
 
 extern "C" void FakeAclReset()
 {
@@ -176,8 +176,7 @@ extern "C" int32_t aclrtMemcpy(void *dst, size_t destMax, const void *src, size_
     return result;
 }
 
-extern "C" int32_t aclrtMemcpyAsync(void *dst, size_t destMax, const void *src, size_t count,
-                                     uint32_t, void *)
+extern "C" int32_t aclrtMemcpyAsync(void *dst, size_t destMax, const void *src, size_t count, uint32_t, void *)
 {
     auto &state = State();
     std::lock_guard<std::mutex> lock(state.mutex);
@@ -188,9 +187,8 @@ extern "C" int32_t aclrtMemcpyAsync(void *dst, size_t destMax, const void *src, 
     return result;
 }
 
-extern "C" int32_t aclrtMemcpyBatch(void **dsts, size_t *destMax, void **srcs, size_t *sizes,
-                                     size_t numBatches, ock::ubsio::AclrtMemcpyBatchAttr *,
-                                     size_t *, size_t, size_t *failIndex)
+extern "C" int32_t aclrtMemcpyBatch(void **dsts, size_t *destMax, void **srcs, size_t *sizes, size_t numBatches,
+                                    ock::ubsio::AclrtMemcpyBatchAttr *, size_t *, size_t, size_t *failIndex)
 {
     auto &state = State();
     std::lock_guard<std::mutex> lock(state.mutex);
@@ -207,23 +205,22 @@ extern "C" int32_t aclrtMemcpyBatch(void **dsts, size_t *destMax, void **srcs, s
     return 0;
 }
 
-extern "C" int32_t aclrtMemcpy2d(void *dst, size_t dpitch, const void *src, size_t spitch,
-                                  size_t width, size_t height, uint32_t)
+extern "C" int32_t aclrtMemcpy2d(void *dst, size_t dpitch, const void *src, size_t spitch, size_t width, size_t height,
+                                 uint32_t)
 {
     auto &state = State();
     std::lock_guard<std::mutex> lock(state.mutex);
     auto result = ResultLocked(state, "aclrtMemcpy2d");
     if (result == 0) {
         for (size_t row = 0; row < height; ++row) {
-            std::memcpy(static_cast<char *>(dst) + row * dpitch,
-                        static_cast<const char *>(src) + row * spitch, width);
+            std::memcpy(static_cast<char *>(dst) + row * dpitch, static_cast<const char *>(src) + row * spitch, width);
         }
     }
     return result;
 }
 
-extern "C" int32_t aclrtMemcpy2dAsync(void *dst, size_t dpitch, const void *src, size_t spitch,
-                                       size_t width, size_t height, uint32_t kind, void *)
+extern "C" int32_t aclrtMemcpy2dAsync(void *dst, size_t dpitch, const void *src, size_t spitch, size_t width,
+                                      size_t height, uint32_t kind, void *)
 {
     return aclrtMemcpy2d(dst, dpitch, src, spitch, width, height, kind);
 }

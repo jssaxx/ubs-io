@@ -12,14 +12,14 @@
 
 #include "wcache_tier.h"
 #include <unistd.h>
+#include "bio_config_instance.h"
+#include "bio_crc_util.h"
+#include "bio_trace.h"
+#include "cache_flow.h"
+#include "cache_overload_ctrl.h"
+#include "cm.h"
 #include "flow_manager.h"
 #include "securec.h"
-#include "cache_flow.h"
-#include "bio_crc_util.h"
-#include "bio_config_instance.h"
-#include "cm.h"
-#include "bio_trace.h"
-#include "cache_overload_ctrl.h"
 
 namespace ock {
 namespace bio {
@@ -40,19 +40,18 @@ BResult WCacheTier::Init(WCacheTierType cacheTier, uint64_t flowId, uint16_t dis
     uint64_t metaFlowId = flowId | (metaInnerType << CACHE_FLOW_ID_PREFIX_SHIFT); /* meta */
     mMetaFlow = flowManager->CreateObject(FLOW_META, flowType, metaFlowId, diskId);
     ChkTrue(mMetaFlow != nullptr, BIO_ALLOC_FAIL,
-        "Failed to create metaflow, flowType:" << flowType << " metaFlowId" << metaFlowId);
+            "Failed to create metaflow, flowType:" << flowType << " metaFlowId" << metaFlowId);
 
     LOG_INFO("Meta flowId:" << metaFlowId << ", flowType:" << flowType);
 
     uint64_t dataFlowId = flowId | (dataInnerType << CACHE_FLOW_ID_PREFIX_SHIFT); /* data */
     mDataFlow = flowManager->CreateObject(FLOW_DATA, flowType, dataFlowId, diskId);
     ChkTrue(mDataFlow != nullptr, BIO_ALLOC_FAIL,
-        "Failed to create dataflow, flowType:" << flowType << " dataFlowId" << dataFlowId);
+            "Failed to create dataflow, flowType:" << flowType << " dataFlowId" << dataFlowId);
 
     LOG_INFO("Data flowId:" << dataFlowId << ", flowType:" << flowType);
 
-    uint64_t preTruncateSliceIndex =
-        (mMetaFlow->GetTruncateOffset() + mMetaEntrySize - 1) / mMetaEntrySize;
+    uint64_t preTruncateSliceIndex = (mMetaFlow->GetTruncateOffset() + mMetaEntrySize - 1) / mMetaEntrySize;
     mFlowTruncateCursor = MakeRef<WFlowTruncateCursor>(preTruncateSliceIndex);
     ChkTrueNot(mFlowTruncateCursor != nullptr, BIO_ALLOC_FAIL);
 
@@ -60,13 +59,13 @@ BResult WCacheTier::Init(WCacheTierType cacheTier, uint64_t flowId, uint16_t dis
 }
 
 BResult WCacheTier::Write(const Key &key, const WCacheSlicePtr &slice, const SliceReader &sliceReader,
-    WCacheSliceRefPtr &destSliceRef)
+                          WCacheSliceRefPtr &destSliceRef)
 {
     // fill meta flow.
     BResult res;
     if (slice->GetIndexInFlow() != 0 && UINT64_MAX / slice->GetIndexInFlow() < mMetaEntrySize) {
-        LOG_ERROR("Index in flow error, index:" << slice->GetIndexInFlow() << ", flowMetaSize:" <<
-            mMetaEntrySize << ".");
+        LOG_ERROR("Index in flow error, index:" << slice->GetIndexInFlow() << ", flowMetaSize:" << mMetaEntrySize
+                                                << ".");
         return BIO_INNER_RETRY;
     }
     auto metaFlowOffset = slice->GetIndexInFlow() * mMetaEntrySize;
@@ -74,8 +73,7 @@ BResult WCacheTier::Write(const Key &key, const WCacheSlicePtr &slice, const Sli
     BIO_TP_START(WCACHE_GET_MEM_SLICE_FAIL, &res, BIO_INNER_RETRY);
     res = GetSlice(mMetaFlow, metaFlowOffset, slice->GetIndexInFlow(), mMetaEntrySize, metaSlice);
     BIO_TP_END;
-    ChkTrue(res == BIO_OK, res, "Failed to get meta slice, flowId" <<
-        mMetaFlow->GetFlowId() << " ret:" << res);
+    ChkTrue(res == BIO_OK, res, "Failed to get meta slice, flowId" << mMetaFlow->GetFlowId() << " ret:" << res);
     BResult ret = BIO_OK;
     if (mUseCompactMeta) {
         WFlowCompactSliceMeta sliceMeta{};
@@ -95,8 +93,7 @@ BResult WCacheTier::Write(const Key &key, const WCacheSlicePtr &slice, const Sli
             sliceMeta.sessionMagic = WFLOW_SESSION_MAGIC;
             sliceMeta.sessionLen = static_cast<uint32_t>(sessionId->size());
             ret = memcpy_s(sliceMeta.sessionId, sizeof(sliceMeta.sessionId), sessionId->data(), sessionId->size());
-            ChkTrue(ret == EOK, BIO_INNER_RETRY,
-                "Copy wcache Session failed, length:" << sessionId->size() << ".");
+            ChkTrue(ret == EOK, BIO_INNER_RETRY, "Copy wcache Session failed, length:" << sessionId->size() << ".");
         }
         ret = mSliceOperator.Copy(reinterpret_cast<const char *>(&sliceMeta), metaSlice.Get());
     }
@@ -104,10 +101,8 @@ BResult WCacheTier::Write(const Key &key, const WCacheSlicePtr &slice, const Sli
 
     // fill data flow.
     WCacheSlicePtr dataSlice;
-    res = GetSlice(mDataFlow, slice->GetOffsetInFlow(), slice->GetIndexInFlow(),
-        slice->GetLength(), dataSlice);
-    ChkTrue(res == BIO_OK, res, "Failed to get data slice, flowId:" <<
-        mDataFlow->GetFlowId() << " ret:" << res);
+    res = GetSlice(mDataFlow, slice->GetOffsetInFlow(), slice->GetIndexInFlow(), slice->GetLength(), dataSlice);
+    ChkTrue(res == BIO_OK, res, "Failed to get data slice, flowId:" << mDataFlow->GetFlowId() << " ret:" << res);
     BIO_TRACE_START(WCACHE_SLICE_READER);
     ret = sliceReader(slice.Get(), dataSlice.Get());
     BIO_TRACE_END(WCACHE_SLICE_READER, ret);
@@ -208,7 +203,7 @@ BResult WCacheTier::GetMetaSlice(uint64_t indexInFlow, WCacheSlicePtr &slice)
     ret = GetSlice(mMetaFlow, indexInFlow * mMetaEntrySize, indexInFlow, mMetaEntrySize, slice, true);
     BIO_TP_END;
     ChkTrue(ret == BIO_OK, ret,
-        "Failed to get meta slice, flowId " << mMetaFlow->GetFlowId() << " indexInFlow:" << indexInFlow);
+            "Failed to get meta slice, flowId " << mMetaFlow->GetFlowId() << " indexInFlow:" << indexInFlow);
     return BIO_OK;
 }
 
@@ -220,17 +215,18 @@ BResult WCacheTier::GetDataSlice(const SliceKey &sliceKey, WCacheSlicePtr &slice
 }
 
 BResult WCacheTier::GetMetaDataSlice(uint64_t indexInFlow, uint64_t offset, uint64_t length,
-    WFlowMetaDataSlice &metaDataSlice)
+                                     WFlowMetaDataSlice &metaDataSlice)
 {
     WCacheSlicePtr metaSlice;
     BResult ret = GetSlice(mMetaFlow, indexInFlow * mMetaEntrySize, indexInFlow, mMetaEntrySize, metaSlice);
     ChkTrue(ret == BIO_OK, ret,
-        "Failed to get slice, metaFlow id: " << mMetaFlow->GetFlowId() << " indexInFlow:" << indexInFlow);
+            "Failed to get slice, metaFlow id: " << mMetaFlow->GetFlowId() << " indexInFlow:" << indexInFlow);
 
     WCacheSlicePtr dataSlice;
     ret = GetSlice(mDataFlow, offset, indexInFlow, length, dataSlice);
     ChkTrue(ret == BIO_OK, ret,
-        "Failed to get slice, dataFlow id:" << mDataFlow->GetFlowId() << " offset:" << offset << " length:" << length);
+            "Failed to get slice, dataFlow id:" << mDataFlow->GetFlowId() << " offset:" << offset
+                                                << " length:" << length);
 
     metaDataSlice.metaSlice = metaSlice;
     metaDataSlice.dataSlice = dataSlice;
@@ -310,7 +306,7 @@ void WCacheTier::Destroy()
 
 BResult WCacheTier::ReleaseFaultedResources()
 {
-    FlowPtr *flows[] = { &mMetaFlow, &mDataFlow };
+    FlowPtr *flows[] = {&mMetaFlow, &mDataFlow};
     for (const auto *flowPtr : flows) {
         const FlowPtr &flow = *flowPtr;
         if (flow == nullptr) {
@@ -350,18 +346,20 @@ BResult WCacheTier::Evict(const WCacheSlicePtr &slice)
 
     auto ret = mMetaFlow->TruncateOffset(preTruncateSliceIndex * mMetaEntrySize);
     ChkTrue(ret == BIO_OK, ret,
-        "Failed to truncateOffset in metaFlow, FlowId:" << truncateSlice->GetFlowId() << ", fLowType:" <<
-        truncateSlice->GetFlowType() << ", flowOffset:" << truncateSlice->GetOffsetInFlow() << ", flowIndex:" <<
-        slice->GetIndexInFlow() << ", len:" << truncateSlice->GetLength());
+            "Failed to truncateOffset in metaFlow, FlowId:"
+                << truncateSlice->GetFlowId() << ", fLowType:" << truncateSlice->GetFlowType()
+                << ", flowOffset:" << truncateSlice->GetOffsetInFlow() << ", flowIndex:" << slice->GetIndexInFlow()
+                << ", len:" << truncateSlice->GetLength());
 
     ret = mDataFlow->TruncateOffset(truncateSlice->GetOffsetInFlow() + CacheSlotSize(truncateSlice->GetLength()));
     ChkTrue(ret == BIO_OK, ret,
-        "Failed to truncateOffset in dataFlow, FlowId:" << truncateSlice->GetFlowId() << ", fLowType:" <<
-        truncateSlice->GetFlowType() << ", flowOffset:" << truncateSlice->GetOffsetInFlow() << ", flowIndex:" <<
-        slice->GetIndexInFlow() << ", len:" << truncateSlice->GetLength());
-    LOG_DEBUG("Evict success, flowId:" << truncateSlice->GetFlowId() << ", fLowType:" << truncateSlice->GetFlowType() <<
-        ", flowOffset:" << truncateSlice->GetOffsetInFlow() << ", flowIndex:" << slice->GetIndexInFlow() << ", len:" <<
-        truncateSlice->GetLength());
+            "Failed to truncateOffset in dataFlow, FlowId:"
+                << truncateSlice->GetFlowId() << ", fLowType:" << truncateSlice->GetFlowType()
+                << ", flowOffset:" << truncateSlice->GetOffsetInFlow() << ", flowIndex:" << slice->GetIndexInFlow()
+                << ", len:" << truncateSlice->GetLength());
+    LOG_DEBUG("Evict success, flowId:" << truncateSlice->GetFlowId() << ", fLowType:" << truncateSlice->GetFlowType()
+                                       << ", flowOffset:" << truncateSlice->GetOffsetInFlow() << ", flowIndex:"
+                                       << slice->GetIndexInFlow() << ", len:" << truncateSlice->GetLength());
 
     return BIO_OK;
 }
@@ -372,16 +370,15 @@ void WCacheTier::MarkEvictedIndex(uint64_t indexInFlow)
 }
 
 inline BResult WCacheTier::GetSlice(const FlowPtr &flow, const SliceKey &sliceKey, WCacheSlicePtr &slice,
-    bool existingOnly)
+                                    bool existingOnly)
 {
     ChkTrueNot(sliceKey.length <= CACHE_SLOT_MAX_LENGTH, BIO_INVALID_PARAM);
     std::vector<FlowAddr> flowAddrs;
-    auto ret = flow->GetSlotAddrs(sliceKey.flowOffset, static_cast<uint32_t>(sliceKey.length), flowAddrs,
-        existingOnly);
+    auto ret = flow->GetSlotAddrs(sliceKey.flowOffset, static_cast<uint32_t>(sliceKey.length), flowAddrs, existingOnly);
     ChkTrueNot(ret == BIO_OK, ret);
 
-    slice = MakeRef<WCacheSlice>(sliceKey.flowId, sliceKey.flowOffset, sliceKey.indexInFlow,
-        sliceKey.length, flowAddrs, flow->GetFlowType());
+    slice = MakeRef<WCacheSlice>(sliceKey.flowId, sliceKey.flowOffset, sliceKey.indexInFlow, sliceKey.length, flowAddrs,
+                                 flow->GetFlowType());
     if (slice == nullptr) {
         return BIO_INNER_RETRY;
     }
@@ -389,14 +386,14 @@ inline BResult WCacheTier::GetSlice(const FlowPtr &flow, const SliceKey &sliceKe
 }
 
 inline BResult WCacheTier::GetSlice(const FlowPtr &flow, uint64_t offset, uint64_t index, uint64_t length,
-    WCacheSlicePtr &slice, bool existingOnly)
+                                    WCacheSlicePtr &slice, bool existingOnly)
 {
     std::vector<FlowAddr> flowAddrs;
     BResult ret;
     if (flow == mMetaFlow) {
         ChkTrueNot(length <= UINT32_MAX, BIO_INVALID_PARAM);
         ret = existingOnly ? flow->GetExistingAddrByOffset(offset, length, flowAddrs) :
-            flow->GetAddrByOffset(offset, length, flowAddrs);
+                             flow->GetAddrByOffset(offset, length, flowAddrs);
     } else {
         ChkTrueNot(length <= CACHE_SLOT_MAX_LENGTH, BIO_INVALID_PARAM);
         ret = flow->GetSlotAddrs(offset, static_cast<uint32_t>(length), flowAddrs, existingOnly);
@@ -415,7 +412,7 @@ bool WCacheTier::IsEmptyCursorEvictSlices()
     return mFlowTruncateCursor->IsEmptyEvictSlices();
 }
 
-void  WCacheTier::SetGlobMinTruncateIndex(uint64_t globMinTruncateIndex)
+void WCacheTier::SetGlobMinTruncateIndex(uint64_t globMinTruncateIndex)
 {
     mFlowTruncateCursor->SetGlobMinTruncateIndex(globMinTruncateIndex);
 }
@@ -431,8 +428,7 @@ WCacheSlicePtr WFlowTruncateCursor::GetTruncateSlice(const WCacheSlicePtr &slice
     return GetTruncateSlice(slice, preTruncateSliceIndex);
 }
 
-WCacheSlicePtr WFlowTruncateCursor::GetTruncateSlice(const WCacheSlicePtr &slice,
-    uint64_t &preTruncateSliceIndex)
+WCacheSlicePtr WFlowTruncateCursor::GetTruncateSlice(const WCacheSlicePtr &slice, uint64_t &preTruncateSliceIndex)
 {
     std::lock_guard<std::mutex> lock(mEvictedSliceListLock);
     preTruncateSliceIndex = mPreTruncateSliceIndex;
@@ -440,9 +436,9 @@ WCacheSlicePtr WFlowTruncateCursor::GetTruncateSlice(const WCacheSlicePtr &slice
         LOG_ERROR("Get truncate slice failed, slice is null.");
         return nullptr;
     }
-    LOG_DEBUG("FlowId:" << slice->GetFlowId() << ", fLowType:" << slice->GetFlowType() << ", flowOffset:" <<
-                        slice->GetOffsetInFlow() << ", flowIndex:" << slice->GetIndexInFlow() <<
-                        ", len:" << slice->GetLength());
+    LOG_DEBUG("FlowId:" << slice->GetFlowId() << ", fLowType:" << slice->GetFlowType()
+                        << ", flowOffset:" << slice->GetOffsetInFlow() << ", flowIndex:" << slice->GetIndexInFlow()
+                        << ", len:" << slice->GetLength());
 
     // insert to set and sort by indexInFlow.
     uint64_t sliceIndex = slice->GetIndexInFlow();
@@ -453,8 +449,8 @@ WCacheSlicePtr WFlowTruncateCursor::GetTruncateSlice(const WCacheSlicePtr &slice
     if (sliceIndex >= mPreTruncateSliceIndex) {
         mEvictedSlices.emplace(slice);
     } else {
-        LOG_DEBUG("Ignore stale evicted slice, flowId:" << slice->GetFlowId() << ", flowIndex:" << sliceIndex <<
-            ", truncateIndex:" << mPreTruncateSliceIndex);
+        LOG_DEBUG("Ignore stale evicted slice, flowId:" << slice->GetFlowId() << ", flowIndex:" << sliceIndex
+                                                        << ", truncateIndex:" << mPreTruncateSliceIndex);
     }
 
     // obtain the last truncate slice from the indexInFlow that is truncated last time.
@@ -463,8 +459,7 @@ WCacheSlicePtr WFlowTruncateCursor::GetTruncateSlice(const WCacheSlicePtr &slice
     size_t maxProcessCount = mEvictedSlices.size() + mEvictedIndexes.size();
     for (size_t processedCount = 0; processedCount < maxProcessCount; ++processedCount) {
         auto evictSliceIt = mEvictedSlices.begin();
-        if (evictSliceIt != mEvictedSlices.end() &&
-            evictSliceIt->Get()->GetIndexInFlow() < truncateSliceIndex) {
+        if (evictSliceIt != mEvictedSlices.end() && evictSliceIt->Get()->GetIndexInFlow() < truncateSliceIndex) {
             mEvictedSlices.erase(evictSliceIt);
             continue;
         }
@@ -480,8 +475,7 @@ WCacheSlicePtr WFlowTruncateCursor::GetTruncateSlice(const WCacheSlicePtr &slice
             break;
         }
 
-        if (evictSliceIt != mEvictedSlices.end() &&
-            evictSliceIt->Get()->GetIndexInFlow() == truncateSliceIndex) {
+        if (evictSliceIt != mEvictedSlices.end() && evictSliceIt->Get()->GetIndexInFlow() == truncateSliceIndex) {
             truncateSlice = evictSliceIt->Get();
             mEvictedSlices.erase(evictSliceIt);
             ++truncateSliceIndex;
@@ -512,8 +506,7 @@ void WFlowTruncateCursor::MarkEvictedIndex(uint64_t indexInFlow)
         return;
     }
     mEvictedIndexes.emplace(indexInFlow);
-    while (mPreTruncateSliceIndex != NO_MAX_VALUE64 &&
-        mEvictedIndexes.erase(mPreTruncateSliceIndex) > 0) {
+    while (mPreTruncateSliceIndex != NO_MAX_VALUE64 && mEvictedIndexes.erase(mPreTruncateSliceIndex) > 0) {
         ++mPreTruncateSliceIndex;
     }
 }
@@ -537,5 +530,5 @@ void WFlowTruncateCursor::SetIsNormal(bool isNormal)
 {
     mIsNormal = isNormal;
 }
-}
-}
+} // namespace bio
+} // namespace ock

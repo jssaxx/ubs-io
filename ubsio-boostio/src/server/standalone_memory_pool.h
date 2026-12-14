@@ -34,8 +34,8 @@ public:
 
     StandaloneMemoryPool(const StandaloneMemoryPool &) = delete;
     StandaloneMemoryPool(StandaloneMemoryPool &&) = delete;
-    StandaloneMemoryPool &operator = (const StandaloneMemoryPool &) = delete;
-    StandaloneMemoryPool &operator = (StandaloneMemoryPool &&) = delete;
+    StandaloneMemoryPool &operator=(const StandaloneMemoryPool &) = delete;
+    StandaloneMemoryPool &operator=(StandaloneMemoryPool &&) = delete;
 
     BResult Start(uint64_t blockSize, uint64_t poolSize);
     void Stop();
@@ -64,8 +64,8 @@ private:
     bool IsValidBlockAddress(uint64_t address) const;
 
 private:
-    std::atomic<bool> mIsStarted{ false };
-    std::atomic<uint64_t> mUsedBlock{ 0 };
+    std::atomic<bool> mIsStarted{false};
+    std::atomic<uint64_t> mUsedBlock{0};
     NetBlockPool mBlockPool{};
 
     uint64_t mBlockSize = 0;
@@ -75,7 +75,7 @@ private:
 
     DEFINE_REF_COUNT_VARIABLE;
 };
-}
-}
+} // namespace bio
+} // namespace ock
 
 #endif // STANDALONE_MEMORY_POOL_H

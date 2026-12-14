@@ -27,7 +27,8 @@
 namespace ock {
 namespace ubsio {
 
-enum RunnableType {
+enum RunnableType
+{
     NORMAL = 0,
     STOP = 1,
 };
@@ -37,9 +38,9 @@ enum RunnableType {
  */
 class Runnable {
 public:
-    Runnable() : mTask{ nullptr } {}
+    Runnable() : mTask{nullptr} {}
 
-    explicit Runnable(const std::function<void()> &task) : mTask{ task } {}
+    explicit Runnable(const std::function<void()> &task) : mTask{task} {}
     virtual ~Runnable() = default;
 
     virtual void Run()
@@ -63,7 +64,7 @@ private:
 
 private:
     RunnableType mType = RunnableType::NORMAL;
-    std::function<void()> mTask{ nullptr };
+    std::function<void()> mTask{nullptr};
 
     DEFINE_REF_COUNT_VARIABLE
 
@@ -188,7 +189,8 @@ private:
           mStarted(false),
           mStopped(false),
           mStartedThreadNum(0)
-    {}
+    {
+    }
 
     void RunInThread(int16_t cpuId);
     void DoRunnable(bool &flag);
@@ -335,6 +337,6 @@ inline void ExecutorService::RunInThread(int16_t cpuId)
     LOG_INFO("Thread for executor service <" << threadName << "> cpuId " << cpuId << "> exiting");
 }
 
-}
-}
+} // namespace ubsio
+} // namespace ock
 #endif // UBSIO_KVC_EXECUTION_H

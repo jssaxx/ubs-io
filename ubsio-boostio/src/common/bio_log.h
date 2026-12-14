@@ -13,13 +13,13 @@
 #ifndef BOOSTIO_BIO_LOG_H
 #define BOOSTIO_BIO_LOG_H
 
+#include <sys/time.h>
 #include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <cstring>
 #include <sstream>
 #include <string>
-#include <sys/time.h>
 #include <utility>
 
 #include "spdlog/common.h"
@@ -45,23 +45,23 @@ namespace bio {
     } while (0)
 
 /* for default logger */
-#define BIO_LOG_INTERNAL(level, file, line, func, msg)                                                \
-    do {                                                                                              \
-        if ((ock::bio::Logger::gInstance != nullptr &&                                                \
-                ock::bio::Logger::gInstance->IsHigherLevel(static_cast<int>(level))) ||               \
+#define BIO_LOG_INTERNAL(level, file, line, func, msg)                                                  \
+    do {                                                                                                \
+        if ((ock::bio::Logger::gInstance != nullptr &&                                                  \
+             ock::bio::Logger::gInstance->IsHigherLevel(static_cast<int>(level))) ||                    \
             (ock::bio::Logger::gInstance == nullptr && static_cast<int>(level) >= BIOLOG_LEVEL_ERROR && \
-                ock::bio::Logger::IsInitErrorScreenEnabled())) {                                     \
-            std::ostringstream oss;                                                \
-            oss.str("");                                                           \
-            oss.clear();                                                           \
-            oss << "[" << file << ":" << line << "]"                               \
-                << "[" << func << "] " << msg;                                     \
-            if (ock::bio::Logger::gInstance != nullptr) {                          \
-                ock::bio::Logger::gInstance->Log(level, oss.str());                \
-            } else {                                                               \
-                ock::bio::Logger::LogToStdErr(level, oss.str());                   \
-            }                                                                      \
-        }                                                                          \
+             ock::bio::Logger::IsInitErrorScreenEnabled())) {                                           \
+            std::ostringstream oss;                                                                     \
+            oss.str("");                                                                                \
+            oss.clear();                                                                                \
+            oss << "[" << file << ":" << line << "]"                                                    \
+                << "[" << func << "] " << msg;                                                          \
+            if (ock::bio::Logger::gInstance != nullptr) {                                               \
+                ock::bio::Logger::gInstance->Log(level, oss.str());                                     \
+            } else {                                                                                    \
+                ock::bio::Logger::LogToStdErr(level, oss.str());                                        \
+            }                                                                                           \
+        }                                                                                               \
     } while (0)
 
 #define LOG_CRITICAL(msg) BIO_LOG_INTERNAL(BIOLOG_LEVEL_CRITICAL, BIO_LOG_FILENAME, __LINE__, __FUNCTION__, msg)
@@ -72,22 +72,22 @@ namespace bio {
 #define LOG_TRACE(msg) BIO_LOG_INTERNAL(BIOLOG_LEVEL_TRACE, BIO_LOG_FILENAME, __LINE__, __FUNCTION__, msg)
 
 // Each call site shares its one-second window across threads. Other errors can bypass the limit.
-#define BIO_LOG_LIMIT_IF(condition, logStatement)           \
-    do {                                                   \
+#define BIO_LOG_LIMIT_IF(condition, logStatement)            \
+    do {                                                     \
         static ock::bio::LogRateLimiter bioLogRateLimiter;   \
         if (!(condition) || bioLogRateLimiter.ShouldLog()) { \
-            logStatement;                                  \
-        }                                                  \
+            logStatement;                                    \
+        }                                                    \
     } while (0)
 
 #define LOG_WARN_LIMIT(msg) BIO_LOG_LIMIT_IF(true, LOG_WARN(msg))
 #define LOG_ERROR_LIMIT(msg) BIO_LOG_LIMIT_IF(true, LOG_ERROR(msg))
 
-#define BIO_LOG_STD_ERR(msg)                                      \
-    do {                                                          \
-        std::ostringstream oss;                                   \
-        oss << "[" << BIO_LOG_FILENAME << ":" << __LINE__ << "]" \
-            << "[" << __FUNCTION__ << "] " << msg;               \
+#define BIO_LOG_STD_ERR(msg)                                          \
+    do {                                                              \
+        std::ostringstream oss;                                       \
+        oss << "[" << BIO_LOG_FILENAME << ":" << __LINE__ << "]"      \
+            << "[" << __FUNCTION__ << "] " << msg;                    \
         ock::bio::Logger::LogToStdErr(BIOLOG_LEVEL_ERROR, oss.str()); \
     } while (0)
 
@@ -136,11 +136,11 @@ class LogRateLimiter {
 public:
     bool ShouldLog()
     {
-        const int64_t now = std::chrono::duration_cast<std::chrono::microseconds>(
-            std::chrono::steady_clock::now().time_since_epoch()).count();
+        const int64_t now =
+            std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now().time_since_epoch())
+                .count();
         int64_t next = mNextLogUs.load(std::memory_order_relaxed);
-        return now >= next && mNextLogUs.compare_exchange_strong(next, now + 1000000,
-            std::memory_order_relaxed);
+        return now >= next && mNextLogUs.compare_exchange_strong(next, now + 1000000, std::memory_order_relaxed);
     }
 
 private:
@@ -187,7 +187,7 @@ private:
     static bool gInited;
     static std::atomic<bool> gInitErrorScreenEnabled;
 };
-}
-}
+} // namespace bio
+} // namespace ock
 
 #endif // BOOSTIO_BIO_LOG_H

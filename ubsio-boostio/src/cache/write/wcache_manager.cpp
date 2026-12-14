@@ -11,24 +11,24 @@
  */
 
 #include "wcache_manager.h"
-#include "ufs_helper.h"
-#include "flow_manager.h"
 #include <algorithm>
 #include <iterator>
 #include <unordered_set>
 #include <utility>
+#include "bdm_core.h"
+#include "bio_config_instance.h"
+#include "bio_crc_util.h"
 #include "bio_log.h"
+#include "bio_monotonic.h"
+#include "bio_server.h"
 #include "bio_trace.h"
 #include "bio_tracepoint_helper.h"
-#include "bio_monotonic.h"
+#include "cache_flow.h"
 #include "flow_id_allocator.h"
-#include "bio_crc_util.h"
-#include "bio_config_instance.h"
+#include "flow_manager.h"
 #include "message.h"
 #include "securec.h"
-#include "bio_server.h"
-#include "bdm_core.h"
-#include "cache_flow.h"
+#include "ufs_helper.h"
 
 namespace ock {
 namespace bio {
@@ -233,8 +233,8 @@ BResult WCacheManager::AllocateFlowId(uint16_t ptId, uint64_t ptv, uint64_t &flo
     return BIO_OK;
 }
 
-BResult WCacheManager::CreateWCache(uint64_t procId, uint64_t flowId, uint16_t ptId, uint64_t ptv,
-    uint16_t diskId, bool isDegrade, bool isRecover)
+BResult WCacheManager::CreateWCache(uint64_t procId, uint64_t flowId, uint16_t ptId, uint64_t ptv, uint16_t diskId,
+                                    bool isDegrade, bool isRecover)
 {
     WCachePtr wcache = nullptr;
     BIO_TP_START(WCACHE_ALLOC_FAIL, &wcache, nullptr);
@@ -242,15 +242,16 @@ BResult WCacheManager::CreateWCache(uint64_t procId, uint64_t flowId, uint16_t p
     BIO_TP_END;
     ChkTrue(wcache != nullptr, BIO_ALLOC_FAIL, "Make wcache instance failed.");
 
-    WCache::RecordMetaDeleteEventCallback recordMetaDeleteEventCallback = [this](uint16_t ptId, const Key &key,
-        WCacheSliceRefPtr sliceRef, const UbsIoMetaEventBatchPtr &batch) -> BResult {
+    WCache::RecordMetaDeleteEventCallback recordMetaDeleteEventCallback =
+        [this](uint16_t ptId, const Key &key, WCacheSliceRefPtr sliceRef,
+               const UbsIoMetaEventBatchPtr &batch) -> BResult {
         mCacheIndex->Delete(ptId, key, sliceRef);
         AppendMetaEvent(UBSIO_META_DELETE, key, batch);
         return BIO_OK;
     };
 
-    WCache::SubmitMetaEventBatchCallback submitMetaEventBatchCallback = [this](
-        const UbsIoMetaEventBatchPtr &batch) -> void {
+    WCache::SubmitMetaEventBatchCallback submitMetaEventBatchCallback =
+        [this](const UbsIoMetaEventBatchPtr &batch) -> void {
         SubmitMetaEventBatch(batch);
     };
 
@@ -261,12 +262,16 @@ BResult WCacheManager::CreateWCache(uint64_t procId, uint64_t flowId, uint16_t p
 
     WCache::ScheduleEvictCallback scheduleEvictCallback;
     if (mStandaloneMode) {
-        scheduleEvictCallback = [this](WCacheTierType type) { ScheduleGlobalEvict(type); };
+        scheduleEvictCallback = [this](WCacheTierType type) {
+            ScheduleGlobalEvict(type);
+        };
     }
     WCache::PublishIndexCallback publishIndexCallback = [this](uint16_t pt, const Key &key,
-        const WCacheSliceRefPtr &sliceRef) { return mCacheIndex->Insert(pt, key, sliceRef); };
+                                                               const WCacheSliceRefPtr &sliceRef) {
+        return mCacheIndex->Insert(pt, key, sliceRef);
+    };
     wcache->RegOp(mGetLocDiskStatus, mLocRole, mEvictOffset, recordMetaDeleteEventCallback, retryCallback,
-        submitMetaEventBatchCallback, scheduleEvictCallback, publishIndexCallback);
+                  submitMetaEventBatchCallback, scheduleEvictCallback, publishIndexCallback);
     auto ret = wcache->Init(mEvictService, mRCacheManager, isRecover);
     ChkTrue(ret == BIO_OK, ret, "Failed to init WCache, flowId:" << flowId);
 
@@ -278,8 +283,8 @@ BResult WCacheManager::CreateWCache(uint64_t procId, uint64_t flowId, uint16_t p
         }
     }
 
-    LOG_INFO("Create cache success, procId:" << procId << ", flowId:" << flowId << ", ptId:" <<
-        ptId << ", ptv:" << ptv << ", isDegrade:" << isDegrade);
+    LOG_INFO("Create cache success, procId:" << procId << ", flowId:" << flowId << ", ptId:" << ptId << ", ptv:" << ptv
+                                             << ", isDegrade:" << isDegrade);
     return BIO_OK;
 }
 
@@ -287,16 +292,15 @@ BResult WCacheManager::DestroyWCache(uint64_t procId, uint64_t flowId, uint16_t 
 {
     auto wcache = GetWCacheForCleanup(flowId);
     if (wcache != nullptr && !wcache->IsWritable()) {
-        if (wcache->IsIoFinish() && wcache->IsEmptyEvict(WCACHE_MEMORY) &&
-            wcache->IsEmptyEvict(WCACHE_DISK)) {
+        if (wcache->IsIoFinish() && wcache->IsEmptyEvict(WCACHE_MEMORY) && wcache->IsEmptyEvict(WCACHE_DISK)) {
             uint64_t evictTime = Monotonic::TimeSec();
             {
                 WriteLocker<ReadWriteLock> lock(&mWCacheManagerLock);
                 mDestroyManager.emplace(flowId, evictTime);
             }
             bool isSucceed = mDestroyEvictService->Execute([this]() { DestroyEvictThread(); });
-            LOG_INFO("Schedule read-only wcache destroy, flowId:" << flowId << ", ptId:" << ptId <<
-                ", ptv:" << ptv << ", execute:" << isSucceed << ".");
+            LOG_INFO("Schedule read-only wcache destroy, flowId:" << flowId << ", ptId:" << ptId << ", ptv:" << ptv
+                                                                  << ", execute:" << isSucceed << ".");
             return isSucceed ? BIO_OK : BIO_ERR;
         }
         LOG_INFO("Keep read-only wcache, flowId:" << flowId << ", ptId:" << ptId << ", ptv:" << ptv << ".");
@@ -361,17 +365,17 @@ BResult WCacheManager::DeleteWCache(uint64_t flowId)
         // queued eviction has finished. GetRef() == 2 means only the manager
         // map and this local reference remain, so no deferred SetSlice callback
         // or in-flight eviction is still using the flow.
-        if (wcache->IsIoFinish() && wcache->IsEmptyEvict(WCACHE_MEMORY) &&
-            wcache->IsEmptyEvict(WCACHE_DISK) && wcache->GetRef() == 2) {
-            LOG_INFO("Delete drained read-only wcache, flowId:" << flowId << ", ptId:" <<
-                wcache->GetPtId() << ", ptv:" << wcache->GetPtv() << ".");
+        if (wcache->IsIoFinish() && wcache->IsEmptyEvict(WCACHE_MEMORY) && wcache->IsEmptyEvict(WCACHE_DISK) &&
+            wcache->GetRef() == 2) {
+            LOG_INFO("Delete drained read-only wcache, flowId:" << flowId << ", ptId:" << wcache->GetPtId()
+                                                                << ", ptv:" << wcache->GetPtv() << ".");
         } else {
             mWCacheManagerLock.UnLock();
             return BIO_INNER_RETRY;
         }
     }
     if (wcache->IsStandaloneFault() || (mHasDiskCache && BioServer::Instance()->IsStandaloneMode() &&
-        BdmGetDiskStatus(wcache->GetDiskId()) != BDM_DISK_STATE_NORMAL)) {
+                                        BdmGetDiskStatus(wcache->GetDiskId()) != BDM_DISK_STATE_NORMAL)) {
         mWCacheManagerLock.UnLock();
         return BIO_INNER_RETRY;
     }
@@ -379,8 +383,8 @@ BResult WCacheManager::DeleteWCache(uint64_t flowId)
     RemoveEvictFlowLocked(wcache->GetDiskId(), flowId);
     mWCacheManager.erase(iter);
     mWCacheManagerLock.UnLock();
-    LOG_INFO("Delete cache, procId:" << wcache->GetProcId() << ", flowId:" << wcache->GetFlowId() << ", ptId:" <<
-        wcache->GetPtId() << ", ptv:" << wcache->GetPtv());
+    LOG_INFO("Delete cache, procId:" << wcache->GetProcId() << ", flowId:" << wcache->GetFlowId()
+                                     << ", ptId:" << wcache->GetPtId() << ", ptv:" << wcache->GetPtv());
     return BIO_OK;
 }
 
@@ -408,11 +412,11 @@ BResult WCacheManager::RecoverCache(FlowPtr metaFlow)
     auto metaEventBatch = std::make_shared<UbsIoMetaEventBatch>();
     ChkTrueNot(metaEventBatch != nullptr, BIO_ALLOC_FAIL);
     WCache::RecoverCallback recoverCallback = [this, metaEventBatch](uint16_t ptId, const Key &key,
-        const WCacheSliceRefPtr &sliceRef) -> BResult {
+                                                                     const WCacheSliceRefPtr &sliceRef) -> BResult {
         BIO_TRACE_START(WCACHE_TRACE_RECOVER);
-        LOG_TRACE("Recover key:" << key << ", pt:" << ptId << ", flowId:" << sliceRef->GetSlice()->GetFlowId() <<
-            ", flowOffset:" << sliceRef->GetSlice()->GetOffsetInFlow() << ", length:" <<
-            sliceRef->GetSlice()->GetLength());
+        LOG_TRACE("Recover key:" << key << ", pt:" << ptId << ", flowId:" << sliceRef->GetSlice()->GetFlowId()
+                                 << ", flowOffset:" << sliceRef->GetSlice()->GetOffsetInFlow()
+                                 << ", length:" << sliceRef->GetSlice()->GetLength());
         auto ret = mCacheIndex->Insert(ptId, key, sliceRef);
         BIO_TRACE_END(WCACHE_TRACE_RECOVER, ret);
         if (UNLIKELY(ret != BIO_OK)) {
@@ -466,14 +470,13 @@ void WCacheManager::ScanUpgradeCache(std::list<WCachePtr> &list)
             continue;
         }
         flowIt.second->SetState(false);
-        if (flowIt.second->IsEmptyEvict(WCACHE_MEMORY) &&
-            flowIt.second->IsEmptyEvict(WCACHE_DISK)) {
+        if (flowIt.second->IsEmptyEvict(WCACHE_MEMORY) && flowIt.second->IsEmptyEvict(WCACHE_DISK)) {
             continue;
         }
         uint16_t flowPtId = CacheFlowIdManager::GetPtId(flowIt.first);
-        LOG_INFO("Flow ptId:" << flowPtId << ", ptv:" << flowIt.second->GetPtv() << ", flowId:" << flowIt.first <<
-            ", Mem:" << flowIt.second->GetCapacity(WCACHE_MEMORY) << ", Disk:" <<
-            flowIt.second->GetCapacity(WCACHE_DISK));
+        LOG_INFO("Flow ptId:" << flowPtId << ", ptv:" << flowIt.second->GetPtv() << ", flowId:" << flowIt.first
+                              << ", Mem:" << flowIt.second->GetCapacity(WCACHE_MEMORY)
+                              << ", Disk:" << flowIt.second->GetCapacity(WCACHE_DISK));
         list.emplace_back(flowIt.second);
     }
 
@@ -492,9 +495,9 @@ BResult WCacheManager::ClearUpgradeCache()
                 continue;
             }
             uint16_t flowPtId = CacheFlowIdManager::GetPtId(flowIt.first);
-            LOG_INFO("Flow ptId:" << flowPtId << ", ptv:" << flowIt.second->GetPtv() << ", flowId:" << flowIt.first <<
-                ", Vir Mem:" << flowIt.second->GetVirCapacity(WCACHE_MEMORY) << ", Vir Disk:" <<
-                flowIt.second->GetVirCapacity(WCACHE_DISK));
+            LOG_INFO("Flow ptId:" << flowPtId << ", ptv:" << flowIt.second->GetPtv() << ", flowId:" << flowIt.first
+                                  << ", Vir Mem:" << flowIt.second->GetVirCapacity(WCACHE_MEMORY)
+                                  << ", Vir Disk:" << flowIt.second->GetVirCapacity(WCACHE_DISK));
             mDestroyManager.emplace(flowIt.first, evictTime);
         }
     }
@@ -538,7 +541,7 @@ void WCacheManager::SetDegradeState(const WCacheSlicePtr &slice, bool flag)
 }
 
 BResult WCacheManager::Put(const Key &key, const WCacheSlicePtr &slice, const SliceReader &sliceReader, CacheAttr &attr,
-    bool isDegrade)
+                           bool isDegrade)
 {
     ChkTrue(key != nullptr, BIO_INVALID_PARAM, "Key is nullptr.");
     ChkTrue(strlen(key) < KEY_MAX_SIZE, BIO_INVALID_PARAM, "Key length more 256.");
@@ -556,8 +559,8 @@ BResult WCacheManager::Put(const Key &key, const WCacheSlicePtr &slice, const Sl
     // 2. Get flow instance state, and check whether the status is consistent.
     bool wcacheDegarde = wcache->GetDegradeState();
     if (UNLIKELY(wcacheDegarde != isDegrade)) {
-        LOG_WARN("Check degrade fail, flowId:" << slice->GetFlowId() << ", inner:" << wcacheDegarde << ", outer:" <<
-            isDegrade << ", key:" << key << ".");
+        LOG_WARN("Check degrade fail, flowId:" << slice->GetFlowId() << ", inner:" << wcacheDegarde
+                                               << ", outer:" << isDegrade << ", key:" << key << ".");
         wcache->DecFlyIo();
         return BIO_INNER_RETRY;
     }
@@ -626,7 +629,7 @@ BResult WCacheManager::ParseKeyAddr(const Key &key, uint16_t ptId, BatchKeyAddrI
 }
 
 BResult WCacheManager::Get(const Key &key, uint64_t offset, const RCacheSlicePtr &slice, const SliceWriter &sliceWriter,
-    uint64_t &realLen)
+                           uint64_t &realLen)
 {
     ChkTrue(key != nullptr, BIO_INVALID_PARAM, "Key is nullptr.");
     ChkTrue(slice != nullptr, BIO_INVALID_PARAM, "Slice is nullptr.");
@@ -644,7 +647,7 @@ BResult WCacheManager::Get(const Key &key, uint64_t offset, const RCacheSlicePtr
         WCacheSlicePtr originSlice = sliceRef->GetSlice();
         ret = originSlice->VerifyDataCrc(originSlice->GetDataCrc(), 0, originSlice->GetLength(), nullptr);
         if (ret != BIO_OK) {
-            LOG_ERROR("Server wcache get verify the CRC fail, key:"<< key << ", ret:" << ret);
+            LOG_ERROR("Server wcache get verify the CRC fail, key:" << key << ", ret:" << ret);
             sliceRef->Release();
             return ret;
         }
@@ -654,8 +657,8 @@ BResult WCacheManager::Get(const Key &key, uint64_t offset, const RCacheSlicePtr
     ret = Read(offset, sliceRef->GetSlice(), slice, sliceWriter, realLen);
     BIO_TRACE_END(WCACHE_TRACE_GET_READ_DATA, ret);
     if (UNLIKELY(ret != BIO_OK)) {
-        LOG_ERROR("WCache Read data failed, key :" << key << ", offset:" << offset << ", length:" <<
-            sliceRef->GetSlice()->GetLength() << ".");
+        LOG_ERROR("WCache Read data failed, key :" << key << ", offset:" << offset
+                                                   << ", length:" << sliceRef->GetSlice()->GetLength() << ".");
         sliceRef->Release();
         return ret;
     } else {
@@ -663,7 +666,7 @@ BResult WCacheManager::Get(const Key &key, uint64_t offset, const RCacheSlicePtr
             uint32_t readCrc;
             ret = sliceRef->GetSlice()->CalculateDataCrc(readCrc, offset, realLen);
             if (ret != BIO_OK) {
-                LOG_ERROR("Server rcache get verify the CRC fail, key:"<< key <<", ret: " << ret);
+                LOG_ERROR("Server rcache get verify the CRC fail, key:" << key << ", ret: " << ret);
                 sliceRef->Release();
                 return ret;
             }
@@ -677,7 +680,7 @@ BResult WCacheManager::Get(const Key &key, uint64_t offset, const RCacheSlicePtr
 }
 
 BResult WCacheManager::GetBatch(const Key &key, uint64_t offset, const RCacheSlicePtr &slice,
-    const WCacheBatchSliceWriter &sliceWriter, uint64_t &realLen)
+                                const WCacheBatchSliceWriter &sliceWriter, uint64_t &realLen)
 {
     ChkTrue(key != nullptr, BIO_INVALID_PARAM, "Key is nullptr.");
     ChkTrue(slice != nullptr, BIO_INVALID_PARAM, "Slice is nullptr.");
@@ -714,8 +717,8 @@ BResult WCacheManager::GetBatch(const Key &key, uint64_t offset, const RCacheSli
         sliceRef->Release();
     }
     if (UNLIKELY(ret != BIO_OK)) {
-        LOG_ERROR("Batch WCache read failed, key:" << key << ", offset:" << offset << ", length:" << realLen <<
-            ", ret:" << ret << ".");
+        LOG_ERROR("Batch WCache read failed, key:" << key << ", offset:" << offset << ", length:" << realLen
+                                                   << ", ret:" << ret << ".");
         return ret;
     }
 
@@ -830,8 +833,7 @@ void WCacheManager::RegUbsIoMetaEventCallback(UbsIoMetaEventCallback callback)
     mMetaEventCallback = std::move(callback);
 }
 
-void WCacheManager::AppendMetaEvent(UbsIoMetaEventType type, const Key &key,
-    const UbsIoMetaEventBatchPtr &batch)
+void WCacheManager::AppendMetaEvent(UbsIoMetaEventType type, const Key &key, const UbsIoMetaEventBatchPtr &batch)
 {
     if (key == nullptr) {
         return;
@@ -839,12 +841,12 @@ void WCacheManager::AppendMetaEvent(UbsIoMetaEventType type, const Key &key,
     if (batch != nullptr) {
         std::lock_guard<std::mutex> lock(batch->lock);
         if (!batch->closed) {
-            batch->events.push_back({ type, std::string(key) });
+            batch->events.push_back({type, std::string(key)});
             return;
         }
     }
     std::vector<UbsIoMetaEvent> events;
-    events.push_back({ type, std::string(key) });
+    events.push_back({type, std::string(key)});
     AppendMetaEvents(std::move(events));
 }
 
@@ -857,7 +859,7 @@ void WCacheManager::AppendMetaEvents(std::vector<UbsIoMetaEvent> &&events)
     {
         std::lock_guard<std::mutex> lock(mMetaReportLock);
         mPendingMetaEvents.insert(mPendingMetaEvents.end(), std::make_move_iterator(events.begin()),
-            std::make_move_iterator(events.end()));
+                                  std::make_move_iterator(events.end()));
     }
     ScheduleFlushMetaEvents();
 }
@@ -865,9 +867,9 @@ void WCacheManager::AppendMetaEvents(std::vector<UbsIoMetaEvent> &&events)
 void WCacheManager::ReportMetaEventsSync(std::vector<UbsIoMetaEvent> &&events)
 {
     if (BioConfig::Instance()->GetUnderFsConfig().underFsType != BIO_UNDERFS_NONE) {
-        events.erase(std::remove_if(events.begin(), events.end(), [](const UbsIoMetaEvent &event) {
-            return event.type == UBSIO_META_DELETE;
-        }), events.end());
+        events.erase(std::remove_if(events.begin(), events.end(),
+                                    [](const UbsIoMetaEvent &event) { return event.type == UBSIO_META_DELETE; }),
+                     events.end());
     }
     if (events.empty()) {
         return;
@@ -987,8 +989,8 @@ BResult WCacheManager::ExpiredClear(uint16_t ptId, uint64_t ptv)
 }
 
 void WCacheManager::CollectFaultedFlows(uint16_t failedDiskId,
-    std::unordered_map<uint16_t, std::list<WCachePtr>> &faultedFlowsByPt,
-    std::unordered_map<uint16_t, std::unordered_set<uint64_t>> &flowIdsByPt)
+                                        std::unordered_map<uint16_t, std::list<WCachePtr>> &faultedFlowsByPt,
+                                        std::unordered_map<uint16_t, std::unordered_set<uint64_t>> &flowIdsByPt)
 {
     WriteLocker<ReadWriteLock> lock(&mWCacheManagerLock);
     for (const auto &flowEntry : mWCacheManager) {
@@ -1016,8 +1018,8 @@ BResult WCacheManager::WaitFaultedFlowsIdle(uint16_t failedDiskId, const std::li
         // Fault admission is fenced under the manager lock; wait outside it so batches can finish retry cleanup.
         while (!wcache->IsIoFinish() || !wcache->IsEvictIoFinish()) {
             if (Monotonic::TimeUs() - startTime >= FLUSH_RETRY_MAX_TIME) {
-                LOG_WARN("Wait faulted flow idle failed, failedDiskId:" << failedDiskId << ", flowId:" <<
-                    wcache->GetFlowId() << ".");
+                LOG_WARN("Wait faulted flow idle failed, failedDiskId:" << failedDiskId
+                                                                        << ", flowId:" << wcache->GetFlowId() << ".");
                 return BIO_INNER_RETRY;
             }
             usleep(FLUSH_INTERAL_TIME);
@@ -1034,7 +1036,7 @@ void WCacheManager::ReportRemovedKeys(std::vector<std::string> &&removedKeys)
     std::vector<UbsIoMetaEvent> events;
     events.reserve(removedKeys.size());
     for (auto &key : removedKeys) {
-        events.push_back({ UBSIO_META_DELETE, std::move(key) });
+        events.push_back({UBSIO_META_DELETE, std::move(key)});
     }
     ReportMetaEventsSync(std::move(events));
 }
@@ -1085,8 +1087,9 @@ BResult WCacheManager::CleanupFaultedDiskFlows(uint16_t failedDiskId)
                 }
             } while (needRetry);
             if (UNLIKELY(clearRet != BIO_OK)) {
-                LOG_WARN("Force clear faulted flow memory tier failed, failedDiskId:" << failedDiskId <<
-                    ", ptId:" << ptFlows.first << ", flowId:" << wcache->GetFlowId() << ", ret:" << clearRet << ".");
+                LOG_WARN("Force clear faulted flow memory tier failed, failedDiskId:"
+                         << failedDiskId << ", ptId:" << ptFlows.first << ", flowId:" << wcache->GetFlowId()
+                         << ", ret:" << clearRet << ".");
                 return clearRet;
             }
         }
@@ -1098,8 +1101,8 @@ BResult WCacheManager::CleanupFaultedDiskFlows(uint16_t failedDiskId)
             return ret;
         }
     }
-    LOG_INFO("Cleanup faulted disk flows success, failedDiskId:" << failedDiskId << ", wcacheCount:" <<
-        wcacheCount << ", keyCount:" << removedKeyCount << ".");
+    LOG_INFO("Cleanup faulted disk flows success, failedDiskId:" << failedDiskId << ", wcacheCount:" << wcacheCount
+                                                                 << ", keyCount:" << removedKeyCount << ".");
     return BIO_OK;
 }
 
@@ -1165,13 +1168,12 @@ void WCacheManager::ScanOldCache(uint16_t ptId, uint64_t ptv, std::list<WCachePt
         if (flowIt.second->GetPtv() >= ptv) {
             continue;
         }
-        if (flowIt.second->IsEmptyEvict(WCACHE_MEMORY) &&
-            flowIt.second->IsEmptyEvict(WCACHE_DISK)) {
+        if (flowIt.second->IsEmptyEvict(WCACHE_MEMORY) && flowIt.second->IsEmptyEvict(WCACHE_DISK)) {
             continue;
         }
-        LOG_TRACE("Flow ptId:" << flowPtId << ", ptv:" << flowIt.second->GetPtv() << ", flowId:" << flowIt.first <<
-            ", Mem:" << flowIt.second->GetCapacity(WCACHE_MEMORY) << ", Disk:" <<
-            flowIt.second->GetCapacity(WCACHE_DISK));
+        LOG_TRACE("Flow ptId:" << flowPtId << ", ptv:" << flowIt.second->GetPtv() << ", flowId:" << flowIt.first
+                               << ", Mem:" << flowIt.second->GetCapacity(WCACHE_MEMORY)
+                               << ", Disk:" << flowIt.second->GetCapacity(WCACHE_DISK));
         list.emplace_back(flowIt.second);
     }
 
@@ -1196,9 +1198,9 @@ BResult WCacheManager::ClearOldCache(uint16_t ptId, uint64_t ptv)
             if (flowIt.second->GetPtv() >= ptv) {
                 continue;
             }
-            LOG_INFO("Flow ptId:" << flowPtId << ", ptv:" << flowIt.second->GetPtv() << ", flowId:" << flowIt.first <<
-                ", Vir Mem:" << flowIt.second->GetVirCapacity(WCACHE_MEMORY) << ", Vir Disk:" <<
-                flowIt.second->GetVirCapacity(WCACHE_DISK));
+            LOG_INFO("Flow ptId:" << flowPtId << ", ptv:" << flowIt.second->GetPtv() << ", flowId:" << flowIt.first
+                                  << ", Vir Mem:" << flowIt.second->GetVirCapacity(WCACHE_MEMORY)
+                                  << ", Vir Disk:" << flowIt.second->GetVirCapacity(WCACHE_DISK));
             mDestroyManager.emplace(flowIt.first, evictTime);
         }
     }
@@ -1249,12 +1251,11 @@ BResult WCacheManager::HandleCacheBrokenHdl(uint64_t procId, uint64_t flowId)
 BResult WCacheManager::HandleCacheBrokenImpl(WCachePtr wcache)
 {
     if (wcache->IsStandaloneFault() || (mHasDiskCache && BioServer::Instance()->IsStandaloneMode() &&
-        BdmGetDiskStatus(wcache->GetDiskId()) != BDM_DISK_STATE_NORMAL)) {
+                                        BdmGetDiskStatus(wcache->GetDiskId()) != BDM_DISK_STATE_NORMAL)) {
         return BIO_OK;
     }
     BIO_TP_START(NO_PROCESS_WCACHE_MANAGER_EMPTY_EVICT, 0);
-    if (wcache->IsEmptyEvict(WCACHE_MEMORY) &&
-        wcache->IsEmptyEvict(WCACHE_DISK)) {
+    if (wcache->IsEmptyEvict(WCACHE_MEMORY) && wcache->IsEmptyEvict(WCACHE_DISK)) {
         return BIO_OK;
     }
     BIO_TP_END;
@@ -1266,8 +1267,7 @@ BResult WCacheManager::HandleCacheBrokenImpl(WCachePtr wcache)
     BIO_TP_END;
     auto ret = mLocRole(static_cast<uint16_t>(flowPtId), isMaster);
     if (ret != BIO_OK) {
-        LOG_ERROR("Get local role fail:" << ret << ", ptId:" << flowPtId << ", flowId:" <<
-            wcache->GetFlowId());
+        LOG_ERROR("Get local role fail:" << ret << ", ptId:" << flowPtId << ", flowId:" << wcache->GetFlowId());
         return BIO_ERR;
     }
     BIO_TP_START(WCACHE_HANDLE_BROCK_FLUSH, &isMaster, true);
@@ -1305,7 +1305,7 @@ BResult WCacheManager::HandleProcBrokenHdl(uint64_t procId)
     startedProcLock.UnLock();
 
     BResult ret = BIO_INNER_ERR;
-    std::list<WCache*> oldList;
+    std::list<WCache *> oldList;
     ScanProcCache(procId, oldList);
     do {
         BIO_TP_START(HANDLE_PROC_BROKE_OK, &ret, BIO_OK);
@@ -1330,8 +1330,8 @@ void WCacheManager::InitCallbackCtx(ProcBrokenCallbackCtx &cbCtx, uint32_t quota
     cbCtx.needDestroy = false;
 }
 
-BResult WCacheManager::SendProcBrokenSyncRequest(WCachePtr flow, CmPtInfo ptEntry, uint32_t localNid,
-    bool *slaveResult, bool &needDestroy)
+BResult WCacheManager::SendProcBrokenSyncRequest(WCachePtr flow, CmPtInfo ptEntry, uint32_t localNid, bool *slaveResult,
+                                                 bool &needDestroy)
 {
     std::vector<uint32_t> slaveNode;
     for (uint32_t idx = 0; idx < ptEntry.copys.size(); idx++) {
@@ -1398,7 +1398,7 @@ void WCacheManager::HandleProcBrokenDestroyFlow(WCachePtr flow, uint32_t localNi
     uint64_t procId = flow->GetProcId();
     flow->SetState(true);
     NetEnginePtr rpcEngine = BioServer::Instance()->GetNetEngine();
-    DestroyFlowRequest req = { { MESSAGE_MAGIC, ptId, ptV, localNid, getpid() }, flowId };
+    DestroyFlowRequest req = {{MESSAGE_MAGIC, ptId, ptV, localNid, getpid()}, flowId};
     DestroyFlowResponse rsp;
     BResult ret = BIO_OK;
 
@@ -1416,7 +1416,7 @@ void WCacheManager::HandleProcBrokenDestroyFlow(WCachePtr flow, uint32_t localNi
         for (uint32_t i = 0; i < CLUSTER_SIZEMAX; i++) {
             if (!slaveResult[i]) {
                 ret = rpcEngine->SyncCall<DestroyFlowRequest, DestroyFlowResponse>(static_cast<BioNodeId>(i),
-                    BIO_OP_SDK_DESTROY_FLOW, req, rsp);
+                                                                                   BIO_OP_SDK_DESTROY_FLOW, req, rsp);
             }
             if (ret == BIO_OK) {
                 slaveResult[i] = true;
@@ -1436,8 +1436,8 @@ BResult WCacheManager::MasterProcBrokenSyncFlow(WCachePtr flow, CmPtInfo ptEntry
     bool needDestroy = false;
     auto ret = SendProcBrokenSyncRequest(flow, ptEntry, localNid, slaveResult, needDestroy);
     if (UNLIKELY(ret != BIO_OK)) {
-        LOG_ERROR("Send proc broken sync request fail, flow:"<< flow->GetFlowId() <<
-                                                             ", ptId:" << flow->GetPtId() << ", ret:" << ret);
+        LOG_ERROR("Send proc broken sync request fail, flow:" << flow->GetFlowId() << ", ptId:" << flow->GetPtId()
+                                                              << ", ret:" << ret);
         return ret;
     }
     if (!needDestroy) {
@@ -1461,7 +1461,7 @@ BResult WCacheManager::MasterProcBrokenSyncFlow(WCachePtr flow, CmPtInfo ptEntry
     return ret;
 }
 
-BResult WCacheManager::HandleProcBrokenImpl(uint64_t procId, std::list<WCache*> &oldList)
+BResult WCacheManager::HandleProcBrokenImpl(uint64_t procId, std::list<WCache *> &oldList)
 {
     BResult ret = BIO_INNER_ERR;
     bool isMaster = false;
@@ -1487,8 +1487,8 @@ BResult WCacheManager::HandleProcBrokenImpl(uint64_t procId, std::list<WCache*> 
         ret = MasterProcBrokenSyncFlow(flow, ptEntry, localNid);
         if (ret != BIO_OK && flow->GetState()) {
             flow->SetState(false);
-            LOG_ERROR("proc broken sync flow fail,flow:" << flow->GetFlowId() << ", ptId:" <<
-                                                         flow->GetPtId() << ", ret:" << ret <<".");
+            LOG_ERROR("proc broken sync flow fail,flow:" << flow->GetFlowId() << ", ptId:" << flow->GetPtId()
+                                                         << ", ret:" << ret << ".");
             it++;
             continue;
         }
@@ -1499,14 +1499,13 @@ BResult WCacheManager::HandleProcBrokenImpl(uint64_t procId, std::list<WCache*> 
     return (oldList.empty()) ? BIO_OK : BIO_INNER_RETRY;
 }
 
-void WCacheManager::ScanProcCache(uint64_t procId, std::list<WCache*> &list)
+void WCacheManager::ScanProcCache(uint64_t procId, std::list<WCache *> &list)
 {
     ReadLocker<ReadWriteLock> lock(&mWCacheManagerLock);
     bool isMaster = false;
     for (const auto &flowIt : mWCacheManager) {
         uint16_t flowPtId = CacheFlowIdManager::GetPtId(flowIt.first);
-        if (procId != flowIt.second->GetProcId() || !flowIt.second->GetState() ||
-            !flowIt.second->IsWritable()) {
+        if (procId != flowIt.second->GetProcId() || !flowIt.second->GetState() || !flowIt.second->IsWritable()) {
             continue;
         }
         isMaster = false;
@@ -1518,9 +1517,9 @@ void WCacheManager::ScanProcCache(uint64_t procId, std::list<WCache*> &list)
             continue;
         }
         flowIt.second->SetState(false);
-        LOG_DEBUG("Flow ptId:" << flowPtId << ", ptv:" << flowIt.second->GetPtv() << ", flowId:" << flowIt.first <<
-            ", procId:" << procId << ", Mem:" << flowIt.second->GetCapacity(WCACHE_MEMORY) << ", Disk:" <<
-            flowIt.second->GetCapacity(WCACHE_DISK));
+        LOG_DEBUG("Flow ptId:" << flowPtId << ", ptv:" << flowIt.second->GetPtv() << ", flowId:" << flowIt.first
+                               << ", procId:" << procId << ", Mem:" << flowIt.second->GetCapacity(WCACHE_MEMORY)
+                               << ", Disk:" << flowIt.second->GetCapacity(WCACHE_DISK));
         list.emplace_back(flowIt.second.Get());
     }
 
@@ -1540,9 +1539,10 @@ BResult WCacheManager::ClearProcCache(uint32_t procId)
                 continue;
             }
             uint16_t flowPtId = CacheFlowIdManager::GetPtId(flowIt.first);
-            LOG_INFO("Flow ptId:" << flowPtId << ", ptv:" << flowIt.second->GetPtv() << ", flowId:" << flowIt.first <<
-                ", procId:" << procId << ", Vir Mem:" << flowIt.second->GetVirCapacity(WCACHE_MEMORY) <<
-                ", Vir Disk:" << flowIt.second->GetVirCapacity(WCACHE_DISK));
+            LOG_INFO("Flow ptId:" << flowPtId << ", ptv:" << flowIt.second->GetPtv() << ", flowId:" << flowIt.first
+                                  << ", procId:" << procId
+                                  << ", Vir Mem:" << flowIt.second->GetVirCapacity(WCACHE_MEMORY)
+                                  << ", Vir Disk:" << flowIt.second->GetVirCapacity(WCACHE_DISK));
             mDestroyManager.emplace(flowIt.first, evictTime);
         }
     }
@@ -1607,7 +1607,7 @@ WCachePtr WCacheManager::AcquireWCacheForPut(uint64_t flowId)
 }
 
 BResult WCacheManager::Read(uint64_t offset, const WCacheSlicePtr &srcSlice, const RCacheSlicePtr &destSlice,
-    const SliceWriter &sliceWriter, uint64_t &realLen)
+                            const SliceWriter &sliceWriter, uint64_t &realLen)
 {
     if (srcSlice == nullptr) {
         LOG_ERROR("src slice is null.");
@@ -1630,8 +1630,8 @@ BResult WCacheManager::Read(uint64_t offset, const WCacheSlicePtr &srcSlice, con
 
     auto ret = sliceWriter(newSlice, destSlice.Get());
     if (ret != BIO_OK) {
-        LOG_ERROR("Call slice writer to dst slice failed, ret:" << ret << ", offset:" << offset << ", length:" <<
-            realLen << ".");
+        LOG_ERROR("Call slice writer to dst slice failed, ret:" << ret << ", offset:" << offset
+                                                                << ", length:" << realLen << ".");
     }
     return ret;
 }
@@ -1653,8 +1653,7 @@ void WCacheManager::EnqueueInactiveLocked(const WCachePtr &flow)
     if (!mStandaloneMode || flow->IsStandaloneFault() || flow->IsWritable()) {
         return;
     }
-    auto &queue = mGlobalEvictQueues[EvictDomain(mHasDiskCache ? WCACHE_DISK : WCACHE_MEMORY,
-        flow->GetDiskId())];
+    auto &queue = mGlobalEvictQueues[EvictDomain(mHasDiskCache ? WCACHE_DISK : WCACHE_MEMORY, flow->GetDiskId())];
     if (std::find(queue.inactiveFlows.begin(), queue.inactiveFlows.end(), flow->GetFlowId()) ==
         queue.inactiveFlows.end()) {
         queue.inactiveFlows.push_back(flow->GetFlowId());
@@ -1674,8 +1673,8 @@ bool WCacheManager::IsCurrentFlow(const WCachePtr &flow, const std::map<uint16_t
 {
     auto pt = ptView.find(flow->GetPtId());
     return flow->IsWritable() && pt != ptView.end() && pt->second.state == CM_PT_NORMAL &&
-        pt->second.version == flow->GetPtv() && pt->second.masterDiskId == flow->GetDiskId() &&
-        pt->second.masterNodeId == BioServer::Instance()->GetLocalNid().VNodeId();
+           pt->second.version == flow->GetPtv() && pt->second.masterDiskId == flow->GetDiskId() &&
+           pt->second.masterNodeId == BioServer::Instance()->GetLocalNid().VNodeId();
 }
 
 void WCacheManager::ScheduleEvictLocked(const EvictDomain &domain)
@@ -1734,8 +1733,8 @@ bool WCacheManager::RetireInactiveFlows(const EvictDomain &domain)
     return retired;
 }
 
-WCachePtr WCacheManager::SelectEvictFlowLocked(const EvictDomain &domain,
-    const std::map<uint16_t, CmPtInfo> &ptView, uint64_t &sequence)
+WCachePtr WCacheManager::SelectEvictFlowLocked(const EvictDomain &domain, const std::map<uint16_t, CmPtInfo> &ptView,
+                                               uint64_t &sequence)
 {
     auto &queue = mGlobalEvictQueues.at(domain);
     bool memoryDownflow = domain.second == MEMORY_EVICT_DOMAIN;
@@ -1768,15 +1767,16 @@ WCachePtr WCacheManager::SelectEvictFlowLocked(const EvictDomain &domain,
         uint64_t headSequence;
         if (flow->GetOldestEvictSequence(domain.first, headSequence) && headSequence <= admittedSequence &&
             (oldest == nullptr || headSequence < sequence ||
-                (headSequence == sequence && flow->GetFlowId() < oldest->GetFlowId()))) {
+             (headSequence == sequence && flow->GetFlowId() < oldest->GetFlowId()))) {
             oldest = flow;
             sequence = headSequence;
         }
     }
     if (oldest != nullptr) {
         if (oldest->BeginEvictBatch(domain.first)) {
-            LOG_DEBUG("Select oldest eviction head, flowId:" << oldest->GetFlowId() << ", tier:" <<
-                domain.first << ", diskId:" << domain.second << ", sequence:" << sequence);
+            LOG_DEBUG("Select oldest eviction head, flowId:" << oldest->GetFlowId() << ", tier:" << domain.first
+                                                             << ", diskId:" << domain.second
+                                                             << ", sequence:" << sequence);
             return oldest;
         }
         // A busy oldest head must not cause eviction of a younger flow.
@@ -1877,7 +1877,7 @@ void WCacheManager::RetryEvictThread()
             retryFlows = std::move(mRetryManager[WCACHE_DISK]);
         }
 
-        for (const auto &flowId: retryFlows) {
+        for (const auto &flowId : retryFlows) {
             ReadLocker<ReadWriteLock> lock(&mWCacheManagerLock);
             auto wflowIt = mWCacheManager.find(flowId);
             if (UNLIKELY(wflowIt == mWCacheManager.end())) {
@@ -2006,17 +2006,18 @@ BResult WCacheManager::ProcBrokenSyncOldFlow(uint64_t flowId, uint64_t index, ui
 
     if (wcache->GetIndex() == index && wcache->GetOffset() == offset) {
         needDestroy = false;
-        LOG_DEBUG("Current node not need to destroy flow:" << wcache->GetFlowId() << ", pt:" <<
-                                                           wcache->GetPtId() << ", ptV:" << wcache->GetPtv() << ".");
+        LOG_DEBUG("Current node not need to destroy flow:" << wcache->GetFlowId() << ", pt:" << wcache->GetPtId()
+                                                           << ", ptV:" << wcache->GetPtv() << ".");
         return BIO_OK;
     }
     needDestroy = true;
-    LOG_DEBUG("Current node flow:" << wcache->GetFlowId() << ", pt:" << wcache->GetPtId() << ", index:" <<
-        wcache->GetIndex() << ", offset:" << wcache->GetOffset() << ", is not same to master node flow index:" <<
-        index << ", offset:" << offset << ".");
+    LOG_DEBUG("Current node flow:" << wcache->GetFlowId() << ", pt:" << wcache->GetPtId()
+                                   << ", index:" << wcache->GetIndex() << ", offset:" << wcache->GetOffset()
+                                   << ", is not same to master node flow index:" << index << ", offset:" << offset
+                                   << ".");
     auto ret = DestroyWCache(wcache->GetProcId(), flowId, wcache->GetPtId(), wcache->GetPtv());
     return ret;
 }
 
-}
-}
+} // namespace bio
+} // namespace ock

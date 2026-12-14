@@ -17,10 +17,10 @@
 #include <memory>
 #include <thread>
 #include <vector>
-#include "mockcpp/ApiHook.h"
-#include "gtest/gtest.h"
 #include "bio_log.h"
 #include "bio_types.h"
+#include "gtest/gtest.h"
+#include "mockcpp/ApiHook.h"
 
 #define private public
 #include "bio_lock.h"
@@ -40,7 +40,8 @@ TEST(TestFlowBasics, UninitializedManagerRejectsOperations)
 {
     FlowManager manager;
     std::map<uint64_t, FlowPtr> objects;
-    std::function<void()> task = []() {};
+    std::function<void()> task = []() {
+    };
 
     EXPECT_EQ(manager.CreateObject(FLOW_DATA, FLOW_MEMORY, 1, 0), nullptr);
     EXPECT_EQ(manager.DestroyObject(FLOW_MEMORY, 1), BIO_NOT_READY);
@@ -72,7 +73,7 @@ TEST(TestFlowBasics, EmptyFlowValidatesRangesAndSeal)
 TEST(TestFlowBasics, GetSlotAddrsRejectsInvalidAlignmentAndLength)
 {
     Flow flow(FLOW_DATA, FLOW_MEMORY, 7, 0, 4096, 0);
-    flow.mChunkList = { 101, 102 };
+    flow.mChunkList = {101, 102};
     flow.mPreLoadOffset = 8192;
     std::vector<FlowAddr> addrs;
 
@@ -83,7 +84,7 @@ TEST(TestFlowBasics, GetSlotAddrsRejectsInvalidAlignmentAndLength)
     EXPECT_EQ(flow.mWrittenOffset.load(), 0U);
 
     Flow unalignedChunkFlow(FLOW_DATA, FLOW_MEMORY, 8, 0, 1000, 0);
-    unalignedChunkFlow.mChunkList = { 201 };
+    unalignedChunkFlow.mChunkList = {201};
     unalignedChunkFlow.mPreLoadOffset = 1000;
     EXPECT_EQ(unalignedChunkFlow.GetSlotAddrs(0, 10, addrs, true), BIO_INVALID_PARAM);
     EXPECT_TRUE(addrs.empty());
@@ -104,7 +105,9 @@ TEST(TestFlowBasics, TaskPoolExecutesAndStopsIdempotently)
 
     std::promise<int> completed;
     auto future = completed.get_future();
-    FlowTaskHandler task = [&completed]() { completed.set_value(42); };
+    FlowTaskHandler task = [&completed]() {
+        completed.set_value(42);
+    };
     ASSERT_EQ(pool.AddTask(task), BIO_OK);
     ASSERT_EQ(future.wait_for(std::chrono::seconds(5)), std::future_status::ready);
     EXPECT_EQ(future.get(), 42);
@@ -153,8 +156,8 @@ struct CompletionUnlock {
     uint64_t offset;
     std::promise<void> reached;
     std::shared_future<void> resume;
-    bool observed{ false };
-    bool idleBeforeUnlock{ false };
+    bool observed{false};
+    bool idleBeforeUnlock{false};
 };
 
 thread_local CompletionUnlock *gCompletionUnlock = nullptr;
@@ -163,7 +166,7 @@ void ObservePreloadUnlock(ReadWriteLock *lock)
 {
     auto probe = gCompletionUnlock;
     bool completion = probe != nullptr && lock == &probe->flow->mLock && !probe->observed &&
-        probe->flow->mPreLoadOffset >= probe->offset;
+                      probe->flow->mPreLoadOffset >= probe->offset;
     if (completion) {
         probe->observed = true;
         probe->idleBeforeUnlock = !probe->flow->mPreLoadFlag;
@@ -199,7 +202,8 @@ protected:
             *chunkId = ++allocations;
             return onAllocate ? onAllocate() : BIO_OK;
         };
-        allocator.free = [](uint32_t, uint64_t, uint64_t) {};
+        allocator.free = [](uint32_t, uint64_t, uint64_t) {
+        };
         FlowManager::RegisterDiskAllocator(allocator);
         FlowManager::RegisterGetCacheType([](uint64_t) { return FLOW_WCACHE; });
         flow = MakeRef<Flow>(FLOW_DATA, FLOW_DISK, 7, 0, FLOW_TEST_CHUNK, 2 * FLOW_TEST_CHUNK);
@@ -251,11 +255,11 @@ protected:
     FlowTaskPoolPtr previousPool;
     DiskAllocator previousAllocator;
     GetCacheType previousCacheType;
-    uint64_t previousUsed{ 0 };
-    std::atomic<uint64_t> allocations{ 0 };
+    uint64_t previousUsed{0};
+    std::atomic<uint64_t> allocations{0};
     std::function<BResult()> onAllocate;
 };
-}
+} // namespace
 
 TEST_F(TestFlowPreloadHandoff, CompletionPublishesIdleBeforeUnlockAndNextRequestProgresses)
 {
@@ -264,8 +268,7 @@ TEST_F(TestFlowPreloadHandoff, CompletionPublishesIdleBeforeUnlockAndNextRequest
     auto reached = probe.reached.get_future();
     auto unlock = reinterpret_cast<void (*)(ReadWriteLock *)>(&ReadWriteLock::UnLock);
     // Scope the hook locally so unrelated global LLT mocks remain installed.
-    mockcpp::ApiHook hook(reinterpret_cast<const void *>(unlock),
-        reinterpret_cast<const void *>(ObservePreloadUnlock));
+    mockcpp::ApiHook hook(reinterpret_cast<const void *>(unlock), reinterpret_cast<const void *>(ObservePreloadUnlock));
     auto worker = std::async(std::launch::async, [&]() {
         gCompletionUnlock = &probe;
         flow->PreLoadHandle();
@@ -283,9 +286,8 @@ TEST_F(TestFlowPreloadHandoff, CompletionPublishesIdleBeforeUnlockAndNextRequest
 
     // The old worker is still paused after unlocking. The new request must be
     // able to submit its own preload work instead of relying on that worker.
-    auto request = std::async(std::launch::async, [&]() {
-        return flow->ValidateAndPreloadRange(0, 4 * FLOW_TEST_CHUNK);
-    });
+    auto request =
+        std::async(std::launch::async, [&]() { return flow->ValidateAndPreloadRange(0, 4 * FLOW_TEST_CHUNK); });
     CheckResult(request, BIO_OK);
     resume.set_value();
     worker.get();
@@ -308,12 +310,10 @@ TEST_F(TestFlowPreloadHandoff, RequestsQueuedBeforeCompletionAreCoveredByCurrent
     auto worker = std::async(std::launch::async, [&]() { flow->PreLoadHandle(); });
     auto status = allocationStarted.wait_for(std::chrono::seconds(2));
     EXPECT_EQ(status, std::future_status::ready);
-    auto first = std::async(std::launch::async, [&]() {
-        return flow->ValidateAndPreloadRange(0, 4 * FLOW_TEST_CHUNK);
-    });
-    auto second = std::async(std::launch::async, [&]() {
-        return flow->ValidateAndPreloadRange(0, 6 * FLOW_TEST_CHUNK);
-    });
+    auto first =
+        std::async(std::launch::async, [&]() { return flow->ValidateAndPreloadRange(0, 4 * FLOW_TEST_CHUNK); });
+    auto second =
+        std::async(std::launch::async, [&]() { return flow->ValidateAndPreloadRange(0, 6 * FLOW_TEST_CHUNK); });
     EXPECT_TRUE(WaitForState(2, true));
     resume.set_value();
     worker.get();
@@ -326,13 +326,13 @@ TEST_F(TestFlowPreloadHandoff, RequestsQueuedBeforeCompletionAreCoveredByCurrent
 
 TEST_F(TestFlowPreloadHandoff, AllocationFailureWakesAllQueuedRequests)
 {
-    onAllocate = []() { return BIO_ERR; };
-    auto first = std::async(std::launch::async, [&]() {
-        return flow->ValidateAndPreloadRange(0, 4 * FLOW_TEST_CHUNK);
-    });
-    auto second = std::async(std::launch::async, [&]() {
-        return flow->ValidateAndPreloadRange(0, 6 * FLOW_TEST_CHUNK);
-    });
+    onAllocate = []() {
+        return BIO_ERR;
+    };
+    auto first =
+        std::async(std::launch::async, [&]() { return flow->ValidateAndPreloadRange(0, 4 * FLOW_TEST_CHUNK); });
+    auto second =
+        std::async(std::launch::async, [&]() { return flow->ValidateAndPreloadRange(0, 6 * FLOW_TEST_CHUNK); });
     EXPECT_TRUE(WaitForState(2, true));
     flow->PreLoadHandle();
     CheckResult(first, BIO_INNER_RETRY);

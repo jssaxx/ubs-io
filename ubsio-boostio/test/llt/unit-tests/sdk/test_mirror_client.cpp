@@ -22,12 +22,12 @@
 #include <utility>
 #include <vector>
 
-#include "gtest/gtest.h"
 #include "bio_client_log.h"
 #include "bio_execution.h"
 #include "bio_monotonic.h"
 #include "bio_trace.h"
 #include "bio_tracepoint_helper.h"
+#include "gtest/gtest.h"
 
 #define private public
 #include "mirror_client.h"
@@ -41,7 +41,7 @@ TEST(TestMirrorClient, standalone_delete_checks_identity_and_erases_matching_flo
     constexpr uint64_t flowId = 99;
     MirrorClient client(STANDALONE);
     ASSERT_EQ(client.Insert(ptId), BIO_OK);
-    MirrorClient::UpdateParams params{ ptId, 2, flowId, false, 0, 0 };
+    MirrorClient::UpdateParams params{ptId, 2, flowId, false, 0, 0};
     ASSERT_EQ(client.Update(params), BIO_OK);
 
     client.Delete(ptId + 1, flowId);

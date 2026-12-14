@@ -13,17 +13,17 @@
 #ifndef BOOSTIO_LOCALSYSTEM_H
 #define BOOSTIO_LOCALSYSTEM_H
 
-#include <condition_variable>
 #include <atomic>
-#include <mutex>
-#include <unordered_map>
-#include <thread>
-#include <vector>
-#include <utility>
+#include <condition_variable>
 #include <functional>
+#include <mutex>
+#include <thread>
+#include <unordered_map>
+#include <utility>
+#include <vector>
 #include "bio_lock.h"
-#include "file_system.h"
 #include "file_eviction_policy.h"
+#include "file_system.h"
 #include "local_file_pack.h"
 #include "underfs_c.h"
 
@@ -46,7 +46,7 @@ public:
     BResult Get(const char *key, char *value, const size_t len, const uint64_t off) noexcept override;
 
     BResult GetWithRealLen(const char *key, char *value, const size_t len, const uint64_t off,
-        size_t &realLen) noexcept override;
+                           size_t &realLen) noexcept override;
 
     BResult Delete(const char *key) noexcept override;
 
@@ -70,18 +70,18 @@ protected:
     // The caller owns cleanup of a created temporary file until publication succeeds.
     // outOfSpace reports ENOSPC independently of subsequent close, trace and logging calls.
     BResult WriteTemporaryValue(const std::string &hashHex, const char *value, size_t fileSize, size_t alignedSize,
-        std::string &temporaryPath, std::string &finalPath, bool &outOfSpace,
-        const char *tail = nullptr, size_t tailSize = 0) const noexcept;
+                                std::string &temporaryPath, std::string &finalPath, bool &outOfSpace,
+                                const char *tail = nullptr, size_t tailSize = 0) const noexcept;
 
     BResult PublishFile(const std::string &temporaryPath, const std::string &finalPath,
-        bool &outOfSpace) const noexcept;
+                        bool &outOfSpace) const noexcept;
 
     BResult CleanupTemporaryFile(const std::string &temporaryPath) const noexcept;
 
     BResult DeleteFile(const std::string &filePath) const noexcept;
 
     virtual BResult LookupFile(const char *key, std::string &filePath, uint64_t &valueSize,
-        FileReference &reference) noexcept;
+                               FileReference &reference) noexcept;
 
     BResult BuildHash(const char *key, std::string &hashHex) const noexcept;
 
@@ -108,8 +108,8 @@ private:
     // Cleanup requires exclusive directory ownership and no reserved writes under mEvictionMutex.
     BResult CollectRecoveryFiles(FileIndex &index, uint64_t &used, bool cleanupFiles = false) const noexcept;
 
-    BResult CollectLeafFiles(int firstFd, const std::string &firstName,
-        FileIndex &index, uint64_t &used, bool cleanupFiles) const noexcept;
+    BResult CollectLeafFiles(int firstFd, const std::string &firstName, FileIndex &index, uint64_t &used,
+                             bool cleanupFiles) const noexcept;
 
     static BResult CleanupRecoveredTemporaryFile(int directory, const std::string &name) noexcept;
     // Caller holds mEvictionMutex and supplies a space snapshot; deletion refreshes available bytes.
@@ -134,13 +134,12 @@ private:
     std::string BuildTemporaryPath(const std::string &leafPath, const std::string &hashHex) const noexcept;
 
     BResult CreateValueTemporaryFile(const std::string &hashHex, std::string &leafPath, std::string &temporaryPath,
-        int32_t &fd, bool &outOfSpace) const noexcept;
+                                     int32_t &fd, bool &outOfSpace) const noexcept;
 
     BResult CreateTemporaryFile(std::string &temporaryPath, int32_t &fd, bool allowMissingDirectory,
-        bool &outOfSpace) const noexcept;
+                                bool &outOfSpace) const noexcept;
 
-    BResult EnsureLeafDirectory(const std::string &hashHex, std::string &leafPath,
-        bool &outOfSpace) const noexcept;
+    BResult EnsureLeafDirectory(const std::string &hashHex, std::string &leafPath, bool &outOfSpace) const noexcept;
 
     BResult EnsureDirectory(const std::string &path, bool &outOfSpace) const noexcept;
 
@@ -148,10 +147,10 @@ protected:
     static bool IsDirectIoAligned(const char *value, size_t len, uint64_t off) noexcept;
 
     BResult ReadAvailable(int32_t fd, char *value, size_t len, uint64_t off, size_t &realLen,
-        bool useDirectIo) const noexcept;
+                          bool useDirectIo) const noexcept;
 
     virtual BResult ReadValue(const char *key, char *value, size_t len, uint64_t off, size_t &realLen,
-        bool requireFullLength) noexcept;
+                              bool requireFullLength) noexcept;
 
     // Calls share the lock; initialization and shutdown wait for all calls to finish.
     ReadWriteLock mLifecycleLock;
@@ -159,32 +158,32 @@ protected:
 private:
     std::string mStorageRoot;
     std::string mRootPath;
-    void *mCryptoHandle{ nullptr };
-    Sha256Function mSha256{ nullptr };
-    int mRootFd{ -1 };
-    int mLeaseFd{ -1 };
+    void *mCryptoHandle{nullptr};
+    Sha256Function mSha256{nullptr};
+    int mRootFd{-1};
+    int mLeaseFd{-1};
     // Configured ubsio.standalone.device_count; lazy slot allocation does not change capacity division.
-    uint32_t mDeviceCount{ 1 };
+    uint32_t mDeviceCount{1};
     // 90% of filesystem total divided by configured device count, refreshed during space checks.
-    uint64_t mCapacityBytes{ 0 };
+    uint64_t mCapacityBytes{0};
     // Protected by mEvictionMutex; detached files remain used until physical deletion completes.
-    uint64_t mUsedBytes{ 0 };
-    uint64_t mReservedBytes{ 0 };
-    uint32_t mCheckIntervalSeconds{ 10 };
+    uint64_t mUsedBytes{0};
+    uint64_t mReservedBytes{0};
+    uint32_t mCheckIntervalSeconds{10};
     std::unique_ptr<FileEvictionPolicy> mEvictionPolicy;
-    std::atomic<bool> mEvictionStopping{ true };
+    std::atomic<bool> mEvictionStopping{true};
     // One capacity check and eviction pass per instance; concurrent triggers return BIO_INNER_RETRY.
-    std::atomic<bool> mEvictionInProgress{ false };
+    std::atomic<bool> mEvictionInProgress{false};
     std::mutex mEvictionWaitMutex;
     // Protects capacity accounting and key reuse through deletion; data reads/writes never hold it.
     std::mutex mEvictionMutex;
     std::mutex mCallbackMutex;
     std::condition_variable mEvictionCond;
     std::thread mEvictionThread;
-    UfsLocalMetaEventCallback mMetaEventCallback{ nullptr };
-    void *mMetaEventContext{ nullptr };
+    UfsLocalMetaEventCallback mMetaEventCallback{nullptr};
+    void *mMetaEventContext{nullptr};
 };
-}
-}
+} // namespace bio
+} // namespace ock
 
 #endif // BOOSTIO_LOCALSYSTEM_H

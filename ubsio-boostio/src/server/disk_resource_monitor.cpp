@@ -42,13 +42,13 @@ bool GetBandwidthSysPath(const std::string &diskPath, std::string &sysPath)
     errno = 0;
     if (!ock::bio::FileUtil::GetBlockDeviceSysPath(diskPath, sysPath)) {
         int error = errno;
-        LOG_WARN("Resolve bandwidth sysfs path failed, diskPath:" << diskPath << ", errno:" << error <<
-            ", error:" << std::strerror(error) << ".");
+        LOG_WARN("Resolve bandwidth sysfs path failed, diskPath:" << diskPath << ", errno:" << error
+                                                                  << ", error:" << std::strerror(error) << ".");
         return false;
     }
     if (sysPath.compare(0, 5, "/sys/") != 0) {
-        LOG_WARN("Disk bandwidth is unavailable because path is not a block device, diskPath:" << diskPath <<
-            ", resolvedPath:" << sysPath << ".");
+        LOG_WARN("Disk bandwidth is unavailable because path is not a block device, diskPath:"
+                 << diskPath << ", resolvedPath:" << sysPath << ".");
         return false;
     }
     return true;
@@ -60,8 +60,8 @@ DiskIoSnapshot ReadDiskIoSnapshot(const std::string &diskPath, const std::string
     std::ifstream statFile(sysPath + "/stat");
     if (!statFile.is_open()) {
         int error = errno;
-        LOG_WARN("Open disk statistics failed, diskPath:" << diskPath << ", sysPath:" << sysPath <<
-            ", errno:" << error << ", error:" << std::strerror(error) << ".");
+        LOG_WARN("Open disk statistics failed, diskPath:" << diskPath << ", sysPath:" << sysPath << ", errno:" << error
+                                                          << ", error:" << std::strerror(error) << ".");
         return {};
     }
 
@@ -71,13 +71,14 @@ DiskIoSnapshot ReadDiskIoSnapshot(const std::string &diskPath, const std::string
     uint64_t writesCompleted = 0;
     uint64_t writesMerged = 0;
     DiskIoSnapshot result;
-    statFile >> readsCompleted >> readsMerged >> result.sectorsRead >> readMilliseconds >>
-        writesCompleted >> writesMerged >> result.sectorsWritten;
+    statFile >> readsCompleted >> readsMerged >> result.sectorsRead >> readMilliseconds >> writesCompleted >>
+        writesMerged >> result.sectorsWritten;
     result.valid = !statFile.fail();
     if (!result.valid) {
-        LOG_WARN("Parse disk statistics failed, diskPath:" << diskPath << ", sysPath:" << sysPath <<
-            ", expectedFields:7, streamState:" << static_cast<uint32_t>(statFile.rdstate()) <<
-            ", eof:" << statFile.eof() << ", fail:" << statFile.fail() << ", bad:" << statFile.bad() << ".");
+        LOG_WARN("Parse disk statistics failed, diskPath:"
+                 << diskPath << ", sysPath:" << sysPath
+                 << ", expectedFields:7, streamState:" << static_cast<uint32_t>(statFile.rdstate())
+                 << ", eof:" << statFile.eof() << ", fail:" << statFile.fail() << ", bad:" << statFile.bad() << ".");
     }
     return result;
 }
@@ -92,7 +93,7 @@ uint64_t CalculateBandwidth(uint64_t before, uint64_t after, uint64_t elapsedNan
     return static_cast<uint64_t>(bytesPerSecond);
 }
 
-}
+} // namespace
 
 namespace ock {
 namespace bio {
@@ -139,15 +140,16 @@ void DiskResourceMonitor::Query(DiskResourcesDesc *disks, uint16_t &diskNum)
             if (after.valid) {
                 if (elapsed <= 0 || after.sectorsRead < before[index].sectorsRead ||
                     after.sectorsWritten < before[index].sectorsWritten) {
-                    LOG_WARN("Invalid disk statistics delta, diskPath:" << diskPaths[index] <<
-                        ", elapsedNanoseconds:" << elapsed << ", beforeReadSectors:" << before[index].sectorsRead <<
-                        ", afterReadSectors:" << after.sectorsRead << ", beforeWriteSectors:" <<
-                        before[index].sectorsWritten << ", afterWriteSectors:" << after.sectorsWritten << ".");
+                    LOG_WARN("Invalid disk statistics delta, diskPath:"
+                             << diskPaths[index] << ", elapsedNanoseconds:" << elapsed << ", beforeReadSectors:"
+                             << before[index].sectorsRead << ", afterReadSectors:" << after.sectorsRead
+                             << ", beforeWriteSectors:" << before[index].sectorsWritten
+                             << ", afterWriteSectors:" << after.sectorsWritten << ".");
                 } else {
-                    disks[index].readBandwidth = CalculateBandwidth(
-                        before[index].sectorsRead, after.sectorsRead, static_cast<uint64_t>(elapsed));
-                    disks[index].writeBandwidth = CalculateBandwidth(
-                        before[index].sectorsWritten, after.sectorsWritten, static_cast<uint64_t>(elapsed));
+                    disks[index].readBandwidth = CalculateBandwidth(before[index].sectorsRead, after.sectorsRead,
+                                                                    static_cast<uint64_t>(elapsed));
+                    disks[index].writeBandwidth = CalculateBandwidth(before[index].sectorsWritten, after.sectorsWritten,
+                                                                     static_cast<uint64_t>(elapsed));
                     disks[index].totalBandwidth = disks[index].readBandwidth + disks[index].writeBandwidth;
                     disks[index].bandwidthValid = 1;
                 }

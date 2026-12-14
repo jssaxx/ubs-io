@@ -40,7 +40,7 @@ typedef struct {
     int32_t (*writeBatchAsync)(BdmAsyncOpsReq *reqs, uint32_t reqNum);
     int32_t (*allocatorReset)(uintptr_t objPtr);
     int32_t (*nextchunk)(uintptr_t objPtr, uint64_t *chunkId, uint64_t *chunkSize, uint64_t *bucketId,
-        uint64_t *bucketOffset);
+                         uint64_t *bucketOffset);
     int32_t (*getcap)(uintptr_t objPtr, uint64_t *totalSize, uint64_t *usedSize);
     int32_t (*allocZeroed)(uintptr_t objPtr, uint64_t bucketId, uint64_t bucketOffset, uint64_t len, uint64_t *chunkId);
 } BdmOps;
@@ -55,7 +55,7 @@ typedef struct {
     uint64_t maxChunkSize;
 
     BdmOps ops;
-    BdmOpsInfo opsInfo;   // bdm disk item
+    BdmOpsInfo opsInfo; // bdm disk item
 } BdmObj;
 
 BdmObj *BdmGetBdmObj(uint32_t bdmId);

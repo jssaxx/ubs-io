@@ -19,7 +19,7 @@
 
 #define CLI_MAX_COMMAND_LEN 20
 #define CLI_MAX_CMD_DESC_LEN 64
-#define CLI_MAX_ERR_MSG_LEN   80
+#define CLI_MAX_ERR_MSG_LEN 80
 
 typedef void (*CliCommandHandler)(int32_t argc, char *argv[]);
 typedef void (*CliCommandHelpHandler)(char *command, int32_t show_detail);
@@ -30,9 +30,9 @@ typedef struct {
     CliCommandHelpHandler help_handler;
 } CliCommand;
 
-using CliRegCmdFuncPtr = int32_t (*)(CliCommand*);
-using CliUnRegCmdFuncPtr = void (*)(char*);
-using CliPrintBufFuncPtr = void (*)(const char*, ...);
-using CliSendBufFuncPtr = void (*)(const char*, uint32_t);
+using CliRegCmdFuncPtr = int32_t (*)(CliCommand *);
+using CliUnRegCmdFuncPtr = void (*)(char *);
+using CliPrintBufFuncPtr = void (*)(const char *, ...);
+using CliSendBufFuncPtr = void (*)(const char *, uint32_t);
 
 #endif
