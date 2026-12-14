@@ -44,14 +44,23 @@ public:
 
 private:
     void *LoadFunction(const char *name);
+
     BResult InitOperations();
+
     BResult LoadHdfsLibrary();
+
     BResult LoadHdfsConfig();
+
     BResult CreateDirectory(const std::string path);
+
     BResult ListDirectoryRecursive(const char *path, std::unordered_map<std::string, HdfsSystem::ObjStat> &objStat);
+
     BResult ListFilesInDirectory(const char *prefix, std::unordered_map<std::string, HdfsSystem::ObjStat> &objStat);
+
     bool IsEmptyDirectorie(const std::string &path);
+
     void DeleteEmptyDirImpl(const std::string &path);
+
     void DeleteEmptyDirectories(const std::string &path);
 
 private:
@@ -101,8 +110,7 @@ private:
     uint16_t mNameNodePort = 0;
     std::string mHdfsWorkingPath;
 };
-}
-}
-
+} // namespace bio
+} // namespace ock
 
 #endif // BOOSTIO_HDFSSYSTEM_H

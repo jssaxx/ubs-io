@@ -13,10 +13,10 @@
 #ifndef UBSIO_NDS_MANAGER_H
 #define UBSIO_NDS_MANAGER_H
 
-#include <string>
 #include <memory>
-#include <vector>
+#include <string>
 #include <unordered_map>
+#include <vector>
 #include "bio_c.h"
 #include "ubsio_kvc_err.h"
 #include "ubsio_kvc_execution.h"
@@ -35,9 +35,9 @@ struct TaskInfo {
 };
 
 struct TaskResults {
-    uint32_t total{ 0UL };
-    std::atomic<uint32_t> succeed{ 0UL };
-    std::atomic<uint32_t> failed{ 0UL };
+    uint32_t total{0UL};
+    std::atomic<uint32_t> succeed{0UL};
+    std::atomic<uint32_t> failed{0UL};
 
     void WaitFinish()
     {
@@ -59,44 +59,43 @@ public:
 
     KvcError UnRegisterMemory(const void *addr, size_t length) noexcept;
 
-    KvcError DirectRead(const std::string &key,
-                        const std::vector<uintptr_t> &buffers,
+    KvcError DirectRead(const std::string &key, const std::vector<uintptr_t> &buffers,
                         const std::vector<size_t> &sizes) noexcept;
 
-    KvcError BatchDirectRead(const std::vector<std::string> &keys,
-                             const std::vector<std::vector<uintptr_t>> &buffers,
+    KvcError BatchDirectRead(const std::vector<std::string> &keys, const std::vector<std::vector<uintptr_t>> &buffers,
                              const std::vector<std::vector<size_t>> &sizes) noexcept;
 
 public:
-    NdsManager(const NdsManager&) = delete;
-    NdsManager& operator=(const NdsManager&) = delete;
-    NdsManager(NdsManager&&) = delete;
-    NdsManager& operator=(NdsManager&&) = delete;
+    NdsManager(const NdsManager &) = delete;
+
+    NdsManager &operator=(const NdsManager &) = delete;
+
+    NdsManager(NdsManager &&) = delete;
+
+    NdsManager &operator=(NdsManager &&) = delete;
 
 private:
-    ssize_t SingleRead(const KeyAddrInfo &addrInfo,
-                       const std::vector<uintptr_t> &buffers,
-                       const std::vector<size_t> &sizes,
-                       TaskResults &taskResults) noexcept;
+    ssize_t SingleRead(const KeyAddrInfo &addrInfo, const std::vector<uintptr_t> &buffers,
+                       const std::vector<size_t> &sizes, TaskResults &taskResults) noexcept;
 
-    ssize_t IOURingSingleRead(const KeyAddrInfo &addrInfo,
-                              const std::vector<uintptr_t> &buffers,
+    ssize_t IOURingSingleRead(const KeyAddrInfo &addrInfo, const std::vector<uintptr_t> &buffers,
                               const std::vector<size_t> &sizes) noexcept;
 
 private:
     NdsManager() = default;
+
     ~NdsManager() noexcept;
 
 private:
     int deviceId{};
-    bool ndsInit{ false };
-    bool ndsNormal{ false };
-    bool useIOURing{ false };
+    bool ndsInit{false};
+    bool ndsNormal{false};
+    bool useIOURing{false};
     std::unordered_map<std::string, nds_fileid_t> diskFdMap;
-    ExecutorServicePtr ndsReadPool{ nullptr };
+    ExecutorServicePtr ndsReadPool{nullptr};
 };
 
-}
-}
-}
+} // namespace nds
+} // namespace ubsio
+} // namespace ock
 #endif // UBSIO_NDS_MANAGER_H

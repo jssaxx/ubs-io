@@ -30,7 +30,8 @@ struct WFlowSliceMeta {
     uint64_t hasEvict;
 };
 
-enum WCacheTierType {
+enum WCacheTierType
+{
     WCACHE_MEMORY,
     WCACHE_DISK,
     MAX_WCACHE_TIER,
@@ -68,11 +69,10 @@ using WFlowTruncateCursorPtr = Ref<WFlowTruncateCursor>;
 
 class WCacheTier {
 public:
-
     BResult Init(WCacheTierType cacheTier, uint64_t flowId, uint16_t diskId);
 
     BResult Write(const Key &key, const WCacheSlicePtr &slice, const SliceReader &sliceReader,
-        WCacheSliceRefPtr &destSliceRef);
+                  WCacheSliceRefPtr &destSliceRef);
 
     void AddEvictQueue(WCacheSliceRefPtr sliceRef);
 
@@ -118,9 +118,11 @@ public:
 
 private:
     BResult ToFlowType(WCacheTierType tier, FlowType &flowType);
+
     static BResult GetSlice(const FlowPtr &flow, const SliceKey &sliceKey, WCacheSlicePtr &slice);
+
     static BResult GetSlice(const FlowPtr &flow, uint64_t offset, uint64_t index, uint64_t length,
-        WCacheSlicePtr &slice);
+                            WCacheSlicePtr &slice);
 
 private:
     WCacheTierType type;
@@ -136,7 +138,7 @@ private:
     DEFINE_REF_COUNT_VARIABLE;
 };
 using WCacheTierPtr = Ref<WCacheTier>;
-}
-}
+} // namespace bio
+} // namespace ock
 
 #endif // BOOSTIO_WCACHE_TIER_H

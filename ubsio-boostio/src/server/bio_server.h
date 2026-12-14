@@ -41,13 +41,15 @@ struct ModuleDesc {
     ShutdownFunc shutdown;
     ExitFunc exit;
     ModuleDesc() = default;
+
     ModuleDesc(std::string name, InitFunc initFunc, StartFunc startFunc, ShutdownFunc shutdownFunc, ExitFunc exitFunc)
         : name(std::move(name)),
           init(std::move(initFunc)),
           start(std::move(startFunc)),
           shutdown(std::move(shutdownFunc)),
           exit(std::move(exitFunc))
-    {}
+    {
+    }
 };
 
 class BioServiceProc {
@@ -187,6 +189,7 @@ public:
     BResult Start();
     // Start embedded single-node IO with a dedicated standalone module chain.
     BResult StartStandalone();
+
     void Exit();
 
     static BioServerPtr &Instance()
@@ -424,7 +427,7 @@ public:
         return mCm->GetNodeInfo(nid, nodeInfo);
     }
 
-    inline void* LoadFunction(const char *name, void *handler)
+    inline void *LoadFunction(const char *name, void *handler)
     {
         void *ptr = nullptr;
         ptr = dlsym(handler, name);
@@ -444,51 +447,86 @@ protected:
     // Standalone deliberately omits Net and CM, then inserts StandaloneView
     // before Cache so cache callbacks can query a complete local PT view.
     std::vector<ModuleDesc> BuildStandaloneModules();
+
     BResult BioConfigInit();
+
     BResult BioLoggerInit(std::string pathName);
+
     void BioLoggerExit();
+
     BResult BioTraceInit();
+
     void BioTraceExit();
+
     BResult BioUnderFsInit();
+
     void BioUnderFsExit();
+
     BResult BioBdmInit();
+
     void BioBdmExit();
+
     BResult BioSsuInit(DiskDevices &outDiskList);
+
     BResult BioNetInit();
+
     void BioNetExit();
+
     BResult BioStandaloneMemInit();
+
     void BioStandaloneMemExit();
+
     BResult BioCmInit();
+
     void BioCmExit();
     // Build and install the local one-node NodeView/PtView used without CM.
     BResult BioStandaloneViewInit();
+
     BResult BioMirrorServerInit();
+
     void BioMirrorServerExit();
+
     BResult BioCacheInit();
+
     void BioCacheExit();
+
     BResult BioFlowInit();
+
     void BioFlowExit();
+
     BResult BioServerDiagnoseInit();
+
     BResult BioServerDiagnoseInitInner();
 #ifdef USE_DEBUG_TP_TOOLS
     BResult BioServerTracePointInit();
 #endif
     void Connection();
+
     BResult HandleCmPtEvent(const std::map<uint16_t, CmPtInfo> &ptInfos);
+
     bool CheckNeedCrb(const std::map<uint16_t, CmPtInfo> &ptInfos);
     // Standalone replacements for CM callbacks registered by Cache.
     BResult GetLocalDiskIdFromView(uint16_t ptId, uint16_t &diskId);
+
     void GetLocalDiskStatusFromView(uint16_t ptId, uint16_t diskId, bool &isNormal);
+
     BResult CheckPtDegradeFromView(uint16_t ptId, bool &isDegrade);
+
     BResult CheckLocalRoleFromView(uint16_t ptId, bool &isMaster);
 
 private:
     BResult InitializeRuntime();
+
     BResult ProcessService(std::vector<ModuleDesc> modules);
+
     void WaitStartReady();
+
     BResult StartExpireChecker();
+
     BResult StartRpcService(const NetOptions &opt);
+
     BResult StartIpcService(const NetOptions &opt);
+
     void ReConnect(uint32_t peerId);
 
 private:
@@ -516,6 +554,6 @@ private:
     bool mStandaloneMode = false;
     DEFINE_REF_COUNT_VARIABLE;
 };
-}
-}
+} // namespace bio
+} // namespace ock
 #endif // BIO_SERVER_H

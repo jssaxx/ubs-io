@@ -14,17 +14,17 @@
 #define BIO_CLIENT_H
 
 #include <atomic>
-#include <mutex>
 #include <iostream>
+#include <mutex>
 #include <unordered_map>
 #include <utility>
-#include "net_engine.h"
-#include "net_common.h"
-#include "bio_ref.h"
 #include "bio.h"
-#include "bio_lock.h"
-#include "mirror_client.h"
 #include "bio_client_net.h"
+#include "bio_lock.h"
+#include "bio_ref.h"
+#include "mirror_client.h"
+#include "net_common.h"
+#include "net_engine.h"
 
 #ifdef USE_PROMETHEUS
 #include "prometheus_manager.h"
@@ -80,7 +80,7 @@ public:
         return mMirror->Put(param);
     }
 
-    inline BResult AsyncPut(MirrorClient::MirrorPut &param, BioAsyncPutCallback callback, void* context)
+    inline BResult AsyncPut(MirrorClient::MirrorPut &param, BioAsyncPutCallback callback, void *context)
     {
         return mMirror->AsyncPut(param, callback, context);
     }
@@ -103,12 +103,12 @@ public:
         return mMirror->BatchGetKeyDiskAddr(param);
     }
 
-    inline BResult BatchGet(CacheAttr attr, const char **keys, const uint32_t count,
-                            uint64_t *offsets, uint64_t *lengths, ObjLocation *locations, uintptr_t *valueAddrs,
-                            uint64_t *realLengths, int32_t *results)
+    inline BResult BatchGet(CacheAttr attr, const char **keys, const uint32_t count, uint64_t *offsets,
+                            uint64_t *lengths, ObjLocation *locations, uintptr_t *valueAddrs, uint64_t *realLengths,
+                            int32_t *results)
     {
-        return mMirror->DispathBatchGet(attr, keys, count, offsets, lengths, locations,
-                                        valueAddrs, realLengths, results);
+        return mMirror->DispathBatchGet(attr, keys, count, offsets, lengths, locations, valueAddrs, realLengths,
+                                        results);
     }
 
     inline void BatchGetFree(uintptr_t *valueAddrs, const uint32_t count)
@@ -177,10 +177,10 @@ public:
         auto it = mCacheMap.find(tenantId);
         if (LIKELY(it != mCacheMap.end())) {
             mLock.UnLock();
-            return { it->second->mTenantId, it->second->mAffinity, it->second->mStrategy };
+            return {it->second->mTenantId, it->second->mAffinity, it->second->mStrategy};
         }
         mLock.UnLock();
-        return { UINT64_MAX, AFFINITY_BUTT, STRATEGY_BUTT };
+        return {UINT64_MAX, AFFINITY_BUTT, STRATEGY_BUTT};
     }
 
     inline BResult Insert(const std::shared_ptr<Bio> &instance)
@@ -221,7 +221,7 @@ public:
         mLock.LockRead();
         std::vector<CacheDescriptor> vec;
         for (auto &cache : mCacheMap) {
-            vec.push_back({ cache.second->mTenantId, cache.second->mAffinity, cache.second->mStrategy });
+            vec.push_back({cache.second->mTenantId, cache.second->mAffinity, cache.second->mStrategy});
         }
         mLock.UnLock();
         return vec;
@@ -237,7 +237,7 @@ public:
         return mNetEngine;
     }
 
-    inline void* LoadFunction(const char *name, void *handler)
+    inline void *LoadFunction(const char *name, void *handler)
     {
         void *ptr = nullptr;
         ptr = dlsym(handler, name);
@@ -245,32 +245,52 @@ public:
     }
 
     BResult BioClientLoggerInit(WorkerMode mode, LogType logType, std::string logFilePath);
+
     void BioClientLoggerExit(WorkerMode mode);
+
     BResult BioClientAgentInit(WorkerMode mode);
+
     void BioClientAgentExit();
+
     BResult BioClientNetPreInit(WorkerMode mode, NetOptions &netConf);
+
     BResult BioClientNetPostInit(const NetOptions netConf);
+
     void BioClientNetExit();
+
     BResult BioClientMirrorInit(WorkerMode mode);
+
     void BioClientMirrorExit();
+
     BResult BioInterceptorServerInit(WorkerMode mode);
+
     BResult BioClientStartWork();
+
     BResult BioClientStartPrometheus();
+
     void BioClientExitPrometheus();
+
     void BioClientUpdateHandle();
+
     void BioClientUpdateView();
+
     BResult AsyncGet(MirrorClient::MirrorGet &param, AsyncOpParam &opParam);
 
     DEFINE_REF_COUNT_FUNCTIONS;
 
 protected:
     BResult BioDiagnoseSdkInit();
+
     BResult BioClientDiagnoseInit(WorkerMode mode);
+
     BResult BioClientTracePointInit(WorkerMode mode);
+
     BResult BioClientCertificateExpiration(const ClientOptionsConfig &optConf);
 
     BResult FillNetOptions(const ClientOptionsConfig &optConf, NetOptions &netConf);
+
     BResult BioClientTraceInit();
+
     void BioClientTraceExit();
 
 private:
@@ -287,6 +307,6 @@ private:
     void *mCliHandle = nullptr;
     DEFINE_REF_COUNT_VARIABLE;
 };
-}
-}
+} // namespace bio
+} // namespace ock
 #endif

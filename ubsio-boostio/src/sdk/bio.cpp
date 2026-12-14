@@ -10,16 +10,16 @@
  * See the Mulan PSL v2 for more details.
  */
 
-#include <iostream>
+#include "bio.h"
 #include <cstring>
-#include "securec.h"
-#include "message.h"
-#include "bio_functions.h"
+#include <iostream>
+#include "bio_client.h"
 #include "bio_client_agent.h"
 #include "bio_client_log.h"
+#include "bio_functions.h"
 #include "bio_trace.h"
-#include "bio_client.h"
-#include "bio.h"
+#include "message.h"
+#include "securec.h"
 
 namespace ock {
 namespace bio {
@@ -156,23 +156,25 @@ CResult Bio::Put(const char *key, const char *value, uint64_t length, const ObjL
 
     StatisticPutIoSize(length);
     BIO_TRACE_START(SDK_TRACE_PUT);
-    MirrorClient::MirrorPut param = { { mTenantId, mAffinity, mStrategy }, const_cast<char *>(key),
-        const_cast<char *>(value), length, location, 0 };
+    MirrorClient::MirrorPut param = {
+        {mTenantId, mAffinity, mStrategy}, const_cast<char *>(key), const_cast<char *>(value), length, location, 0};
     BResult ret = gClient->Put(param);
     BIO_TRACE_END(SDK_TRACE_PUT, ret);
     CResult cRet = ToCResult(ret);
     if (UNLIKELY(ret != BIO_OK)) {
-        CLIENT_LOG_ERROR("Put value failed, ret:" << ret << ", key:" << key << ", length:" << length <<
-            ", location0:" << location.location[0] << ", location1:" << location.location[1] << ".");
+        CLIENT_LOG_ERROR("Put value failed, ret:" << ret << ", key:" << key << ", length:" << length
+                                                  << ", location0:" << location.location[0]
+                                                  << ", location1:" << location.location[1] << ".");
     } else {
-        CLIENT_LOG_DEBUG("Put value success, key:" << key << ", length:" << length << ", location0:" <<
-            location.location[0] << ", location1:" << location.location[1] << ".");
+        CLIENT_LOG_DEBUG("Put value success, key:" << key << ", length:" << length
+                                                   << ", location0:" << location.location[0]
+                                                   << ", location1:" << location.location[1] << ".");
     }
     return cRet;
 }
 
 CResult Bio::AsyncPut(const char *key, const char *value, uint64_t length, const ObjLocation &location,
-    AsyncPutParam &cbParam)
+                      AsyncPutParam &cbParam)
 {
     if (UNLIKELY(!gClient->Ready())) {
         return RET_CACHE_NOT_READY;
@@ -185,16 +187,18 @@ CResult Bio::AsyncPut(const char *key, const char *value, uint64_t length, const
 
     StatisticPutIoSize(length);
     BIO_TRACE_START(SDK_TRACE_ASYNC_PUT);
-    MirrorClient::MirrorPut param = { { mTenantId, mAffinity, mStrategy }, const_cast<char *>(key),
-                                      const_cast<char *>(value), length, location, 0 };
+    MirrorClient::MirrorPut param = {
+        {mTenantId, mAffinity, mStrategy}, const_cast<char *>(key), const_cast<char *>(value), length, location, 0};
     BResult ret = gClient->AsyncPut(param, cbParam.callback, cbParam.context);
     BIO_TRACE_END(SDK_TRACE_ASYNC_PUT, ret);
     if (UNLIKELY(ret != BIO_OK)) {
-        CLIENT_LOG_ERROR("Async put value failed, ret:" << ret << ", key:" << key << ", length:" << length <<
-            ", location0:" << location.location[0] << ", location1:" << location.location[1] << ".");
+        CLIENT_LOG_ERROR("Async put value failed, ret:" << ret << ", key:" << key << ", length:" << length
+                                                        << ", location0:" << location.location[0]
+                                                        << ", location1:" << location.location[1] << ".");
     } else {
-        CLIENT_LOG_DEBUG("Async put value success, key:" << key << ", length:" << length << ", location0:" <<
-            location.location[0] << ", location1:" << location.location[1] << ".");
+        CLIENT_LOG_DEBUG("Async put value success, key:" << key << ", length:" << length
+                                                         << ", location0:" << location.location[0]
+                                                         << ", location1:" << location.location[1] << ".");
     }
     return ToCResult(ret);
 }
@@ -215,23 +219,26 @@ CResult Bio::Put(const char *key, CacheSpaceDesc &spaceInfo)
     if (UNLIKELY(length > IO_SIZE_4M)) {
         return RET_CACHE_EPERM;
     }
-    CLIENT_LOG_TRACE("Put value with space key:" << key << ", location0:" << spaceInfo.loc.location[0] <<
-        ", location1:" << spaceInfo.loc.location[1] << ", addr num:" << spaceInfo.addressNum << ", addr0 size:" <<
-        spaceInfo.address[0].size << ", addr1 size:" << spaceInfo.address[1].size << ", length:" << length << ".");
+    CLIENT_LOG_TRACE("Put value with space key:" << key << ", location0:" << spaceInfo.loc.location[0] << ", location1:"
+                                                 << spaceInfo.loc.location[1] << ", addr num:" << spaceInfo.addressNum
+                                                 << ", addr0 size:" << spaceInfo.address[0].size << ", addr1 size:"
+                                                 << spaceInfo.address[1].size << ", length:" << length << ".");
 
     StatisticPutIoSize(length);
-    MirrorClient::MirrorPut param = { { mTenantId, mAffinity, mStrategy }, const_cast<char *>(key),
-        nullptr, length, spaceInfo.loc, 0 };
+    MirrorClient::MirrorPut param = {
+        {mTenantId, mAffinity, mStrategy}, const_cast<char *>(key), nullptr, length, spaceInfo.loc, 0};
     BIO_TRACE_START(SDK_TRACE_PUT);
     BResult ret = gClient->Put(param, spaceInfo);
     BIO_TRACE_END(SDK_TRACE_PUT, ret);
     CResult cRet = ToCResult(ret);
     if (UNLIKELY(ret != BIO_OK)) {
-        CLIENT_LOG_ERROR("Put copy free value failed, ret:" << ret << ", key:" << key << ", length:" << length <<
-            ", location0:" << spaceInfo.loc.location[0] << ", location1:" << spaceInfo.loc.location[1] << ".");
+        CLIENT_LOG_ERROR("Put copy free value failed, ret:" << ret << ", key:" << key << ", length:" << length
+                                                            << ", location0:" << spaceInfo.loc.location[0]
+                                                            << ", location1:" << spaceInfo.loc.location[1] << ".");
     } else {
-        CLIENT_LOG_DEBUG("Put copy free value success, key:" << key << ", length:" << length << ", location0:" <<
-            spaceInfo.loc.location[0] << ", location1:" << spaceInfo.loc.location[1] << ".");
+        CLIENT_LOG_DEBUG("Put copy free value success, key:" << key << ", length:" << length
+                                                             << ", location0:" << spaceInfo.loc.location[0]
+                                                             << ", location1:" << spaceInfo.loc.location[1] << ".");
     }
     return cRet;
 }
@@ -252,13 +259,13 @@ CResult Bio::BatchGetKeyDiskAddr(const char **keys, ObjLocation *locations, cons
             return RET_CACHE_EPERM;
         }
     }
-    MirrorClient::MirrorBatchGetKeyAddr param{ count, keys, locations, infos };
+    MirrorClient::MirrorBatchGetKeyAddr param{count, keys, locations, infos};
     BResult ret = gClient->BatchGetKeyDiskAddr(param);
     return ToCResult(ret);
 }
 
 CResult Bio::Get(const char *key, uint64_t offset, uint64_t length, const ObjLocation &location, char *value,
-    uint64_t &realLength)
+                 uint64_t &realLength)
 {
     if (UNLIKELY(!gClient->Ready())) {
         return RET_CACHE_NOT_READY;
@@ -271,42 +278,43 @@ CResult Bio::Get(const char *key, uint64_t offset, uint64_t length, const ObjLoc
 
     StatisticGetIoSize(length);
     BIO_TRACE_START(SDK_TRACE_GET);
-    MirrorClient::MirrorGet param{ { mTenantId, mAffinity, mStrategy }, key, value, offset, length, location };
+    MirrorClient::MirrorGet param{{mTenantId, mAffinity, mStrategy}, key, value, offset, length, location};
     realLength = 0;
     BResult ret = gClient->Get(param, realLength);
     BIO_TRACE_END(SDK_TRACE_GET, ret);
     CResult cRet = ToCResult(ret);
     if (UNLIKELY(ret != BIO_OK)) {
-        CLIENT_LOG_ERROR("Get value failed, ret:" << ret << ", key:" << key << ", offset:" << offset << ", length:" <<
-            length << ", location0:" << location.location[0] << ", location1:" << location.location[1] << ".");
+        CLIENT_LOG_ERROR("Get value failed, ret:" << ret << ", key:" << key << ", offset:" << offset
+                                                  << ", length:" << length << ", location0:" << location.location[0]
+                                                  << ", location1:" << location.location[1] << ".");
     } else {
-        CLIENT_LOG_DEBUG("Get value success, key:" << key << ", offset:" << offset << ", length:" << length <<
-            ", realLen:" << realLength << ", location0:" << location.location[0] << ", location1:" <<
-            location.location[1] << ".");
+        CLIENT_LOG_DEBUG("Get value success, key:"
+                         << key << ", offset:" << offset << ", length:" << length << ", realLen:" << realLength
+                         << ", location0:" << location.location[0] << ", location1:" << location.location[1] << ".");
     }
     return cRet;
 }
 
 CResult Bio::BatchGet(const char **keys, const uint32_t count, uint64_t *offsets, uint64_t *lengths,
-                      ObjLocation *locations, uintptr_t *valueAddrs,
-                      uint64_t *realLengths, int32_t *results)
+                      ObjLocation *locations, uintptr_t *valueAddrs, uint64_t *realLengths, int32_t *results)
 {
     if (UNLIKELY(!gClient->Ready())) {
         return RET_CACHE_NOT_READY;
     }
-    if (UNLIKELY(keys == nullptr || lengths == nullptr || offsets == nullptr ||
-        locations == nullptr || valueAddrs == nullptr || realLengths == nullptr || results == nullptr)) {
+    if (UNLIKELY(keys == nullptr || lengths == nullptr || offsets == nullptr || locations == nullptr ||
+                 valueAddrs == nullptr || realLengths == nullptr || results == nullptr)) {
         return RET_CACHE_EPERM;
     }
     for (uint32_t i = 0; i < count; i++) {
         if (UNLIKELY(!KeyValid(keys[i]) || lengths[i] == 0)) {
-            CLIENT_LOG_ERROR("Invalid get parameter, key or value pointers is nullptr, length:" << lengths[i] << ", index:" << i);
+            CLIENT_LOG_ERROR("Invalid get parameter, key or value pointers is nullptr, length:" << lengths[i]
+                                                                                                << ", index:" << i);
             return RET_CACHE_EPERM;
         }
     }
 
     BIO_TRACE_START(SDK_TRACE_BATCH_GET);
-    BResult ret = gClient->BatchGet({ mTenantId, mAffinity, mStrategy }, keys, count, offsets, lengths, locations,
+    BResult ret = gClient->BatchGet({mTenantId, mAffinity, mStrategy}, keys, count, offsets, lengths, locations,
                                     valueAddrs, realLengths, results);
     BIO_TRACE_END(SDK_TRACE_BATCH_GET, ret);
     CResult cRet = ToCResult(ret);
@@ -345,11 +353,13 @@ CResult Bio::AsyncGet(AsyncGetParam param, const ObjLocation &location, AsyncOpP
     BResult ret = gClient->AsyncGet(getParam, opParam);
     BIO_TRACE_END(SDK_TRACE_ASYNC_GET, ret);
     if (UNLIKELY(ret != BIO_OK)) {
-        CLIENT_LOG_ERROR("Async get value failed, ret:" << ret << ", key:" << key << ", offset:" << offset << ", length:" <<
-            length << ", location0:" << location.location[0] << ", location1:" << location.location[1] << ".");
+        CLIENT_LOG_ERROR("Async get value failed, ret:"
+                         << ret << ", key:" << key << ", offset:" << offset << ", length:" << length
+                         << ", location0:" << location.location[0] << ", location1:" << location.location[1] << ".");
     } else {
-        CLIENT_LOG_DEBUG("Async get value success, key:" << key << ", offset:" << offset << ", length:" << length <<
-            ", location0:" << location.location[0] << ", location1:" << location.location[1] << ".");
+        CLIENT_LOG_DEBUG("Async get value success, key:" << key << ", offset:" << offset << ", length:" << length
+                                                         << ", location0:" << location.location[0]
+                                                         << ", location1:" << location.location[1] << ".");
     }
     return ToCResult(ret);
 }
@@ -371,8 +381,8 @@ CResult Bio::Delete(const char *key, const ObjLocation &location)
     if (UNLIKELY(ret != BIO_OK)) {
         CLIENT_LOG_ERROR("Delete key failed, ret:" << ret << ", key:" << key << ".");
     } else {
-        CLIENT_LOG_DEBUG("Delete key success, key:" << key << ", location0:" << location.location[0] <<
-            ", location1:" << location.location[1] << ".");
+        CLIENT_LOG_DEBUG("Delete key success, key:" << key << ", location0:" << location.location[0]
+                                                    << ", location1:" << location.location[1] << ".");
     }
     return ToCResult(ret);
 }
@@ -390,11 +400,12 @@ CResult Bio::Load(LoadPara &para, const ObjLocation location, const BioLoadCallb
 
     LoadCallback cb = [location, &para, callback](void *context, BResult result) {
         if (result != BIO_OK) {
-            CLIENT_LOG_ERROR("Load failed, ret:" << result << ", key:" << para.key << ", location0:" <<
-                location.location[0] << ", location1:" << location.location[1] << ".");
+            CLIENT_LOG_ERROR("Load failed, ret:" << result << ", key:" << para.key
+                                                 << ", location0:" << location.location[0]
+                                                 << ", location1:" << location.location[1] << ".");
         } else {
             CLIENT_LOG_DEBUG("Load success, key:" << para.key << ", location0:" << location.location[0]
-                             << ", location1:" << location.location[1] << ".");
+                                                  << ", location1:" << location.location[1] << ".");
         }
         if (callback != nullptr && context != nullptr) {
             callback(context, ToCResult(result));
@@ -405,8 +416,8 @@ CResult Bio::Load(LoadPara &para, const ObjLocation location, const BioLoadCallb
     BResult ret = gClient->Load(para, location, cb, context);
     BIO_TRACE_END(SDK_TRACE_LOAD, ret);
     if (UNLIKELY(ret != BIO_OK)) {
-        CLIENT_LOG_ERROR("Load failed, ret:" << ret << ", key:" << para.key << ", offset:" << para.offset
-                         << ", length:" << para.length << ", location:" << location.location[0] << ".");
+        CLIENT_LOG_ERROR("Load failed, ret:" << ret << ", key:" << para.key << ", offset:" << para.offset << ", length:"
+                                             << para.length << ", location:" << location.location[0] << ".");
     }
     return ToCResult(ret);
 }
@@ -541,26 +552,28 @@ CResult Bio::AllocSpace(uint64_t objectId, uint64_t length, CacheSpaceDesc &spac
         location = spaceInfo.loc;
     }
 
-    MirrorClient::MirrorPut param = { { mTenantId, mAffinity, mStrategy }, nullptr, nullptr, length, location, 0 };
+    MirrorClient::MirrorPut param = {{mTenantId, mAffinity, mStrategy}, nullptr, nullptr, length, location, 0};
     BIO_TRACE_START(SDK_TRACE_ALLOC_SPACE);
     auto ret = gClient->AllocSpace(param, spaceInfo);
     BIO_TRACE_END(SDK_TRACE_ALLOC_SPACE, ret);
     if (UNLIKELY(ret != BIO_OK)) {
-        CLIENT_LOG_ERROR("Alloc space failed, ret:" << ret << ", objectId:" << objectId << ", length:" << length <<
-            ", location0:" << location.location[0] << ", location1:" << location.location[1] << ".");
+        CLIENT_LOG_ERROR("Alloc space failed, ret:" << ret << ", objectId:" << objectId << ", length:" << length
+                                                    << ", location0:" << location.location[0]
+                                                    << ", location1:" << location.location[1] << ".");
     } else {
-        CLIENT_LOG_DEBUG("Alloc space success, objectId:" << objectId << ", length:" << length << ", location0:" <<
-            location.location[0] << ", location1:" << location.location[1] << ".");
+        CLIENT_LOG_DEBUG("Alloc space success, objectId:" << objectId << ", length:" << length
+                                                          << ", location0:" << location.location[0]
+                                                          << ", location1:" << location.location[1] << ".");
     }
     return ToCResult(ret);
 }
 
 std::shared_ptr<Bio> BioService::CreateCache(const CacheDescriptor &desc)
 {
-    if (UNLIKELY(desc.affinity >= AFFINITY_BUTT || desc.strategy >= STRATEGY_BUTT ||
-        desc.affinity < LOCAL_AFFINITY || desc.strategy < WRITE_BACK)) {
-        CLIENT_LOG_ERROR("Invalid cache descriptor, tenantId:" << desc.tenantId << ", affinity:" << desc.affinity <<
-            ", strategy:" << desc.strategy << ".");
+    if (UNLIKELY(desc.affinity >= AFFINITY_BUTT || desc.strategy >= STRATEGY_BUTT || desc.affinity < LOCAL_AFFINITY ||
+                 desc.strategy < WRITE_BACK)) {
+        CLIENT_LOG_ERROR("Invalid cache descriptor, tenantId:" << desc.tenantId << ", affinity:" << desc.affinity
+                                                               << ", strategy:" << desc.strategy << ".");
         return nullptr;
     }
 
@@ -568,7 +581,7 @@ std::shared_ptr<Bio> BioService::CreateCache(const CacheDescriptor &desc)
     std::shared_ptr<Bio> cache = nullptr;
     try {
         cache = std::make_shared<Bio>(desc.tenantId, desc.affinity, desc.strategy);
-    } catch (const std::bad_alloc& e) {
+    } catch (const std::bad_alloc &e) {
         CLIENT_LOG_ERROR("Malloc bio cache failed.");
         return nullptr;
     }
@@ -579,10 +592,11 @@ std::shared_ptr<Bio> BioService::CreateCache(const CacheDescriptor &desc)
         return nullptr;
     }
 
-    static std::string affinityStr[] = { "INVALID", "LOCAL_AFFINITY", "GLOBAL_BALANCE", "BUTT" };
-    static std::string strategyStr[] = { "INVALID", "WRITE_BACK", "WRITE_THROUGH", "BUTT" };
-    CLIENT_LOG_INFO("Create cache instance success, tenantId:" << desc.tenantId << ", affinity:" <<
-        affinityStr[desc.affinity] << ", strategy:" << strategyStr[desc.strategy] << ".");
+    static std::string affinityStr[] = {"INVALID", "LOCAL_AFFINITY", "GLOBAL_BALANCE", "BUTT"};
+    static std::string strategyStr[] = {"INVALID", "WRITE_BACK", "WRITE_THROUGH", "BUTT"};
+    CLIENT_LOG_INFO("Create cache instance success, tenantId:" << desc.tenantId
+                                                               << ", affinity:" << affinityStr[desc.affinity]
+                                                               << ", strategy:" << strategyStr[desc.strategy] << ".");
     return cache;
 }
 
@@ -644,8 +658,8 @@ void BioService::Exit()
 {
     gClient->Exit();
 }
-}
-}
+} // namespace bio
+} // namespace ock
 
 /* ******************************** Boostio api implementation in C language ********************* */
 using namespace ock::bio;
@@ -725,7 +739,7 @@ void BioExit(void)
 static void BioCacheResourceCalc(CacheResourcesDesc **nodeDesc, const std::vector<CacheResourcesDesc> &nodeDescription)
 {
     uint32_t i = 0;
-    for (auto& nodeInfo : nodeDescription) {
+    for (auto &nodeInfo : nodeDescription) {
         (*nodeDesc)[i].nodeId = nodeInfo.nodeId;
         (*nodeDesc)[i].rCacheMemCapacity = nodeInfo.rCacheMemCapacity;
         (*nodeDesc)[i].rCacheDiskCapacity = nodeInfo.rCacheDiskCapacity;
@@ -739,8 +753,8 @@ static void BioCacheResourceCalc(CacheResourcesDesc **nodeDesc, const std::vecto
     }
 }
 
-CResult BioBatchGetKeyDiskAddr(uint64_t tenantId, const char **keys, ObjLocation *locations,
-                               const uint32_t count, KeyAddrInfo *infos)
+CResult BioBatchGetKeyDiskAddr(uint64_t tenantId, const char **keys, ObjLocation *locations, const uint32_t count,
+                               KeyAddrInfo *infos)
 {
     std::shared_ptr<Bio> bioInstance = nullptr;
     {
@@ -797,7 +811,7 @@ static void BioCacheHitRadioCalc(CacheHitFinalDesc *desc, CacheHitFinalDesc **no
     desc->wCacheTotalCount = 0;
     desc->backendHitCount = 0;
     uint32_t i = 0;
-    for (auto& nodeInfo : nodeDescription) {
+    for (auto &nodeInfo : nodeDescription) {
         (*nodeDesc)[i].nodeId = nodeInfo.first;
         (*nodeDesc)[i].rCacheHitMemCount = nodeInfo.second.rCacheHitMemCount.load();
         (*nodeDesc)[i].rCacheHitDiskCount = nodeInfo.second.rCacheHitDiskCount.load();
@@ -882,7 +896,7 @@ CResult BioCreateCache(CacheDescriptor desc)
     if (gBioCacheMap.size() > NO_1024) {
         return RET_CACHE_NO_SPACE;
     }
-    gBioCacheMap.insert({ desc.tenantId, bioInstance });
+    gBioCacheMap.insert({desc.tenantId, bioInstance});
     return RET_CACHE_OK;
 }
 
@@ -896,7 +910,7 @@ CResult BioGetCache(uint64_t tenantId, CacheDescriptor *desc)
     if (UNLIKELY(iter == gBioCacheMap.end())) {
         return RET_CACHE_NOT_FOUND;
     }
-    *desc = { iter->second->mTenantId, iter->second->mAffinity, iter->second->mStrategy };
+    *desc = {iter->second->mTenantId, iter->second->mAffinity, iter->second->mStrategy};
     return RET_CACHE_OK;
 }
 
@@ -926,7 +940,7 @@ CResult BioCalcLocation(uint64_t tenantId, uint64_t objectId, ObjLocation *locat
         }
         bioInstance = iter->second;
     }
-    ObjLocation outLocation = { 0 };
+    ObjLocation outLocation = {0};
     auto ret = bioInstance->CalculateLocation(objectId, outLocation);
     location->location[0] = outLocation.location[0];
     location->location[1] = outLocation.location[1];
@@ -982,7 +996,7 @@ CResult BioPut(uint64_t tenantId, const char *key, const char *value, uint64_t l
 }
 
 CResult BioAsyncPut(uint64_t tenantId, const char *key, const char *value, uint64_t length, ObjLocation location,
-    BioAsyncPutCallback callback, void* context)
+                    BioAsyncPutCallback callback, void *context)
 {
     std::shared_ptr<Bio> bioInstance = nullptr;
     {
@@ -998,7 +1012,7 @@ CResult BioAsyncPut(uint64_t tenantId, const char *key, const char *value, uint6
 }
 
 CResult BioGet(uint64_t tenantId, const char *key, uint64_t offset, uint64_t length, ObjLocation location, char *value,
-    uint64_t *realLength)
+               uint64_t *realLength)
 {
     if (UNLIKELY(realLength == nullptr)) {
         return RET_CACHE_EPERM;
@@ -1019,8 +1033,7 @@ CResult BioGet(uint64_t tenantId, const char *key, uint64_t offset, uint64_t len
 }
 
 CResult BioBatchGet(uint64_t tenantId, const char **keys, const uint32_t count, uint64_t *offsets, uint64_t *lengths,
-                    ObjLocation *locations, uintptr_t *valueAddrs,
-                    uint64_t *realLengths, int32_t *results)
+                    ObjLocation *locations, uintptr_t *valueAddrs, uint64_t *realLengths, int32_t *results)
 {
     std::shared_ptr<Bio> bioInstance = nullptr;
     {
@@ -1051,7 +1064,7 @@ CResult BioBatchGetFree(uint64_t tenantId, uintptr_t *valueAddrs, const uint32_t
 }
 
 CResult BioAsyncGet(uint64_t tenantId, const char *key, uint64_t offset, uint64_t length, ObjLocation location,
-    char *value, BioGetCallbackFunc callback, void *context)
+                    char *value, BioGetCallbackFunc callback, void *context)
 {
     std::shared_ptr<Bio> bioInstance = nullptr;
     {
@@ -1062,8 +1075,8 @@ CResult BioAsyncGet(uint64_t tenantId, const char *key, uint64_t offset, uint64_
         }
         bioInstance = iter->second;
     }
-    AsyncGetParam param = { key, offset, length, value };
-    AsyncOpParam opParam = { callback, context };
+    AsyncGetParam param = {key, offset, length, value};
+    AsyncOpParam opParam = {callback, context};
     return bioInstance->AsyncGet(param, location, opParam);
 }
 
@@ -1082,7 +1095,7 @@ CResult BioDelete(uint64_t tenantId, const char *key, ObjLocation location)
 }
 
 CResult BioLoad(uint64_t tenantId, const char *key, uint64_t offset, uint64_t length, ObjLocation location,
-    BioLoadCallback callback, void *context)
+                BioLoadCallback callback, void *context)
 {
     std::shared_ptr<Bio> bioInstance = nullptr;
     {
@@ -1309,7 +1322,7 @@ CResult BioConvertLocation(ObjLocation location, ObjLocationDetail *detailLoc)
 
     ret = gClient->GetMirror()->GetFileLocation(info.masterNodeId, slaveId, rsp);
     if (ret != BIO_OK) {
-        CLIENT_LOG_ERROR("Failed get file location, ret:" << ret << ", slaveId:"<< slaveId << ".");
+        CLIENT_LOG_ERROR("Failed get file location, ret:" << ret << ", slaveId:" << slaveId << ".");
         return RET_CACHE_ERROR;
     }
 
@@ -1336,7 +1349,7 @@ CResult BioAddDisk(const char *diskPath)
 
     auto ret = gClient->GetMirror()->AddDisk(diskPath);
     if (ret != BIO_OK) {
-        CLIENT_LOG_ERROR("Failed to add disk, ret:" << ret << ", diskPath:"<< diskPath << ".");
+        CLIENT_LOG_ERROR("Failed to add disk, ret:" << ret << ", diskPath:" << diskPath << ".");
         return ToCResult(ret);
     }
 

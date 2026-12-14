@@ -13,15 +13,16 @@
 #ifndef BIO_C_H
 #define BIO_C_H
 
-#include <stdint.h>
-#include <time.h>
 #include <limits.h>
 #include <stdbool.h>
+#include <stdint.h>
+#include <time.h>
 
 #ifdef __cplusplus
 extern "C" {
 #endif
-typedef enum {
+typedef enum
+{
     RET_CACHE_OK = 0,            // successful
     RET_CACHE_PROTECTED = 1,     // cache write protected
     RET_CACHE_ERROR = 2,         // unknown error code
@@ -43,25 +44,29 @@ typedef enum {
     RET_CACHE_BUTT
 } CResult;
 
-typedef enum {
+typedef enum
+{
     LOCAL_AFFINITY = 1, // data local affinity
     GLOBAL_BALANCE = 2, // data global balance
     AFFINITY_BUTT
 } AffinityStrategy;
 
-typedef enum {
+typedef enum
+{
     WRITE_BACK = 1,
     WRITE_THROUGH = 2,
     STRATEGY_BUTT
 } WriteStrategy;
 
-typedef enum {
+typedef enum
+{
     CONVERGENCE,
     SEPARATES,
     STANDALONE
 } WorkerMode;
 
-typedef enum {
+typedef enum
+{
     STDOUT_TYPE,
     FILE_TYPE,
     STDERR_TYPE
@@ -83,7 +88,8 @@ typedef void (*BioAsyncPutCallback)(void *context, int32_t result);
 
 #ifndef UBSIO_META_EVENT_C_DEFINED
 #define UBSIO_META_EVENT_C_DEFINED
-typedef enum {
+typedef enum
+{
     UBSIO_META_RECOVER_C = 0,
     UBSIO_META_DELETE_C = 1,
 } UbsioMetaEventTypeC;
@@ -221,8 +227,8 @@ void BioExit(void);
  * @param[out]: infos: address of key
  * @return: return RETURN_CACHE_OK mean success, others, return non-zero value
  */
-CResult BioBatchGetKeyDiskAddr(uint64_t tenantId, const char **keys, ObjLocation *locations,
-                               const uint32_t count, KeyAddrInfo *infos);
+CResult BioBatchGetKeyDiskAddr(uint64_t tenantId, const char **keys, ObjLocation *locations, const uint32_t count,
+                               KeyAddrInfo *infos);
 
 /**
  * @brief: Show cache resource information
@@ -321,7 +327,7 @@ CResult BioPut(uint64_t tenantId, const char *key, const char *value, uint64_t l
  * @return: return RETURN_CACHE_OK mean success, others, return non-zero value
  */
 CResult BioAsyncPut(uint64_t tenantId, const char *key, const char *value, uint64_t length, ObjLocation location,
-    BioAsyncPutCallback callback, void* context);
+                    BioAsyncPutCallback callback, void *context);
 
 /**
  * @brief: Get value
@@ -336,7 +342,7 @@ CResult BioAsyncPut(uint64_t tenantId, const char *key, const char *value, uint6
  * @return: return RETURN_CACHE_OK mean success, others, return non-zero value
  */
 CResult BioGet(uint64_t tenantId, const char *key, uint64_t offset, uint64_t length, ObjLocation location, char *value,
-    uint64_t *realLength);
+               uint64_t *realLength);
 
 /**
  * @brief: Batch Get value
@@ -352,8 +358,7 @@ CResult BioGet(uint64_t tenantId, const char *key, uint64_t offset, uint64_t len
  * @return: return RETURN_CACHE_OK mean success, others, return non-zero value
  */
 CResult BioBatchGet(uint64_t tenantId, const char **keys, const uint32_t count, uint64_t *offsets, uint64_t *lengths,
-                    ObjLocation *locations, uintptr_t *valueAddrs,
-                    uint64_t *realLengths, int32_t *results);
+                    ObjLocation *locations, uintptr_t *valueAddrs, uint64_t *realLengths, int32_t *results);
 
 /**
  * @brief: release the address returned by batchget.
@@ -379,7 +384,7 @@ CResult BioBatchGetFree(uint64_t tenantId, uintptr_t *valueAddrs, const uint32_t
  * @return: return RETURN_CACHE_OK mean success, others, return non-zero value
  */
 CResult BioAsyncGet(uint64_t tenantId, const char *key, uint64_t offset, uint64_t length, ObjLocation location,
-    char *value, BioGetCallbackFunc callback, void *context);
+                    char *value, BioGetCallbackFunc callback, void *context);
 
 /**
  * @brief: Delete object
@@ -404,7 +409,7 @@ CResult BioDelete(uint64_t tenantId, const char *key, ObjLocation location);
  * @return: return RETURN_CACHE_OK mean success, others, return non-zero value
  */
 CResult BioLoad(uint64_t tenantId, const char *key, uint64_t offset, uint64_t length, ObjLocation location,
-    BioLoadCallback callback, void *context);
+                BioLoadCallback callback, void *context);
 
 /**
  * @brief: List all object that meets the prefix condition

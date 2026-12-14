@@ -14,11 +14,11 @@
 #define BOOSTIO_CACHE_DEF_H
 
 #include <cstdint>
+#include <ctime>
 #include <functional>
 #include <memory>
 #include <mutex>
 #include <string>
-#include <ctime>
 #include <vector>
 #include "bio.h"
 #include "slice.h"
@@ -35,7 +35,8 @@ using CheckServiceState = std::function<bool()>;
 using CheckDegrade = std::function<BResult(uint16_t ptId, bool &isDegrade)>;
 using CheckLocRole = std::function<BResult(uint16_t ptId, bool &isMaster)>;
 
-enum UbsIoMetaEventType : uint8_t {
+enum UbsIoMetaEventType : uint8_t
+{
     UBSIO_META_RECOVER = 0,
     UBSIO_META_DELETE = 1,
 };
@@ -47,7 +48,7 @@ struct UbsIoMetaEvent {
 
 struct UbsIoMetaEventBatch {
     std::mutex lock;
-    bool closed{ false };
+    bool closed{false};
     std::vector<UbsIoMetaEvent> events;
 };
 
@@ -55,13 +56,15 @@ using UbsIoMetaEventBatchPtr = std::shared_ptr<UbsIoMetaEventBatch>;
 
 using UbsIoMetaEventCallback = std::function<void(const std::vector<UbsIoMetaEvent> &events)>;
 
-enum CacheType : uint16_t {
+enum CacheType : uint16_t
+{
     WRITE_CACHE = 0,
     READ_CACHE = 1,
     CACHE_BUTT
 };
 
-enum RealIoStrategy : uint32_t {
+enum RealIoStrategy : uint32_t
+{
     WRITE_DEFAULT = 0,
     WRITE_MEM_BACK = 1,
     WRITE_DISK_BACK = 2,
@@ -82,16 +85,30 @@ struct CacheAttr {
     WriteStrategy strategy;
 
     CacheAttr(uint64_t id, AffinityStrategy aff, WriteStrategy str)
-        : ioStrategy(WRITE_DEFAULT), mTenantId(id), affinity(aff), strategy(str)
-    {}
+        : ioStrategy(WRITE_DEFAULT),
+          mTenantId(id),
+          affinity(aff),
+          strategy(str)
+    {
+    }
+
     CacheAttr(RealIoStrategy iostr, uint64_t id, AffinityStrategy aff, WriteStrategy str)
-        : ioStrategy(iostr), mTenantId(id), affinity(aff), strategy(str)
-    {}
+        : ioStrategy(iostr),
+          mTenantId(id),
+          affinity(aff),
+          strategy(str)
+    {
+    }
+
     CacheAttr(CacheAttr &other)
-        : ioStrategy(other.ioStrategy), mTenantId(other.mTenantId), affinity(other.affinity),
-        strategy(other.strategy)
-    {}
-    inline CacheAttr &operator = (const CacheAttr &other)
+        : ioStrategy(other.ioStrategy),
+          mTenantId(other.mTenantId),
+          affinity(other.affinity),
+          strategy(other.strategy)
+    {
+    }
+
+    inline CacheAttr &operator=(const CacheAttr &other)
     {
         ioStrategy = other.ioStrategy;
         mTenantId = other.mTenantId;
@@ -105,7 +122,7 @@ struct CacheObjStat {
     uint64_t size; // value size
     time_t time;   // modify time;
 };
-}
-}
+} // namespace bio
+} // namespace ock
 
 #endif // BOOSTIO_CACHE_DEF_H

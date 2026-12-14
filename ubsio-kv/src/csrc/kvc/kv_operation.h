@@ -13,12 +13,13 @@
 #ifndef KVC_OPERATION_H
 #define KVC_OPERATION_H
 
-#include <vector>
 #include <memory>
-#include "ubsio_kvc_def.h"
-#include "ubsio_kvc_log.h"
-#include "ubsio_kvc_execution.h"
+#include <vector>
 #include "batch_get_strategy.h"
+#include "dl_biosdk_api.h"
+#include "ubsio_kvc_def.h"
+#include "ubsio_kvc_execution.h"
+#include "ubsio_kvc_log.h"
 
 namespace ock {
 namespace ubsio {
@@ -45,26 +46,35 @@ public:
 
 public:
     ~KvOperation() = default;
+
     int32_t Initialize(const std::string &path);
+
     void UnInitialize();
 
     // kv operation
     int32_t KvPutData(const std::string &key, void *value, size_t len);
+
     int32_t KvGetData(const std::string &key, void *value, size_t len);
+
     int32_t KvDeleteKey(const std::string &key);
+
     bool KvExistKey(const std::string &key);
+
     int32_t KvGetLengthKey(const std::string &key, uint32_t &length);
-    int32_t BatchKvPutData(const std::vector<std::string> &key,
-                           std::vector<void *> &value,
-                           std::vector<size_t> &lengths,
+
+    int32_t BatchKvPutData(const std::vector<std::string> &key, std::vector<void *> &value,
+                           std::vector<size_t> &lengths, std::vector<int> &results);
+
+    int32_t BatchKvGetData(const std::vector<std::string> &key, void **bufs, std::vector<size_t> &lengths,
                            std::vector<int> &results);
-    int32_t BatchKvGetData(const std::vector<std::string> &key,
-                           void **bufs,
-                           std::vector<size_t> &lengths,
-                           std::vector<int> &results);
+
     int32_t BatchKvExistKey(const std::vector<std::string> &key, bool *results);
+
     int32_t BatchKvDeleteKey(const std::vector<std::string> &key, std::vector<int> &results);
-    int32_t BatchGetLengthKey(const std::vector<std::string> &key, std::vector<uint32_t> &lengths, std::vector<int> &results);    
+
+    int32_t BatchGetLengthKey(const std::vector<std::string> &key, std::vector<uint32_t> &lengths,
+                              std::vector<int> &results);
+
     inline int32_t InitKvExecutor(void)
     {
         if (mKvExecutor != nullptr) {
@@ -112,12 +122,12 @@ private:
     KvOperation() = default;
 
 private:
-    int mSharedFd{ -1 };
+    int mSharedFd{-1};
     std::mutex mMutex;
-    bool mInited{ false };
-    uint64_t tenantId{ 1 };
-    ExecutorServicePtr mKvExecutor{ nullptr };
-    std::unique_ptr<BatchGetStrategy> mBatchGetStrategy{ nullptr };
+    bool mInited{false};
+    uint64_t tenantId{1};
+    ExecutorServicePtr mKvExecutor{nullptr};
+    std::unique_ptr<BatchGetStrategy> mBatchGetStrategy{nullptr};
     static std::mutex gLock;
     static KvOperation *gInstance;
 };

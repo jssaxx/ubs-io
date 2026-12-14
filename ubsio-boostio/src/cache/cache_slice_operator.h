@@ -27,12 +27,16 @@ void PrewarmBdmBatchTempBufferPool();
 class BdmCopyBatchContext {
 public:
     BdmCopyBatchContext();
+
     ~BdmCopyBatchContext();
-    BResult EnqueueDiskToMemory(const SlicePtr &from, const SlicePtr &to, BResult *result,
-        WCacheSliceRefPtr &sliceRef);
+
+    BResult EnqueueDiskToMemory(const SlicePtr &from, const SlicePtr &to, BResult *result, WCacheSliceRefPtr &sliceRef);
+
     BResult EnqueueDiskToTempThenCopy(const SlicePtr &from, const SlicePtr &to, BResult *result,
-        WCacheSliceRefPtr &sliceRef);
+                                      WCacheSliceRefPtr &sliceRef);
+
     BResult Submit();
+
     bool Empty() const;
 
 private:
@@ -40,20 +44,35 @@ private:
 
     struct Entry {
         Entry(const SlicePtr &src, const SlicePtr &dst, BResult *keyResult, WCacheSliceRefPtr &&lease)
-            : from(src), to(dst), result(keyResult), sliceRef(std::move(lease))
+            : from(src),
+              to(dst),
+              result(keyResult),
+              sliceRef(std::move(lease))
         {
         }
-        Entry(const SlicePtr &src, const SlicePtr &dst, BResult *keyResult, WCacheSliceRefPtr &&lease,
-            bool tempRead)
-            : from(src), to(dst), result(keyResult), sliceRef(std::move(lease)), useTemp(tempRead)
+
+        Entry(const SlicePtr &src, const SlicePtr &dst, BResult *keyResult, WCacheSliceRefPtr &&lease, bool tempRead)
+            : from(src),
+              to(dst),
+              result(keyResult),
+              sliceRef(std::move(lease)),
+              useTemp(tempRead)
         {
         }
+
         Entry(const Entry &) = delete;
+
         Entry &operator=(const Entry &) = delete;
+
         Entry(Entry &&other) noexcept
-            : from(std::move(other.from)), to(std::move(other.to)), result(other.result),
-              sliceRef(std::move(other.sliceRef)), useTemp(other.useTemp), tempBuf(other.tempBuf),
-              tempLen(other.tempLen), tempOwned(other.tempOwned)
+            : from(std::move(other.from)),
+              to(std::move(other.to)),
+              result(other.result),
+              sliceRef(std::move(other.sliceRef)),
+              useTemp(other.useTemp),
+              tempBuf(other.tempBuf),
+              tempLen(other.tempLen),
+              tempOwned(other.tempOwned)
         {
             other.result = nullptr;
             other.useTemp = false;
@@ -61,7 +80,9 @@ private:
             other.tempLen = 0;
             other.tempOwned = true;
         }
+
         Entry &operator=(Entry &&) = delete;
+
         ~Entry();
 
         SlicePtr from;
@@ -75,42 +96,59 @@ private:
     };
 
     BResult EnqueueEntry(Entry &&entry, uint64_t entryLen);
+
     void SubmitWindow(std::vector<Entry> &window);
+
     std::unique_ptr<SubmittedBatch> SubmitEntriesAsync(std::vector<Entry> &entries);
+
     static void MarkPendingEntriesFailed(std::vector<Entry> &entryList, BResult result);
+
     void WaitAndRecord(SubmittedBatch &batch);
+
     BResult WaitSubmittedIo(SubmittedBatch &batch);
+
     BResult CopySubmittedResult(SubmittedBatch &batch);
+
     BResult WaitSubmittedBatch(SubmittedBatch &batch);
 
     mutable std::mutex mLock;
     std::vector<Entry> mEntries;
     std::vector<std::unique_ptr<SubmittedBatch>> mSubmitted;
     uint64_t mPendingBytes = 0;
-    std::atomic<int32_t> mResult { BIO_OK };
+    std::atomic<int32_t> mResult{BIO_OK};
 };
 
 class CacheSliceOperator : public SliceOperator {
 public:
     BResult Copy(const SlicePtr &from, const SlicePtr &to) override;
+
     BResult Copy(const char *from, const SlicePtr &to) override;
+
     BResult Copy(const SlicePtr &from, char *to, uint32_t toLen) override;
+
     BResult Copy(const char *from, uint64_t start, uint32_t len, const SlicePtr &to) override;
+
     BResult GetSliceFromSliceIO(SlicePtr &partialSlice, const SlicePtr &wholeSlice, uint64_t offset,
-        uint64_t length) override;
+                                uint64_t length) override;
+
     static bool CanBatchDiskToMemory(const SlicePtr &from, const SlicePtr &to);
 
 private:
     static bool Validate(const SlicePtr &from, const SlicePtr &to);
+
     static bool Validate(const SlicePtr &slice);
+
     static BResult CopyFromDiskToDisk(const SlicePtr &from, const SlicePtr &to);
+
     static BResult CopyFromDiskToMemory(const SlicePtr &from, const SlicePtr &to);
+
     static BResult CopyFromMemoryToDisk(const SlicePtr &from, const SlicePtr &to);
+
     static BResult CopyFromMemoryToMemory(const SlicePtr &from, const SlicePtr &to);
+
     static uint64_t MinLen(uint64_t from, uint64_t to);
 };
-}
-}
-
+} // namespace bio
+} // namespace ock
 
 #endif // BOOSTIO_CACHE_SLICE_OPERATOR_H

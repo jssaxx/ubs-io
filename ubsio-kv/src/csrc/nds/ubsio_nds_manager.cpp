@@ -10,14 +10,14 @@
  * See the Mulan PSL v2 for more details.
  */
 
+#include "ubsio_nds_manager.h"
 #include <fcntl.h>
 #include <algorithm>
 #include <random>
-#include "ubsio_kvc_log.h"
-#include "ubsio_kvc_types.h"
-#include "ubsio_kvc_str_util.h"
 #include "dl_biosdk_api.h"
-#include "ubsio_nds_manager.h"
+#include "ubsio_kvc_log.h"
+#include "ubsio_kvc_str_util.h"
+#include "ubsio_kvc_types.h"
 
 using namespace ock::ubsio;
 using namespace ock::ubsio::nds;
@@ -80,13 +80,13 @@ KvcError NdsManager::Initialize(int device) noexcept
     std::set<std::string> diskPaths;
     StrUtil::Split(bioDisks, ",", diskPaths);
 
-    for (const auto &diskPath: diskPaths) {
+    for (const auto &diskPath : diskPaths) {
         int fd = NdsApi::NdsOpen(diskPath.c_str(), O_RDONLY | O_DIRECT);
         if (fd < 0) {
             LOG_ERROR("Nds open failed with device " << deviceId << ", errno: " << errno << ":" << strerror(errno));
             return UBSIO_KVC_ERR;
         }
-        diskFdMap[diskPath] = { fd, deviceId };
+        diskFdMap[diskPath] = {fd, deviceId};
     }
 
     long threadCnt = DEFAULT_THREAD_CNT;
@@ -120,7 +120,7 @@ KvcError NdsManager::Initialize(int device) noexcept
 KvcError NdsManager::UnInitialize() noexcept
 {
     NdsApi::NdsUninit();
-    for (const auto &[diskPath, fid]: diskFdMap) {
+    for (const auto &[diskPath, fid] : diskFdMap) {
         close(fid.fd);
     }
     diskFdMap.clear();
@@ -135,7 +135,7 @@ KvcError NdsManager::UnInitialize() noexcept
 
 KvcError NdsManager::RegisterMemory(const void *addr, size_t length) noexcept
 {
-    for (const auto &[diskPath, fid]: diskFdMap) {
+    for (const auto &[diskPath, fid] : diskFdMap) {
         int ret = NdsApi::NdsRegmem(fid, addr, length);
         if (ret < 0) {
             LOG_ERROR("Nds register memory failed with device " << fid.deviceID << ", length " << length);
@@ -148,7 +148,7 @@ KvcError NdsManager::RegisterMemory(const void *addr, size_t length) noexcept
 
 KvcError NdsManager::UnRegisterMemory(const void *addr, size_t length) noexcept
 {
-    for (const auto &[diskPath, fid]: diskFdMap) {
+    for (const auto &[diskPath, fid] : diskFdMap) {
         if (NdsApi::NdsUnregmem(fid, addr, length) < 0) {
             LOG_ERROR("Nds unregister memory failed.");
             return UBSIO_KVC_ERR;
@@ -157,10 +157,8 @@ KvcError NdsManager::UnRegisterMemory(const void *addr, size_t length) noexcept
     return UBSIO_KVC_OK;
 }
 
-ssize_t NdsManager::SingleRead(const KeyAddrInfo &addrInfo,
-                                  const std::vector<uintptr_t> &buffers,
-                                  const std::vector<size_t> &sizes,
-                                  TaskResults &taskResults) noexcept
+ssize_t NdsManager::SingleRead(const KeyAddrInfo &addrInfo, const std::vector<uintptr_t> &buffers,
+                               const std::vector<size_t> &sizes, TaskResults &taskResults) noexcept
 {
     auto diskPath = addrInfo.path;
     auto fileOffsets = addrInfo.offset;
@@ -184,16 +182,11 @@ ssize_t NdsManager::SingleRead(const KeyAddrInfo &addrInfo,
         auto bufferOffset = 0UL;
         while (leftReadBytes > 0) {
             auto needReadBytes = std::min(bioBlkLeftLen, leftReadBytes);
-            TaskInfo info {
-                diskPath,
-                reinterpret_cast<void*>(buffers[i]),
-                needReadBytes,
-                static_cast<off_t>(bufferOffset),
-                static_cast<off_t>(fileOffset)
-            };
+            TaskInfo info{diskPath, reinterpret_cast<void *>(buffers[i]), needReadBytes,
+                          static_cast<off_t>(bufferOffset), static_cast<off_t>(fileOffset)};
             ndsReadPool->Execute([this, info, &taskResults]() -> void {
-                auto readBytes = NdsApi::NdsRead(diskFdMap[info.path], info.buffer,
-                    info.bufferOffset, info.size, info.fileOffset);
+                auto readBytes =
+                    NdsApi::NdsRead(diskFdMap[info.path], info.buffer, info.bufferOffset, info.size, info.fileOffset);
                 if (UNLIKELY(readBytes < 0 || readBytes != info.size)) {
                     taskResults.failed.fetch_add(1UL);
                 } else {
@@ -216,9 +209,8 @@ ssize_t NdsManager::SingleRead(const KeyAddrInfo &addrInfo,
     return static_cast<ssize_t>(recordReadSize);
 }
 
-ssize_t NdsManager::IOURingSingleRead(const KeyAddrInfo &addrInfo,
-                                         const std::vector<uintptr_t> &buffers,
-                                         const std::vector<size_t> &sizes) noexcept
+ssize_t NdsManager::IOURingSingleRead(const KeyAddrInfo &addrInfo, const std::vector<uintptr_t> &buffers,
+                                      const std::vector<size_t> &sizes) noexcept
 {
     auto diskPath = addrInfo.path;
     auto fileOffsets = addrInfo.offset;
@@ -247,7 +239,7 @@ ssize_t NdsManager::IOURingSingleRead(const KeyAddrInfo &addrInfo,
         auto bufferOffset = 0UL;
         while (leftReadBytes > 0) {
             auto needReadBytes = std::min(bioBlkLeftLen, leftReadBytes);
-            vecs[count++] = { reinterpret_cast<void*>(buffers[i] + bufferOffset), needReadBytes };
+            vecs[count++] = {reinterpret_cast<void *>(buffers[i] + bufferOffset), needReadBytes};
             bufferOffset += static_cast<ssize_t>(needReadBytes);
             leftReadBytes -= needReadBytes;
             bioBlkLeftLen -= needReadBytes;
@@ -278,9 +270,8 @@ ssize_t NdsManager::IOURingSingleRead(const KeyAddrInfo &addrInfo,
     return static_cast<ssize_t>(totalReadBytes);
 }
 
-KvcError NdsManager::DirectRead(const std::string &key,
-                                   const std::vector<uintptr_t> &buffers,
-                                   const std::vector<size_t> &sizes) noexcept
+KvcError NdsManager::DirectRead(const std::string &key, const std::vector<uintptr_t> &buffers,
+                                const std::vector<size_t> &sizes) noexcept
 {
     if (!ndsInit || !ndsNormal) {
         return UBSIO_KVC_NO_NDS;
@@ -301,10 +292,10 @@ KvcError NdsManager::DirectRead(const std::string &key,
         return UBSIO_KVC_ERR;
     }
 
-    std::vector<const char*> cKeys = { key.c_str() };
+    std::vector<const char *> cKeys = {key.c_str()};
     std::shared_ptr<ObjLocation> location = std::make_shared<ObjLocation>();
-    CResult status = DlBioSdkApi::CalcLocation(
-        TALENT_ID, static_cast<uint64_t>(std::hash<std::string>{}(key)), location.get());
+    CResult status =
+        DlBioSdkApi::CalcLocation(TALENT_ID, static_cast<uint64_t>(std::hash<std::string>{}(key)), location.get());
     if (UNLIKELY(status != CResult::RET_CACHE_OK)) {
         LOG_ERROR("CalcLocation failed with returned status " << status);
         return UBSIO_KVC_ERR;
@@ -330,9 +321,9 @@ KvcError NdsManager::DirectRead(const std::string &key,
     return UBSIO_KVC_OK;
 }
 
-KvcError NdsManager::BatchDirectRead(const std::vector<std::string> &keys,  
-                                        const std::vector<std::vector<uintptr_t>> &buffers,
-                                        const std::vector<std::vector<size_t>> &sizes) noexcept
+KvcError NdsManager::BatchDirectRead(const std::vector<std::string> &keys,
+                                     const std::vector<std::vector<uintptr_t>> &buffers,
+                                     const std::vector<std::vector<size_t>> &sizes) noexcept
 {
     if (!ndsInit || !ndsNormal) {
         return UBSIO_KVC_NO_NDS;
@@ -343,15 +334,15 @@ KvcError NdsManager::BatchDirectRead(const std::vector<std::string> &keys,
         return UBSIO_KVC_ERR;
     }
 
-    std::vector<const char*> cKeys;
+    std::vector<const char *> cKeys;
     std::vector<ObjLocation> locationVec;
     std::vector<KeyAddrInfo> addrInfo(batchSize);
     cKeys.reserve(batchSize);
     locationVec.reserve(batchSize);
     for (const auto &key : keys) {
         std::shared_ptr<ObjLocation> location = std::make_shared<ObjLocation>();
-        CResult status = DlBioSdkApi::CalcLocation(
-            TALENT_ID, static_cast<uint64_t>(std::hash<std::string>{}(key)), location.get());
+        CResult status =
+            DlBioSdkApi::CalcLocation(TALENT_ID, static_cast<uint64_t>(std::hash<std::string>{}(key)), location.get());
         if (UNLIKELY(status != CResult::RET_CACHE_OK)) {
             LOG_ERROR("CalcLocation failed with returned status " << status);
             return UBSIO_KVC_ERR;
@@ -359,8 +350,8 @@ KvcError NdsManager::BatchDirectRead(const std::vector<std::string> &keys,
         locationVec.emplace_back(*location);
         cKeys.emplace_back(key.c_str());
     }
-    auto ret = DlBioSdkApi::BatchGetKeyDiskAddr(
-        TALENT_ID, cKeys.data(), locationVec.data(), batchSize, addrInfo.data());
+    auto ret =
+        DlBioSdkApi::BatchGetKeyDiskAddr(TALENT_ID, cKeys.data(), locationVec.data(), batchSize, addrInfo.data());
     if (UNLIKELY(ret != 0)) {
         LOG_ERROR("Bio get key disk addr info failed, ret: " << ret);
         return UBSIO_KVC_ERR;

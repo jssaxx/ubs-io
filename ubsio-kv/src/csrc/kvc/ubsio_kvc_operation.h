@@ -35,17 +35,11 @@ bool KvcExistKey(const std::string &key, uint32_t flags);
 
 int32_t KvcGetKeyLength(const std::string &key, uint32_t &length, uint32_t flags);
 
-int32_t KvcBatchPutData(const std::vector<std::string> &key,
-                        std::vector<void *> &value,
-                        std::vector<size_t> &lengths,
-                        std::vector<int> &results,
-                        uint32_t flags);
+int32_t KvcBatchPutData(const std::vector<std::string> &key, std::vector<void *> &value, std::vector<size_t> &lengths,
+                        std::vector<int> &results, uint32_t flags);
 
-int32_t KvcBatchGetData(const std::vector<std::string> &key,
-                        void **bufs,
-                        std::vector<size_t> &lengths,
-                        std::vector<int> &results,
-                        uint32_t flags);
+int32_t KvcBatchGetData(const std::vector<std::string> &key, void **bufs, std::vector<size_t> &lengths,
+                        std::vector<int> &results, uint32_t flags);
 
 int32_t KvcBatchExistKey(const std::vector<std::string> &key, bool *results, uint32_t flags);
 
@@ -53,11 +47,9 @@ int32_t KvcBatchFreeGetAddress(void **bufs, uint32_t keys_count);
 
 int32_t KvcBatchDeleteKey(const std::vector<std::string> &key, std::vector<int> &results, uint32_t flags);
 
-int32_t KvcBatchGetLengthKey(const std::vector<std::string> &key,
-                             std::vector<uint32_t> &lengths,
-                             std::vector<int> &results,
-                             uint32_t flags);
-                             
+int32_t KvcBatchGetLengthKey(const std::vector<std::string> &key, std::vector<uint32_t> &lengths,
+                             std::vector<int> &results, uint32_t flags);
+
 } // namespace ubsio
 } // namespace ock
 #endif // UBSIO_KVC_OPERATION_H

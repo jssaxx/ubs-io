@@ -27,18 +27,15 @@ using ubs_ssu_ns_stats_get_fn = int32_t (*)(const char *name, ubs_ssu_ns_stats_t
                                             uint32_t *ns_stats_cnt);
 using ubs_ssu_ns_stats_free_fn = void (*)(ubs_ssu_ns_stats_t **ns_stats_list, uint32_t *ns_stats_cnt);
 using ubs_ssu_connect_info_get_fn = int32_t (*)(const char *name, ubs_ub_vfe_t *vfe,
-                                                ubs_ssu_connect_info_t **connect_info_list,
-                                                uint32_t *connect_info_cnt);
-using ubs_ssu_connect_info_free_fn = void (*)(ubs_ssu_connect_info_t **connect_info_list,
-                                             uint32_t *connect_info_cnt);
-using ubs_ssu_space_alloc_fn = int32_t (*)(const ubs_ssu_alloc_space_req_t *req,
-                                          ubs_ssu_alloc_result_t **result);
+                                                ubs_ssu_connect_info_t **connect_info_list, uint32_t *connect_info_cnt);
+using ubs_ssu_connect_info_free_fn = void (*)(ubs_ssu_connect_info_t **connect_info_list, uint32_t *connect_info_cnt);
+using ubs_ssu_space_alloc_fn = int32_t (*)(const ubs_ssu_alloc_space_req_t *req, ubs_ssu_alloc_result_t **result);
 using ubs_ssu_alloc_info_free_fn = void (*)(ubs_ssu_alloc_result_t **result);
 using ubs_ssu_space_free_fn = int32_t (*)(const char *name);
 using ubs_ssu_access_permission_add_fn = int32_t (*)(const char *name, const char *nqn);
 using ubs_ssu_access_permission_remove_fn = int32_t (*)(const char *name, const char *nqn);
 using ubs_ssu_space_attach_fn = int32_t (*)(const ubs_ssu_space_req_t *req, char ***ns_dev_paths,
-                                           uint32_t *ns_dev_path_cnt);
+                                            uint32_t *ns_dev_path_cnt);
 using ubs_ssu_space_detach_fn = int32_t (*)(const ubs_ssu_space_req_t *req);
 using ubs_ssu_linear_space_attach_fn = int32_t (*)(const ubs_ssu_linear_space_req_t *req, char ***ns_dev_paths,
                                                    uint32_t *ns_dev_path_cnt, char *dev_path);
@@ -81,6 +78,7 @@ public:
     static SsuApiOps *apiOps;
     static bool gStarted;
     static int LoadSsuApiDl();
+
     static int UnloadSsuApiDl();
 
 private:

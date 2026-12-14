@@ -13,10 +13,10 @@
 #ifndef BOOSTIO_BIO_LOG_H
 #define BOOSTIO_BIO_LOG_H
 
+#include <sys/time.h>
 #include <cstdint>
 #include <cstring>
 #include <sstream>
-#include <sys/time.h>
 #include <utility>
 
 #include "spdlog/common.h"
@@ -105,12 +105,15 @@ struct LoggerOptions {
 class Logger {
 public:
     static Logger *Instance(const LoggerOptions &options);
+
     static void Destroy();
 
     explicit Logger(LoggerOptions options) : mOptions(std::move(options)) {}
 
     int32_t InitWithoutSpdlog();
+
     int32_t Init();
+
     void Exit();
 
     int32_t Log(int level, const std::string &message) const;
@@ -126,6 +129,7 @@ public:
 
 private:
     static bool ValidateParams(const LoggerOptions &options);
+
     static void LogToStdErr(const std::ostringstream &oss);
 
 private:
@@ -136,7 +140,7 @@ private:
     static std::mutex gMutex;
     static bool gInited;
 };
-}
-}
+} // namespace bio
+} // namespace ock
 
 #endif // BOOSTIO_BIO_LOG_H

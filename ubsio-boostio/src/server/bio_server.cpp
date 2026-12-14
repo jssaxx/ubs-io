@@ -10,14 +10,15 @@
  * See the Mulan PSL v2 for more details.
  */
 
+#include "bio_server.h"
 #include <dlfcn.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <cstdio>
 #include <mutex>
 #include <string>
 #include <unordered_map>
 #include <utility>
-#include <cstdio>
 #include "bdm_core.h"
 #include "bio_config_instance.h"
 #include "bio_crc_util.h"
@@ -33,15 +34,14 @@
 #include "flow_manager.h"
 #include "htracer.h"
 #include "interceptor_server.h"
-#include "standalone_view.h"
-#include "bio_server.h"
-#include "ubs_engine_ssu.h"
 #include "ssu_api_dl.h"
+#include "standalone_view.h"
+#include "ubs_engine_ssu.h"
 
 namespace ock {
 namespace bio {
 namespace {
-constexpr const char* BIO_CONFIG_ENV = "UBSIO_CONFIG_PATH";
+constexpr const char *BIO_CONFIG_ENV = "UBSIO_CONFIG_PATH";
 constexpr uint32_t LOG_DIR_MODE = S_IRWXU | S_IRGRP | S_IXGRP;
 
 bool IsAbsoluteRegularFile(const std::string &path)
@@ -50,7 +50,8 @@ bool IsAbsoluteRegularFile(const std::string &path)
         return false;
     }
 
-    struct stat pathStat {};
+    struct stat pathStat {
+    };
     return stat(path.c_str(), &pathStat) == 0 && S_ISREG(pathStat.st_mode);
 }
 
@@ -88,8 +89,8 @@ UbsIoMetaEventCallback BuildMetaEventCallback(UbsioMetaEventCallbackC callback, 
         std::vector<UbsioMetaEventC> cEvents;
         cEvents.reserve(events.size());
         for (const auto &event : events) {
-            cEvents.push_back({ static_cast<int32_t>(event.type), event.key.c_str(),
-                static_cast<uint32_t>(event.key.size()) });
+            cEvents.push_back(
+                {static_cast<int32_t>(event.type), event.key.c_str(), static_cast<uint32_t>(event.key.size())});
         }
         callback(context, cEvents.data(), static_cast<uint32_t>(cEvents.size()));
     };
@@ -100,10 +101,9 @@ void ApplyMetaEventCallbackLocked()
     if (!gMetaEventCallbackConfigured || !gMetaEventCallbackApplicable) {
         return;
     }
-    Cache::Instance().RegUbsIoMetaEventCallback(
-        BuildMetaEventCallback(gMetaEventCallback, gMetaEventCallbackContext));
+    Cache::Instance().RegUbsIoMetaEventCallback(BuildMetaEventCallback(gMetaEventCallback, gMetaEventCallbackContext));
 }
-}
+} // namespace
 
 extern "C" void BioSsuUnmountCb(const char *devicePath)
 {
@@ -140,8 +140,8 @@ extern "C" void BioSsuUnmountCb(const char *devicePath)
     bool detachOk = false;
     int32_t detachRet = api->linear_space_detach(&detachReq);
     if (detachRet != 0) {
-        LOG_ERROR("Ssu linear_space_detach failed, device=" << devicePath << ", name=" << info.name
-            << ", ret=" << detachRet << ", skip free to avoid inconsistent state.");
+        LOG_ERROR("Ssu linear_space_detach failed, device=" << devicePath << ", name=" << info.name << ", ret="
+                                                            << detachRet << ", skip free to avoid inconsistent state.");
     } else {
         LOG_INFO("Ssu linear_space_detach succeed, device=" << devicePath << ", name=" << info.name);
         detachOk = true;
@@ -176,26 +176,25 @@ std::vector<ModuleDesc> BioServer::BuildClusterModules()
 {
     std::vector<ModuleDesc> modules;
 #ifdef USE_DEBUG_TP_TOOLS
-    modules.emplace_back("Tracepoint", std::bind(&BioServer::BioServerTracePointInit, this), nullptr, nullptr,
-        nullptr);
+    modules.emplace_back("Tracepoint", std::bind(&BioServer::BioServerTracePointInit, this), nullptr, nullptr, nullptr);
 #endif
     modules.emplace_back("Diagnose", std::bind(&BioServer::BioServerDiagnoseInit, this), nullptr, nullptr, nullptr);
     modules.emplace_back("Tracer", std::bind(&BioServer::BioTraceInit, this), nullptr, nullptr,
-        std::bind(&BioServer::BioTraceExit, this));
+                         std::bind(&BioServer::BioTraceExit, this));
     modules.emplace_back("UnderFs", std::bind(&BioServer::BioUnderFsInit, this), nullptr, nullptr,
-        std::bind(&BioServer::BioUnderFsExit, this));
+                         std::bind(&BioServer::BioUnderFsExit, this));
     modules.emplace_back("Bdm", std::bind(&BioServer::BioBdmInit, this), nullptr, nullptr,
-        std::bind(&BioServer::BioBdmExit, this));
+                         std::bind(&BioServer::BioBdmExit, this));
     modules.emplace_back("Net", std::bind(&BioServer::BioNetInit, this), nullptr, nullptr,
-        std::bind(&BioServer::BioNetExit, this));
+                         std::bind(&BioServer::BioNetExit, this));
     modules.emplace_back("Flow", std::bind(&BioServer::BioFlowInit, this), nullptr, nullptr,
-        std::bind(&BioServer::BioFlowExit, this));
+                         std::bind(&BioServer::BioFlowExit, this));
     modules.emplace_back("Cache", std::bind(&BioServer::BioCacheInit, this), nullptr, nullptr,
-        std::bind(&BioServer::BioCacheExit, this));
+                         std::bind(&BioServer::BioCacheExit, this));
     modules.emplace_back("MirrorServer", std::bind(&BioServer::BioMirrorServerInit, this), nullptr, nullptr,
-        std::bind(&BioServer::BioMirrorServerExit, this));
+                         std::bind(&BioServer::BioMirrorServerExit, this));
     modules.emplace_back("CM", std::bind(&BioServer::BioCmInit, this), nullptr, nullptr,
-        std::bind(&BioServer::BioCmExit, this));
+                         std::bind(&BioServer::BioCmExit, this));
     return modules;
 }
 
@@ -203,26 +202,25 @@ std::vector<ModuleDesc> BioServer::BuildStandaloneModules()
 {
     std::vector<ModuleDesc> modules;
 #ifdef USE_DEBUG_TP_TOOLS
-    modules.emplace_back("Tracepoint", std::bind(&BioServer::BioServerTracePointInit, this), nullptr, nullptr,
-        nullptr);
+    modules.emplace_back("Tracepoint", std::bind(&BioServer::BioServerTracePointInit, this), nullptr, nullptr, nullptr);
 #endif
     modules.emplace_back("Diagnose", std::bind(&BioServer::BioServerDiagnoseInit, this), nullptr, nullptr, nullptr);
     modules.emplace_back("Tracer", std::bind(&BioServer::BioTraceInit, this), nullptr, nullptr,
-        std::bind(&BioServer::BioTraceExit, this));
+                         std::bind(&BioServer::BioTraceExit, this));
     modules.emplace_back("UnderFs", std::bind(&BioServer::BioUnderFsInit, this), nullptr, nullptr,
-        std::bind(&BioServer::BioUnderFsExit, this));
+                         std::bind(&BioServer::BioUnderFsExit, this));
     modules.emplace_back("Bdm", std::bind(&BioServer::BioBdmInit, this), nullptr, nullptr,
-        std::bind(&BioServer::BioBdmExit, this));
+                         std::bind(&BioServer::BioBdmExit, this));
     modules.emplace_back("StandaloneMem", std::bind(&BioServer::BioStandaloneMemInit, this), nullptr, nullptr,
-        std::bind(&BioServer::BioStandaloneMemExit, this));
+                         std::bind(&BioServer::BioStandaloneMemExit, this));
     modules.emplace_back("Flow", std::bind(&BioServer::BioFlowInit, this), nullptr, nullptr,
-        std::bind(&BioServer::BioFlowExit, this));
+                         std::bind(&BioServer::BioFlowExit, this));
     modules.emplace_back("StandaloneView", std::bind(&BioServer::BioStandaloneViewInit, this), nullptr, nullptr,
-        nullptr);
+                         nullptr);
     modules.emplace_back("Cache", std::bind(&BioServer::BioCacheInit, this), nullptr, nullptr,
-        std::bind(&BioServer::BioCacheExit, this));
+                         std::bind(&BioServer::BioCacheExit, this));
     modules.emplace_back("MirrorServer", std::bind(&BioServer::BioMirrorServerInit, this), nullptr, nullptr,
-        std::bind(&BioServer::BioMirrorServerExit, this));
+                         std::bind(&BioServer::BioMirrorServerExit, this));
     return modules;
 }
 
@@ -279,7 +277,8 @@ BResult BioServer::StartExpireChecker()
         return BIO_ALLOC_FAIL;
     }
     return expireChecker->ExpireCheckerInit(mConfig->GetNetConfig().tlsCaCertPath,
-        mConfig->GetNetConfig().tlsServerCertPath, mConfig->GetNetConfig().opensslLibDir);
+                                            mConfig->GetNetConfig().tlsServerCertPath,
+                                            mConfig->GetNetConfig().opensslLibDir);
 }
 
 BResult BioServer::Start()
@@ -478,7 +477,7 @@ BResult BioServer::BioSsuInit(DiskDevices &outDiskList)
     if (mStandaloneMode) {
         spaceName = "ssu_rank_" + std::to_string(mConfig->GetStandaloneDeviceId());
         tenant = "ssu_tenant" + std::to_string(mConfig->GetStandaloneDeviceId());
-        dev_name = "rank" + std::to_string(mConfig->GetStandaloneDeviceId()); 
+        dev_name = "rank" + std::to_string(mConfig->GetStandaloneDeviceId());
     } else {
         spaceName = "ssu_ubsio";
         tenant = "ssu_tenant";
@@ -493,9 +492,9 @@ BResult BioServer::BioSsuInit(DiskDevices &outDiskList)
     allocReq.strategy = static_cast<ubs_ssu_alloc_strategy_t>(daemonConfig.ssuAllocStrategy);
     SsuFillFixedField(allocReq.tenant, tenant.c_str());
 
-    LOG_INFO("Ssu space_alloc, name=" << spaceName << ", ns_size=" << sizeBytes
-        << ", ns_num=" << allocReq.ns_num << ", lba_format=" << allocReq.lba_format
-        << ", strategy=" << allocReq.strategy << ", tenant=" << tenant);
+    LOG_INFO("Ssu space_alloc, name=" << spaceName << ", ns_size=" << sizeBytes << ", ns_num=" << allocReq.ns_num
+                                      << ", lba_format=" << allocReq.lba_format << ", strategy=" << allocReq.strategy
+                                      << ", tenant=" << tenant);
 
     ubs_ssu_alloc_result_t *allocResult = nullptr;
     int32_t allocRet = api->space_alloc(&allocReq, &allocResult);
@@ -507,8 +506,8 @@ BResult BioServer::BioSsuInit(DiskDevices &outDiskList)
         return BIO_ERR;
     } else {
         allocatedByUs = true;
-        LOG_INFO("Ssu space_alloc succeed, name=" << spaceName
-            << ", namespace_cnt=" << (allocResult != nullptr ? allocResult->namespace_cnt : 0U));
+        LOG_INFO("Ssu space_alloc succeed, name=" << spaceName << ", namespace_cnt="
+                                                  << (allocResult != nullptr ? allocResult->namespace_cnt : 0U));
     }
 
     api->alloc_info_free(&allocResult);
@@ -523,8 +522,8 @@ BResult BioServer::BioSsuInit(DiskDevices &outDiskList)
     uint32_t ns_dev_path_cnt = 0;
     char dev_path[UBS_SSU_MAX_DEV_PATH_LENGTH] = {};
 
-    LOG_INFO("Ssu linear_space_attach req: name=" << attachReq.name << ", nqn=" << attachReq.nqn
-        << ", src_eid=" << attachReq.src_eid << ", dev_name=" << attachReq.dev_name << ".");
+    LOG_INFO("Ssu linear_space_attach req: name=" << attachReq.name << ", nqn=" << attachReq.nqn << ", src_eid="
+                                                  << attachReq.src_eid << ", dev_name=" << attachReq.dev_name << ".");
 
     int32_t attachRet = api->linear_space_attach(&attachReq, &ns_dev_paths, &ns_dev_path_cnt, dev_path);
     if (attachRet == UBS_ENGINE_ERR_ALREADY_ATTACHED) {
@@ -544,8 +543,7 @@ BResult BioServer::BioSsuInit(DiskDevices &outDiskList)
         }
         return BIO_ERR;
     }
-    LOG_INFO("Ssu linear_space_attach succeed, device=" << dev_path
-        << ", ns_dev_path_cnt=" << ns_dev_path_cnt);
+    LOG_INFO("Ssu linear_space_attach succeed, device=" << dev_path << ", ns_dev_path_cnt=" << ns_dev_path_cnt);
 
     auto cpyRet = strcpy_s(outDiskList.list[outDiskList.num].path, DISK_PATH_LEN, dev_path);
     if (cpyRet != 0) {
@@ -570,8 +568,12 @@ BResult BioServer::BioBdmInit()
 
     if (!daemonConfig.hasDiskCache && !daemonConfig.enableSsu) {
         DiskAllocator diskAllocator;
-        diskAllocator.alloc = [](uint32_t, uint64_t, uint64_t, uint64_t, uint64_t *) { return BIO_ERR; };
-        diskAllocator.free = [](uint32_t, uint64_t, uint64_t) { return; };
+        diskAllocator.alloc = [](uint32_t, uint64_t, uint64_t, uint64_t, uint64_t *) {
+            return BIO_ERR;
+        };
+        diskAllocator.free = [](uint32_t, uint64_t, uint64_t) {
+            return;
+        };
         FlowManager::RegisterDiskAllocator(diskAllocator);
         LOG_INFO("Disk cache is disabled, skip BDM initialization.");
         return BIO_OK;
@@ -579,7 +581,7 @@ BResult BioServer::BioBdmInit()
 
     auto ret = BdmSetIoEngine(daemonConfig.bdmIoEngine.c_str());
     ChkTrue(ret == BDM_CODE_OK, BIO_ERR,
-        "Failed to set BDM IO engine, engine:" << daemonConfig.bdmIoEngine << ", result:" << ret << ".");
+            "Failed to set BDM IO engine, engine:" << daemonConfig.bdmIoEngine << ", result:" << ret << ".");
     ret = BdmInit();
     ChkTrue(ret == BDM_CODE_OK, BIO_ERR, "Failed to init BDM, result:" << ret << ".");
     BdmSetDiskStartupInfo(mStandaloneMode ? 1U : 0U, mStandaloneMode ? mConfig->GetStandaloneDeviceId() : 0U);
@@ -700,8 +702,12 @@ BResult BioServer::StartRpcService(const NetOptions &opt)
     ChkTrue(ret == BIO_OK, BIO_ERR, "Start rpc engine failed, result:" << ret << ".");
 
     MemAllocator memAllocator;
-    memAllocator.alloc = [this](uint64_t size, uint64_t *addr) { return this->MemAlloc(size, addr); };
-    memAllocator.free = [this](uint64_t addr) { this->MemFree(addr); };
+    memAllocator.alloc = [this](uint64_t size, uint64_t *addr) {
+        return this->MemAlloc(size, addr);
+    };
+    memAllocator.free = [this](uint64_t addr) {
+        this->MemFree(addr);
+    };
     FlowManager::RegisterMemAllocator(memAllocator);
     return BIO_OK;
 }
@@ -720,8 +726,12 @@ BResult BioServer::BioStandaloneMemInit()
     ChkTrue(ret == BIO_OK, ret, "Start standalone memory pool failed, result:" << ret << ".");
 
     MemAllocator memAllocator;
-    memAllocator.alloc = [this](uint64_t size, uint64_t *addr) { return this->MemAlloc(size, addr); };
-    memAllocator.free = [this](uint64_t addr) { this->MemFree(addr); };
+    memAllocator.alloc = [this](uint64_t size, uint64_t *addr) {
+        return this->MemAlloc(size, addr);
+    };
+    memAllocator.free = [this](uint64_t addr) {
+        this->MemFree(addr);
+    };
     FlowManager::RegisterMemAllocator(memAllocator);
     return BIO_OK;
 }
@@ -765,12 +775,12 @@ BResult BioServer::BioNetInit()
     netOptions.handlerCount = netConfig.rpcDataWorkersCnt;
     netOptions.connCount = netConfig.rpcDataWorkersCnt;
     netOptions.enableTls = mConfig->GetNetConfig().enableTls;
-    netOptions.certificationPath = mConfig->GetNetConfig().tlsServerCertPath;      /* certification path */
-    netOptions.caCerPath = mConfig->GetNetConfig().tlsCaCertPath;                  /* caCert path */
-    netOptions.caCrlPath = mConfig->GetNetConfig().tlsCaCrlPath;                   /* caCrl path */
-    netOptions.privateKeyPath = mConfig->GetNetConfig().tlsServerKeyPath;          /* private key path */
-    netOptions.privateKeyPassword = mConfig->GetNetConfig().tlsServerKeyPassPath;  /* private key password */
-    netOptions.decrypterLibPath = mConfig->GetNetConfig().decrypterLibPath;        /* decrypter lib path */
+    netOptions.certificationPath = mConfig->GetNetConfig().tlsServerCertPath;     /* certification path */
+    netOptions.caCerPath = mConfig->GetNetConfig().tlsCaCertPath;                 /* caCert path */
+    netOptions.caCrlPath = mConfig->GetNetConfig().tlsCaCrlPath;                  /* caCrl path */
+    netOptions.privateKeyPath = mConfig->GetNetConfig().tlsServerKeyPath;         /* private key path */
+    netOptions.privateKeyPassword = mConfig->GetNetConfig().tlsServerKeyPassPath; /* private key password */
+    netOptions.decrypterLibPath = mConfig->GetNetConfig().decrypterLibPath;       /* decrypter lib path */
     ret = StartRpcService(netOptions);
     ChkTrue(ret == BIO_OK, ret, "Start rpc service failed, result:" << ret << ".");
 
@@ -780,12 +790,12 @@ BResult BioServer::BioNetInit()
     netOptions.handlerCount = netConfig.ipcDataWorkersCnt;
     netOptions.connCount = netConfig.ipcDataWorkersCnt;
     netOptions.enableTls = mConfig->GetNetConfig().enableTls;
-    netOptions.certificationPath = mConfig->GetNetConfig().tlsServerCertPath;      /* certification path */
-    netOptions.caCerPath = mConfig->GetNetConfig().tlsCaCertPath;                  /* caCert path */
-    netOptions.caCrlPath = mConfig->GetNetConfig().tlsCaCrlPath;                   /* caCrl path */
-    netOptions.privateKeyPath = mConfig->GetNetConfig().tlsServerKeyPath;          /* private key path */
-    netOptions.privateKeyPassword = mConfig->GetNetConfig().tlsServerKeyPassPath;  /* private key password */
-    netOptions.decrypterLibPath = mConfig->GetNetConfig().decrypterLibPath;        /* decrypter lib path */
+    netOptions.certificationPath = mConfig->GetNetConfig().tlsServerCertPath;     /* certification path */
+    netOptions.caCerPath = mConfig->GetNetConfig().tlsCaCertPath;                 /* caCert path */
+    netOptions.caCrlPath = mConfig->GetNetConfig().tlsCaCrlPath;                  /* caCrl path */
+    netOptions.privateKeyPath = mConfig->GetNetConfig().tlsServerKeyPath;         /* private key path */
+    netOptions.privateKeyPassword = mConfig->GetNetConfig().tlsServerKeyPassPath; /* private key password */
+    netOptions.decrypterLibPath = mConfig->GetNetConfig().decrypterLibPath;       /* decrypter lib path */
     ret = StartIpcService(netOptions);
     ChkTrue(ret == BIO_OK, ret, "Start ipc service failed, result:" << ret << ".");
     mNetEngineInited = true;
@@ -880,8 +890,7 @@ BResult BioServer::BioStandaloneViewInit()
         mPtView = std::move(ptView);
         mCurPtTimes = Monotonic::TimeUs();
     }
-    LOG_INFO("Standalone view init success, localNid:" << mLocalNid.VNodeId() << ", ptNum:" << mPtView.size() <<
-        ".");
+    LOG_INFO("Standalone view init success, localNid:" << mLocalNid.VNodeId() << ", ptNum:" << mPtView.size() << ".");
     return BIO_OK;
 }
 
@@ -1001,7 +1010,7 @@ BResult BioServer::BioCacheInit()
                 ReConnect(nodeId);
             }
             nodeId = (nodeId == 1024) ? mLocalNid.VNodeId() : nodeId;
-            QuotaHolder holder = { nodeId, static_cast<uint64_t>(pid) };
+            QuotaHolder holder = {nodeId, static_cast<uint64_t>(pid)};
             CacheOverloadCtrl::Instance().RecycleQuota(holder);
             if (mirror.Get() != nullptr) {
                 mirror->RecycleDataMsgMem(pid);
@@ -1064,7 +1073,7 @@ BResult BioServer::BioServerDiagnoseInit()
         return BIO_OK;
     }
 #endif
-    const char* soFileName = "libcli_agent.so";
+    const char *soFileName = "libcli_agent.so";
     void *handler = dlopen(soFileName, RTLD_NOW);
     if (handler == nullptr) {
         LOG_ERROR("Failed to open library() " << soFileName << " dlopen, error " << dlerror());
@@ -1151,8 +1160,8 @@ void BioServer::Connection()
         if (it->second.status != CM_NODE_NORMAL) {
             continue;
         }
-        LOG_INFO("Connect to node:" << it->second.id.VNodeId() << ", ip:" << it->second.ip << ", port:" <<
-            it->second.port << ".");
+        LOG_INFO("Connect to node:" << it->second.id.VNodeId() << ", ip:" << it->second.ip
+                                    << ", port:" << it->second.port << ".");
         ConnectInfo info(mLocalNid.VNodeId(), 0, it->second.id.VNodeId(), it->second.ip, it->second.port, NO_1);
         auto handler = [this](uintptr_t userCtx, int32_t ret, ConnectInfo &info) -> void {
             if (ret != BIO_OK) {
@@ -1297,8 +1306,8 @@ BResult BioServer::HandleCmNodeEvent(const std::map<CmNodeId, CmNodeInfo, CmNode
 
 bool BioServer::CheckNeedCrb(const std::map<uint16_t, CmPtInfo> &ptInfos)
 {
-    for (const auto &ptInfo: ptInfos) {
-        for (const auto &copy: ptInfo.second.copys) {
+    for (const auto &ptInfo : ptInfos) {
+        for (const auto &copy : ptInfo.second.copys) {
             if (copy.state == CM_COPY_RECOVERY) {
                 return true;
             }
@@ -1332,8 +1341,8 @@ BResult BioServer::HandleCmPtEvent(const std::map<uint16_t, CmPtInfo> &ptInfos)
     LOG_INFO("Cur pt times:" << mCurPtTimes);
     return BIO_OK;
 }
-}
-}
+} // namespace bio
+} // namespace ock
 
 using namespace ock::bio;
 
@@ -1487,21 +1496,21 @@ int32_t GetPtView(QueryPtViewRequest *req, QueryPtViewResponse *rsp)
 
 int32_t CreateFlowMaster(CreateFlowRequest *req, CreateFlowResponse *rsp)
 {
-    BResult ret = BioServer::Instance()->GetMirrorServer()->CreateFlowMaster(req->comm.pid, req->comm.ptId,
-        req->comm.ptv, *rsp);
+    BResult ret =
+        BioServer::Instance()->GetMirrorServer()->CreateFlowMaster(req->comm.pid, req->comm.ptId, req->comm.ptv, *rsp);
     return static_cast<int32_t>(ret);
 }
 
 int32_t CreateFlowSlave(CreateFlowRequest *req)
 {
-    return static_cast<int32_t>(BioServer::Instance()->GetMirrorServer()->CreateFlowSlave(req->comm.pid, req->comm.ptId,
-        req->comm.ptv, req->flowId, req->isDegrade));
+    return static_cast<int32_t>(BioServer::Instance()->GetMirrorServer()->CreateFlowSlave(
+        req->comm.pid, req->comm.ptId, req->comm.ptv, req->flowId, req->isDegrade));
 }
 
 int32_t DestroyFlow(DestroyFlowRequest *req)
 {
-    return BioServer::Instance()->GetMirrorServer()->DestroyFlow(req->comm.pid, req->comm.ptId,
-                                                                 req->comm.ptv, req->flowId);
+    return BioServer::Instance()->GetMirrorServer()->DestroyFlow(req->comm.pid, req->comm.ptId, req->comm.ptv,
+                                                                 req->flowId);
 }
 
 int32_t GetSlice(GetSliceRequest *req, GetSliceResponse **rsp)
@@ -1513,7 +1522,7 @@ int32_t GetSlice(GetSliceRequest *req, GetSliceResponse **rsp)
     }
     WCacheSlicePtr sliceP = nullptr;
     BResult ret = BioServer::Instance()->GetMirrorServer()->GetSlice(req->flowId, req->flowOffset, req->flowIndex,
-        req->length, sliceP);
+                                                                     req->length, sliceP);
     if (UNLIKELY(ret != BIO_OK)) {
         LOG_ERROR("Get slice failed:" << ret << ".");
         return static_cast<int32_t>(ret);
@@ -1589,8 +1598,8 @@ int32_t Put(PutRequest *req, PutResponse *rsp)
     BResult ret = BIO_OK;
     WCacheSlicePtr sliceP = nullptr;
     if (req->sliceLen == 0) {
-        MrInfo mrInfo = { req->mrAddress, static_cast<uint32_t>(req->mrSize) };
-        std::vector<FlowAddr> addrVec = { FlowAddr(mrInfo) };
+        MrInfo mrInfo = {req->mrAddress, static_cast<uint32_t>(req->mrSize)};
+        std::vector<FlowAddr> addrVec = {FlowAddr(mrInfo)};
         BIO_TP_START(PUT_SLICELEN_ZERO_ALLOC_SLICE_FAIL, &sliceP, nullptr);
         sliceP = MakeRef<WCacheSlice>(req->flowId, req->flowOffset, req->flowIndex, req->length, addrVec);
         BIO_TP_END;

@@ -13,9 +13,9 @@
 #ifndef CM_THREADPOOL_H
 #define CM_THREADPOOL_H
 
-#include <stdint.h>
 #include <pthread.h>
 #include <semaphore.h>
+#include <stdint.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -27,7 +27,8 @@ typedef void *(*THREAD_CALL_BACK)(void *arg);
 #define THREAD_POOL_MAX_THREADS 2048
 #define THREAD_POOL_MAX_QUEUE_SIZE 32768
 
-enum {
+enum
+{
     THREAD_POOL_RUNNING,
     THREAD_POOL_EXIT_DELAY,      // 延迟退出，等待队列任务处理完
     THREAD_POOL_EXIT_IMMEDIATELY // 立即退出
@@ -64,7 +65,9 @@ typedef struct {
 } CM_THREAD_POOL_S;
 
 CM_THREAD_POOL_S *CmThreadPoolCreate(uint16_t threadNum, uint16_t queueSize, uint16_t flags, const char *poolName);
+
 int32_t CmThreadPoolAdd(CM_THREAD_POOL_S *pool, THREAD_CALL_BACK callback, void *args);
+
 int32_t CmThreadPoolDestroy(CM_THREAD_POOL_S *pool, int32_t flags);
 
 #ifdef __cplusplus

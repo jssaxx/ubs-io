@@ -26,15 +26,19 @@ namespace ubsio {
 class StrUtil {
 public:
     static bool StartWith(const std::string &src, const std::string &start);
+
     static bool EndWith(const std::string &src, const std::string &end);
 
     static bool StrToLong(const std::string &src, long &value);
+
     static bool StrToFloat(const std::string &src, float &value);
 
     static void Split(const std::string &src, const std::string &sep, std::vector<std::string> &out);
+
     static void Split(const std::string &src, const std::string &sep, std::set<std::string> &out);
 
     static void StrTrim(std::string &src);
+
     static void Replace(std::string &src, const std::string &regex, const std::string &replaced);
 };
 

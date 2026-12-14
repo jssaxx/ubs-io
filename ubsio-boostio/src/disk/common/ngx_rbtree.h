@@ -41,8 +41,11 @@ struct ngx_rbtree_s {
 #define ngx_rb_entry(ptr, type, member) CONTAINER_OF(ptr, type, member)
 
 void ngx_rbtree_insert(ngx_rbtree_t *tree, ngx_rbtree_node_t *node, void *context);
+
 void ngx_rbtree_delete(ngx_rbtree_t *tree, ngx_rbtree_node_t *node);
+
 ngx_rbtree_node_t *ngx_rbtree_next(ngx_rbtree_t *tree, ngx_rbtree_node_t *node);
+
 void ngx_rbtree_replace(ngx_rbtree_t *tree, ngx_rbtree_node_t *target, ngx_rbtree_node_t *source);
 
 #define ngx_rbt_red(node) ((node)->color = 1)

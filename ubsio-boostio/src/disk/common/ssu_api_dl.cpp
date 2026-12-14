@@ -14,11 +14,11 @@
 #include <unistd.h>
 #include <cstdio>
 #include <cstring>
-#include <new>
 #include <mutex>
+#include <new>
 
-#include "bio_log.h"
 #include "bio_file_util.h"
+#include "bio_log.h"
 #include "ssu_api_dl.h"
 
 namespace ock {
@@ -45,25 +45,24 @@ int DlSsuApi::LoadSsuApiDl()
         return -1;
     }
 
-    SsuApiOps *ops = new (std::nothrow) SsuApiOps {};
+    SsuApiOps *ops = new (std::nothrow) SsuApiOps{};
     if (ops == nullptr) {
         LOG_ERROR("alloc SsuApiOps failed");
         dlclose(sdk);
         return -1;
     }
 
-#define SSU_DLSYM(field)                                                                  \
-    do {                                                                                  \
-        dlerror();                                                                        \
-        ops->field = reinterpret_cast<decltype(ops->field)>(dlsym(sdk, "ubs_ssu_" #field)); \
-        const char *ssuDlErr = dlerror();                                                 \
-        if (ssuDlErr != nullptr || ops->field == nullptr) {                              \
-            LOG_ERROR("dlsym failed: ubs_ssu_" #field << ", err="                        \
-                << (ssuDlErr != nullptr ? ssuDlErr : "null"));                           \
-            delete ops;                                                                  \
-            dlclose(sdk);                                                                \
-            return -1;                                                                   \
-        }                                                                                 \
+#define SSU_DLSYM(field)                                                                                         \
+    do {                                                                                                         \
+        dlerror();                                                                                               \
+        ops->field = reinterpret_cast<decltype(ops->field)>(dlsym(sdk, "ubs_ssu_" #field));                      \
+        const char *ssuDlErr = dlerror();                                                                        \
+        if (ssuDlErr != nullptr || ops->field == nullptr) {                                                      \
+            LOG_ERROR("dlsym failed: ubs_ssu_" #field << ", err=" << (ssuDlErr != nullptr ? ssuDlErr : "null")); \
+            delete ops;                                                                                          \
+            dlclose(sdk);                                                                                        \
+            return -1;                                                                                           \
+        }                                                                                                        \
     } while (0)
 
     SSU_DLSYM(alloc_info_list);

@@ -50,15 +50,26 @@ StandaloneRuntimeConfigResponse MakeRuntimeConfig()
 
 class ClientNetStateGuard {
 public:
-    explicit ClientNetStateGuard(BioClientNetPtr netParam) : net(netParam), mode(netParam->mMode),
-        workScene(netParam->mWorkScene), workIoAlignSize(netParam->mWorkIoAlignSize),
-        workIoTimeOut(netParam->mWorkIoTimeOut), workNetTimeOut(netParam->mWorkNetTimeOut),
-        logLevel(netParam->mLogLevel), enableHtrace(netParam->mEnableHtrace), enableCrc(netParam->mEnableCrc),
-        enableCli(netParam->mEnableCli), shmFd(netParam->mShmFd), serverPid(netParam->mServerPid),
-        netSegmentSize(netParam->mNetSegmentSize), shmOffset(netParam->mShmOffset), shmLength(netParam->mShmLength),
-        shmKey(netParam->mShmKey), enablePrometheus(netParam->mEnablePrometheus),
-        prometheusListenAddress(netParam->mPrometheusListenAddress),
-        prometheusScrapeIntervalSec(netParam->mPrometheusScrapeIntervalSec)
+    explicit ClientNetStateGuard(BioClientNetPtr netParam)
+        : net(netParam),
+          mode(netParam->mMode),
+          workScene(netParam->mWorkScene),
+          workIoAlignSize(netParam->mWorkIoAlignSize),
+          workIoTimeOut(netParam->mWorkIoTimeOut),
+          workNetTimeOut(netParam->mWorkNetTimeOut),
+          logLevel(netParam->mLogLevel),
+          enableHtrace(netParam->mEnableHtrace),
+          enableCrc(netParam->mEnableCrc),
+          enableCli(netParam->mEnableCli),
+          shmFd(netParam->mShmFd),
+          serverPid(netParam->mServerPid),
+          netSegmentSize(netParam->mNetSegmentSize),
+          shmOffset(netParam->mShmOffset),
+          shmLength(netParam->mShmLength),
+          shmKey(netParam->mShmKey),
+          enablePrometheus(netParam->mEnablePrometheus),
+          prometheusListenAddress(netParam->mPrometheusListenAddress),
+          prometheusScrapeIntervalSec(netParam->mPrometheusScrapeIntervalSec)
     {
     }
 
@@ -104,7 +115,7 @@ public:
     std::string prometheusListenAddress;
     uint32_t prometheusScrapeIntervalSec;
 };
-}
+} // namespace
 
 TEST(BioClientNetTest, standalone_runtime_config_validation_checks_boundaries)
 {

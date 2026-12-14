@@ -13,14 +13,15 @@
 #ifndef NET_CONNECTOR_H
 #define NET_CONNECTOR_H
 
-#include "net_common.h"
 #include "bio_execution.h"
+#include "net_common.h"
 
 namespace ock {
 namespace bio {
 class ConnectTask : public Runnable {
 public:
     explicit ConnectTask(NetEngine *engine);
+
     ~ConnectTask() override;
 
     void Run() override;
@@ -67,16 +68,16 @@ private:
     }
 
 private:
-    ConnectMode mode = ConnectMode::CONNECT_RPC;    /* connect mode */
-    NetEngine *mEngine = nullptr;                   /* engine, use raw pointer to avoid include files dead-locks */
-    ConnectInfo mConnectInfo{};                     /* connect info */
-    BResult mResult = BIO_OK;                       /* connect result */
-    bool mSyncConnect = true;                       /* connect type */
-    bool mFinish = false;                           /* for sync connect */
-    std::mutex mMutex;                              /* for sync connect */
-    std::condition_variable mCV;                    /* for sync connect */
-    AsyncConnHandler mAsyncHandler = nullptr;       /* for async connect */
-    uintptr_t mUserCtx = 0;                         /* for async connect */
+    ConnectMode mode = ConnectMode::CONNECT_RPC; /* connect mode */
+    NetEngine *mEngine = nullptr;                /* engine, use raw pointer to avoid include files dead-locks */
+    ConnectInfo mConnectInfo{};                  /* connect info */
+    BResult mResult = BIO_OK;                    /* connect result */
+    bool mSyncConnect = true;                    /* connect type */
+    bool mFinish = false;                        /* for sync connect */
+    std::mutex mMutex;                           /* for sync connect */
+    std::condition_variable mCV;                 /* for sync connect */
+    AsyncConnHandler mAsyncHandler = nullptr;    /* for async connect */
+    uintptr_t mUserCtx = 0;                      /* for async connect */
 
     friend class NetConnector;
 };
@@ -84,9 +85,11 @@ private:
 class NetConnector {
 public:
     explicit NetConnector(NetEngine *engine);
+
     ~NetConnector();
 
     BResult Start();
+
     void Stop();
 
     inline void SetLocalNodeId(const uint32_t &nodeId)
@@ -95,6 +98,7 @@ public:
     }
 
     BResult AsyncConnect(ConnectInfo &info, AsyncConnHandler &handler, uintptr_t ctx);
+
     BResult SyncConnect(ConnectInfo &info);
 
     DEFINE_REF_COUNT_FUNCTIONS
@@ -111,6 +115,6 @@ private:
 };
 
 using NetConnectorPtr = Ref<NetConnector>;
-}
-}
+} // namespace bio
+} // namespace ock
 #endif // NET_CONNECTOR_H

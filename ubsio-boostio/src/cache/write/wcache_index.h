@@ -49,6 +49,7 @@ public:
 
 private:
     WCacheIndexTable *GetIndexTable(uint16_t ptId);
+
     static uint32_t Hash(const Key &key);
 
 private:
@@ -58,8 +59,7 @@ private:
     DEFINE_REF_COUNT_VARIABLE;
 };
 using WCacheIndexPtr = Ref<WCacheIndex>;
-}
-}
-
+} // namespace bio
+} // namespace ock
 
 #endif // BOOSTIO_WCACHE_INDEX_H

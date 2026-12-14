@@ -60,35 +60,103 @@ public:
     }
 
     BResult Init() override;
+
     void Stop() override;
+
     BResult Put(const char *key, const char *value, const size_t len) override;
+
     BResult Get(const char *key, char *value, const size_t len, const uint64_t off) override;
+
     BResult Delete(const char *key) override;
+
     BResult Stat(const char *key, ObjStat &objStat) override;
+
     BResult List(const char *prefix, std::unordered_map<std::string, ObjStat> &objStat) override;
 
 #ifdef DEBUG_UT
-    void SetRadosCreate2(RadosCreate2Fn fn) { mRadosCreate2 = fn; }
-    void SetRadosConfReadFile(RadosConfReadFileFn fn) { mRadosConfReadFile = fn; }
-    void SetRadosShutdown(RadosShutdownFn fn) { mRadosShutdown = fn; }
-    void SetRadosConnect(RadosConnectFn fn) { mRadosConnect = fn; }
-    void SetRadosPoolLookup(RadosPoolLookupFn fn) { mRadosPoolLookup = fn; }
-    void SetRadosPoolCreate(RadosPoolCreateFn fn) { mRadosPoolCreate = fn; }
-    void SetRadosIoCtxCreate(RadosIoCtxCreateFn fn) { mRadosIoCtxCreate = fn; }
-    void SetRadosIoCtxDestroy(RadosIoCtxDestroyFn fn) { mRadosIoCtxDestroy = fn; }
-    void SetRadosWrite(RadosWriteFn fn) { mRadosWrite = fn; }
-    void SetRadosRead(RadosReadFn fn) { mRadosRead = fn; }
-    void SetRadosRemove(RadosRemoveFn fn) { mRadosRemove = fn; }
-    void SetRadosStat(RadosStatFn fn) { mRadosStat = fn; }
-    void SetRadosNobjectsListOpen(RadosNobjectsListOpenFn fn) { mRadosNobjectsListOpen = fn; }
-    void SetRadosNobjectsListNext(RadosNobjectsListNextFn fn) { mRadosNobjectsListNext = fn; }
-    void SetRadosNobjectsListClose(RadosNobjectsListCloseFn fn) { mRadosNobjectsListClose = fn; }
+    void SetRadosCreate2(RadosCreate2Fn fn)
+    {
+        mRadosCreate2 = fn;
+    }
+
+    void SetRadosConfReadFile(RadosConfReadFileFn fn)
+    {
+        mRadosConfReadFile = fn;
+    }
+
+    void SetRadosShutdown(RadosShutdownFn fn)
+    {
+        mRadosShutdown = fn;
+    }
+
+    void SetRadosConnect(RadosConnectFn fn)
+    {
+        mRadosConnect = fn;
+    }
+
+    void SetRadosPoolLookup(RadosPoolLookupFn fn)
+    {
+        mRadosPoolLookup = fn;
+    }
+
+    void SetRadosPoolCreate(RadosPoolCreateFn fn)
+    {
+        mRadosPoolCreate = fn;
+    }
+
+    void SetRadosIoCtxCreate(RadosIoCtxCreateFn fn)
+    {
+        mRadosIoCtxCreate = fn;
+    }
+
+    void SetRadosIoCtxDestroy(RadosIoCtxDestroyFn fn)
+    {
+        mRadosIoCtxDestroy = fn;
+    }
+
+    void SetRadosWrite(RadosWriteFn fn)
+    {
+        mRadosWrite = fn;
+    }
+
+    void SetRadosRead(RadosReadFn fn)
+    {
+        mRadosRead = fn;
+    }
+
+    void SetRadosRemove(RadosRemoveFn fn)
+    {
+        mRadosRemove = fn;
+    }
+
+    void SetRadosStat(RadosStatFn fn)
+    {
+        mRadosStat = fn;
+    }
+
+    void SetRadosNobjectsListOpen(RadosNobjectsListOpenFn fn)
+    {
+        mRadosNobjectsListOpen = fn;
+    }
+
+    void SetRadosNobjectsListNext(RadosNobjectsListNextFn fn)
+    {
+        mRadosNobjectsListNext = fn;
+    }
+
+    void SetRadosNobjectsListClose(RadosNobjectsListCloseFn fn)
+    {
+        mRadosNobjectsListClose = fn;
+    }
 #endif
 
 private:
     void *LoadFunction(const char *name);
+
     BResult LoadCephLibrary();
+
     BResult InitOperations();
+
     void LoadCephConfig();
 
     RadosCreate2Fn mRadosCreate2 = nullptr;
@@ -117,7 +185,7 @@ private:
     std::string mPool;
 };
 
-}
-}
+} // namespace bio
+} // namespace ock
 
 #endif // BOOSTIO_DL_CEPHSYSTEM_H

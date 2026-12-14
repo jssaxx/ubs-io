@@ -10,13 +10,13 @@
  * See the Mulan PSL v2 for more details.
  */
 
+#include "ubsio_kvc_instance.h"
 #include <numeric>
 #include <utility>
+#include "dl_acl_api.h"
 #include "ubsio_kvc_operation.h"
 #include "ubsio_kvc_stream_manager.h"
-#include "dl_acl_api.h"
 #include "ubsio_nds_manager.h"
-#include "ubsio_kvc_instance.h"
 
 namespace ock {
 namespace ubsio {
@@ -152,7 +152,7 @@ KvcError KvcInstance::Read(const std::vector<std::string> &keyVector,
     }
 
     // 2.2 将数据从dram拷贝到hbm中.
-    void* stream = KvcStreamManager::GetAclStream();
+    void *stream = KvcStreamManager::GetAclStream();
     if (UNLIKELY(stream == nullptr)) {
         LOG_ERROR("Kv cache stream is nullptr, can not do memcpy");
         FreeDramAddrs(std::move(dramAddrsVector), keysCount);
@@ -163,14 +163,14 @@ KvcError KvcInstance::Read(const std::vector<std::string> &keyVector,
         if (batchResult[i] != UBSIO_KVC_OK) {
             continue;
         }
-        void* dramAddr = dramAddrsVector[i];
+        void *dramAddr = dramAddrsVector[i];
         uint32_t offset = 0;
-        
+
         for (uint32_t j = 0; j < npuAddrsVector[i].size(); ++j) {
-            void* dst = reinterpret_cast<void*>(npuAddrsVector[i][j]);
-            void* src = reinterpret_cast<void*>(reinterpret_cast<char*>(dramAddr) + offset);
+            void *dst = reinterpret_cast<void *>(npuAddrsVector[i][j]);
+            void *src = reinterpret_cast<void *>(reinterpret_cast<char *>(dramAddr) + offset);
             int32_t aclRet = ACLApi::AclrtMemcpyAsync(dst, lengthsVector[i][j], src, lengthsVector[i][j],
-                ACL_MEMCPY_HOST_TO_DEVICE, stream);
+                                                      ACL_MEMCPY_HOST_TO_DEVICE, stream);
             if (UNLIKELY(aclRet != 0)) {
                 LOG_ERROR("Aclrt memcpy async failed, ret: " << aclRet);
                 results[i] = UBSIO_KVC_ERR;
@@ -189,5 +189,5 @@ KvcError KvcInstance::Read(const std::vector<std::string> &keyVector,
     return (aclRet == 0) ? UBSIO_KVC_OK : UBSIO_KVC_ERR;
 }
 
-} // ubsio
-} // ock
+} // namespace ubsio
+} // namespace ock

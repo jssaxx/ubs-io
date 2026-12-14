@@ -10,15 +10,15 @@
  * See the Mulan PSL v2 for more details.
  */
 
-#include <algorithm>
 #include <fcntl.h>
+#include <unistd.h>
+#include <algorithm>
 #include <map>
 #include <mutex>
 #include <set>
 #include <sstream>
 #include <string>
 #include <unordered_map>
-#include <unistd.h>
 #include <utility>
 #include <vector>
 
@@ -70,7 +70,7 @@ std::string MakeTempPath(const std::string &name)
 }
 
 BioConfigPtr MakeStandaloneConfig(const std::vector<std::string> &diskList, const std::vector<int64_t> &diskCaps,
-    uint32_t deviceCount)
+                                  uint32_t deviceCount)
 {
     auto config = MakeRef<BioConfig>();
     config->mDaemonConfig.diskList = diskList;
@@ -91,11 +91,11 @@ bool ContainsExactlyOne(const std::vector<std::string> &selected, const std::str
     count += std::find(selected.begin(), selected.end(), second) != selected.end() ? 1 : 0;
     return count == 1;
 }
-}
+} // namespace
 
 TEST(TestStandaloneConfig, legacy_device_count_zero_selects_disk_by_device_id)
 {
-    std::vector<std::string> disks = { "disk0", "disk1", "disk2" };
+    std::vector<std::string> disks = {"disk0", "disk1", "disk2"};
     auto config = MakeStandaloneConfig(disks, MakeDiskCaps(disks.size()), 0);
 
     config->SetStandaloneDeviceInfo(1);
@@ -119,7 +119,7 @@ TEST(TestStandaloneConfig, no_disk_cache_skips_standalone_disk_selection)
 
 TEST(TestStandaloneConfig, legacy_device_count_zero_rejects_out_of_range_device_id)
 {
-    std::vector<std::string> disks = { "disk0", "disk1" };
+    std::vector<std::string> disks = {"disk0", "disk1"};
     auto config = MakeStandaloneConfig(disks, MakeDiskCaps(disks.size()), 0);
 
     config->SetStandaloneDeviceInfo(2);
@@ -129,19 +129,19 @@ TEST(TestStandaloneConfig, legacy_device_count_zero_rejects_out_of_range_device_
 
 TEST(TestStandaloneConfig, select_disk_requires_device_info_and_consistent_caps)
 {
-    std::vector<std::string> disks = { "disk0", "disk1" };
+    std::vector<std::string> disks = {"disk0", "disk1"};
     auto config = MakeStandaloneConfig(disks, MakeDiskCaps(disks.size()), 2);
 
     EXPECT_EQ(config->SelectStandaloneDiskByDeviceInfo(), BIO_INVALID_PARAM);
 
-    auto badCapsConfig = MakeStandaloneConfig(disks, { TEST_DISK_CAP }, 2);
+    auto badCapsConfig = MakeStandaloneConfig(disks, {TEST_DISK_CAP}, 2);
     badCapsConfig->SetStandaloneDeviceInfo(0);
     EXPECT_EQ(badCapsConfig->SelectStandaloneDiskByDeviceInfo(), BIO_ERR);
 }
 
 TEST(TestStandaloneConfig, device_count_rejects_invalid_distribution_inputs)
 {
-    std::vector<std::string> disks = { "disk0", "disk1" };
+    std::vector<std::string> disks = {"disk0", "disk1"};
 
     auto outOfRangeConfig = MakeStandaloneConfig(disks, MakeDiskCaps(disks.size()), 2);
     outOfRangeConfig->SetStandaloneDeviceInfo(2);
@@ -151,14 +151,14 @@ TEST(TestStandaloneConfig, device_count_rejects_invalid_distribution_inputs)
     tooFewDisksConfig->SetStandaloneDeviceInfo(0);
     EXPECT_EQ(tooFewDisksConfig->SelectStandaloneDiskByDeviceInfo(), BIO_INVALID_PARAM);
 
-    auto invalidCapConfig = MakeStandaloneConfig(disks, { TEST_DISK_CAP, 0 }, 2);
+    auto invalidCapConfig = MakeStandaloneConfig(disks, {TEST_DISK_CAP, 0}, 2);
     invalidCapConfig->SetStandaloneDeviceInfo(1);
     EXPECT_EQ(invalidCapConfig->SelectStandaloneDiskByDeviceInfo(), BIO_INVALID_PARAM);
 }
 
 TEST(TestStandaloneConfig, device_count_distributes_non_integer_disk_count)
 {
-    std::vector<std::string> disks = { "disk0", "disk1", "disk2", "disk3", "disk4" };
+    std::vector<std::string> disks = {"disk0", "disk1", "disk2", "disk3", "disk4"};
     std::set<std::string> selectedDisks;
     std::vector<size_t> selectedSizes;
 
@@ -196,7 +196,7 @@ TEST(TestStandaloneConfig, device_count_spreads_partitions_from_same_physical_di
     ASSERT_TRUE(diskB0.CreateSymlinkTo(targetB.path));
     ASSERT_TRUE(diskB1.CreateSymlinkTo(targetB.path));
 
-    std::vector<std::string> disks = { diskA0.path, diskA1.path, diskB0.path, diskB1.path };
+    std::vector<std::string> disks = {diskA0.path, diskA1.path, diskB0.path, diskB1.path};
     for (uint32_t deviceId = 0; deviceId < 2; deviceId++) {
         auto config = MakeStandaloneConfig(disks, MakeDiskCaps(disks.size()), 2);
         config->SetStandaloneDeviceInfo(deviceId);

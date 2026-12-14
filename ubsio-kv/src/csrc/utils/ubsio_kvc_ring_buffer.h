@@ -23,7 +23,8 @@ namespace ubsio {
 /*
  * @brief A ring buffer, guarded by spin lock, allow flex capacity
  */
-template <typename T> class RingBuffer {
+template <typename T>
+class RingBuffer {
 public:
     explicit RingBuffer(uint32_t capacity) : mCapacity(capacity) {}
 
@@ -333,9 +334,12 @@ public:
     }
 
     RingBuffer(const RingBuffer &) = delete;
+
     RingBuffer(RingBuffer &&) = delete;
-    RingBuffer &operator = (const RingBuffer &) = delete;
-    RingBuffer &operator = (RingBuffer &&) = delete;
+
+    RingBuffer &operator=(const RingBuffer &) = delete;
+
+    RingBuffer &operator=(RingBuffer &&) = delete;
 
 private:
     T *mRingBuf = nullptr;
@@ -349,7 +353,8 @@ private:
 /*
  * @brief A blocking queue on top of ring buffer
  */
-template <typename T> class RingBufferBlockingQueue {
+template <typename T>
+class RingBufferBlockingQueue {
 public:
     explicit RingBufferBlockingQueue(uint32_t capacity) : mRingBuffer(capacity) {}
 
@@ -469,6 +474,6 @@ private:
     sem_t mSem{};              /* semaphore to wait and notify */
 };
 
-}
-}
+} // namespace ubsio
+} // namespace ock
 #endif // UBSIO_KVC_RING_BUFFER_H

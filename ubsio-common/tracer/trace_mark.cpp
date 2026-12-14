@@ -1,20 +1,20 @@
 #include "trace_mark.h"
 
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
 #include <algorithm>
 #include <atomic>
 #include <cerrno>
+#include <chrono>
 #include <cmath>
 #include <condition_variable>
-#include <chrono>
 #include <ctime>
-#include <fcntl.h>
 #include <fstream>
 #include <iomanip>
 #include <mutex>
 #include <sstream>
-#include <sys/stat.h>
 #include <thread>
-#include <unistd.h>
 #include <vector>
 
 namespace ock {
@@ -46,15 +46,16 @@ std::string CurrentTime()
 {
     time_t rawTime = 0;
     time(&rawTime);
-    struct tm timeInfo {};
+    struct tm timeInfo {
+    };
     if (localtime_r(&rawTime, &timeInfo) == nullptr) {
         return "";
     }
 
     std::stringstream ss;
-    ss << std::setfill('0') << std::setw(TIME_WIDTH) << std::right << timeInfo.tm_hour << ":"
-       << std::setfill('0') << std::setw(TIME_WIDTH) << std::right << timeInfo.tm_min << ":"
-       << std::setfill('0') << std::setw(TIME_WIDTH) << std::right << timeInfo.tm_sec;
+    ss << std::setfill('0') << std::setw(TIME_WIDTH) << std::right << timeInfo.tm_hour << ":" << std::setfill('0')
+       << std::setw(TIME_WIDTH) << std::right << timeInfo.tm_min << ":" << std::setfill('0') << std::setw(TIME_WIDTH)
+       << std::right << timeInfo.tm_sec;
     return ss.str();
 }
 
@@ -79,19 +80,18 @@ std::string HeaderString()
 void UpdateMin(std::atomic<uint64_t> &target, uint64_t value)
 {
     uint64_t current = target.load(std::memory_order_relaxed);
-    while (value < current && !target.compare_exchange_weak(current, value, std::memory_order_relaxed)) {
-    }
+    while (value < current && !target.compare_exchange_weak(current, value, std::memory_order_relaxed)) {}
 }
 
 void UpdateMax(std::atomic<uint64_t> &target, uint64_t value)
 {
     uint64_t current = target.load(std::memory_order_relaxed);
-    while (value > current && !target.compare_exchange_weak(current, value, std::memory_order_relaxed)) {
-    }
+    while (value > current && !target.compare_exchange_weak(current, value, std::memory_order_relaxed)) {}
 }
 
 std::string FormatTraceLine(const std::string &name, uint64_t begin, uint64_t goodEnd, uint64_t badEnd,
-    uint64_t minLatency, uint64_t maxLatency, uint64_t totalLatency, double p99LatencyUs, uint16_t interval)
+                            uint64_t minLatency, uint64_t maxLatency, uint64_t totalLatency, double p99LatencyUs,
+                            uint16_t interval)
 {
     const uint64_t finished = goodEnd + badEnd;
     const uint64_t onFly = begin > finished ? begin - finished : 0;
@@ -100,18 +100,16 @@ std::string FormatTraceLine(const std::string &name, uint64_t begin, uint64_t go
     std::ostringstream os;
     os.flags(std::ios::fixed);
     os.precision(NUMBER_PRECISION);
-    os << std::left << std::setw(NAME_WIDTH) << name << "\t" << std::left << std::setw(DIGIT_WIDTH) << begin
-       << "\t" << std::left << std::setw(DIGIT_WIDTH) << goodEnd
-       << "\t" << std::left << std::setw(DIGIT_WIDTH) << badEnd
-       << "\t" << std::left << std::setw(DIGIT_WIDTH) << onFly
-       << "\t" << std::left << std::setw(DIGIT_WIDTH) << (static_cast<double>(begin) / intervalSeconds)
-       << "\t" << std::left << std::setw(DIGIT_WIDTH)
-       << (minLatency == UINT64_MAX ? 0.0 : static_cast<double>(minLatency) / NS_PER_US)
-       << "\t" << std::left << std::setw(DIGIT_WIDTH) << static_cast<double>(maxLatency) / NS_PER_US
-       << "\t" << std::left << std::setw(DIGIT_WIDTH)
-       << (goodEnd == 0 ? 0.0 : static_cast<double>(totalLatency) / static_cast<double>(goodEnd) / NS_PER_US)
-       << "\t" << std::left << std::setw(DIGIT_WIDTH) << p99LatencyUs
-       << "\t" << std::left << std::setw(DIGIT_WIDTH) << static_cast<double>(totalLatency) / NS_PER_US;
+    os << std::left << std::setw(NAME_WIDTH) << name << "\t" << std::left << std::setw(DIGIT_WIDTH) << begin << "\t"
+       << std::left << std::setw(DIGIT_WIDTH) << goodEnd << "\t" << std::left << std::setw(DIGIT_WIDTH) << badEnd
+       << "\t" << std::left << std::setw(DIGIT_WIDTH) << onFly << "\t" << std::left << std::setw(DIGIT_WIDTH)
+       << (static_cast<double>(begin) / intervalSeconds) << "\t" << std::left << std::setw(DIGIT_WIDTH)
+       << (minLatency == UINT64_MAX ? 0.0 : static_cast<double>(minLatency) / NS_PER_US) << "\t" << std::left
+       << std::setw(DIGIT_WIDTH) << static_cast<double>(maxLatency) / NS_PER_US << "\t" << std::left
+       << std::setw(DIGIT_WIDTH)
+       << (goodEnd == 0 ? 0.0 : static_cast<double>(totalLatency) / static_cast<double>(goodEnd) / NS_PER_US) << "\t"
+       << std::left << std::setw(DIGIT_WIDTH) << p99LatencyUs << "\t" << std::left << std::setw(DIGIT_WIDTH)
+       << static_cast<double>(totalLatency) / NS_PER_US;
     return os.str();
 }
 
@@ -200,9 +198,9 @@ struct TracePoint {
     std::string TotalLine(uint16_t interval) const
     {
         return FormatTraceLine(GetName(), begin.load(std::memory_order_relaxed),
-            goodEnd.load(std::memory_order_relaxed), badEnd.load(std::memory_order_relaxed),
-            minLatency.load(std::memory_order_relaxed), maxLatency.load(std::memory_order_relaxed),
-            totalLatency.load(std::memory_order_relaxed), PercentileUs(false), interval);
+                               goodEnd.load(std::memory_order_relaxed), badEnd.load(std::memory_order_relaxed),
+                               minLatency.load(std::memory_order_relaxed), maxLatency.load(std::memory_order_relaxed),
+                               totalLatency.load(std::memory_order_relaxed), PercentileUs(false), interval);
     }
 
     std::string IntervalLine(uint16_t interval)
@@ -214,7 +212,7 @@ struct TracePoint {
         const uint64_t minValue = intervalMinLatency.exchange(UINT64_MAX, std::memory_order_relaxed);
         const uint64_t maxValue = intervalMaxLatency.exchange(0, std::memory_order_relaxed);
         return FormatTraceLine(GetName(), beginValue, goodValue, badValue, minValue, maxValue, totalValue,
-            PercentileUs(true), interval);
+                               PercentileUs(true), interval);
     }
 
 private:
@@ -274,19 +272,19 @@ private:
 private:
     mutable std::mutex nameMutex;
     std::string name;
-    std::atomic<bool> active{ false };
-    std::atomic<uint64_t> begin{ 0 };
-    std::atomic<uint64_t> goodEnd{ 0 };
-    std::atomic<uint64_t> badEnd{ 0 };
-    std::atomic<uint64_t> totalLatency{ 0 };
-    std::atomic<uint64_t> minLatency{ UINT64_MAX };
-    std::atomic<uint64_t> maxLatency{ 0 };
-    std::atomic<uint64_t> intervalBegin{ 0 };
-    std::atomic<uint64_t> intervalGoodEnd{ 0 };
-    std::atomic<uint64_t> intervalBadEnd{ 0 };
-    std::atomic<uint64_t> intervalTotalLatency{ 0 };
-    std::atomic<uint64_t> intervalMinLatency{ UINT64_MAX };
-    std::atomic<uint64_t> intervalMaxLatency{ 0 };
+    std::atomic<bool> active{false};
+    std::atomic<uint64_t> begin{0};
+    std::atomic<uint64_t> goodEnd{0};
+    std::atomic<uint64_t> badEnd{0};
+    std::atomic<uint64_t> totalLatency{0};
+    std::atomic<uint64_t> minLatency{UINT64_MAX};
+    std::atomic<uint64_t> maxLatency{0};
+    std::atomic<uint64_t> intervalBegin{0};
+    std::atomic<uint64_t> intervalGoodEnd{0};
+    std::atomic<uint64_t> intervalBadEnd{0};
+    std::atomic<uint64_t> intervalTotalLatency{0};
+    std::atomic<uint64_t> intervalMinLatency{UINT64_MAX};
+    std::atomic<uint64_t> intervalMaxLatency{0};
     mutable std::mutex samplesMutex;
     mutable std::vector<uint64_t> samples;
     mutable std::vector<uint64_t> intervalSamples;
@@ -373,7 +371,7 @@ public:
 private:
     TraceStore() = default;
     TraceStore(const TraceStore &) = delete;
-    TraceStore &operator = (const TraceStore &) = delete;
+    TraceStore &operator=(const TraceStore &) = delete;
 
     void EnsurePoints()
     {
@@ -458,14 +456,14 @@ private:
 
 private:
     std::mutex initMutex;
-    TracePoint *points{ nullptr };
+    TracePoint *points{nullptr};
     std::atomic<bool> enabled{false};
     mutable std::mutex dumpMutex;
     std::condition_variable dumpCond;
     std::thread dumpThread;
     std::string dumpFile;
-    uint16_t dumpInterval{ DEFAULT_IOPS_INTERVAL };
-    bool dumpRunning{ false };
+    uint16_t dumpInterval{DEFAULT_IOPS_INTERVAL};
+    bool dumpRunning{false};
 };
 
 } // namespace
@@ -502,7 +500,8 @@ bool TraceMark::IsEnable()
 
 uint64_t TraceMark::NowNs()
 {
-    struct timespec ts {};
+    struct timespec ts {
+    };
     clock_gettime(CLOCK_MONOTONIC, &ts);
     return static_cast<uint64_t>(ts.tv_sec) * 1000000000ULL + static_cast<uint64_t>(ts.tv_nsec);
 }
@@ -525,5 +524,5 @@ void TraceMark::MarkEnd(int32_t traceId, uint64_t latencyNs, int32_t retCode)
     point->End(latencyNs, retCode);
 }
 
-}
-}
+} // namespace tracemark
+} // namespace ock

@@ -45,7 +45,8 @@ const char *GetPrometheusListenAddress(void);
 
 #ifndef UBSIO_META_EVENT_C_DEFINED
 #define UBSIO_META_EVENT_C_DEFINED
-typedef enum {
+typedef enum
+{
     UBSIO_META_RECOVER_C = 0,
     UBSIO_META_DELETE_C = 1,
 } UbsioMetaEventTypeC;

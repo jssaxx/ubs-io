@@ -10,6 +10,7 @@
  * See the Mulan PSL v2 for more details.
  */
 
+#include <unistd.h>
 #include <cstdint>
 #include <cstring>
 #include <functional>
@@ -18,7 +19,6 @@
 #include <mutex>
 #include <string>
 #include <unordered_map>
-#include <unistd.h>
 #include <vector>
 
 #include "gtest/gtest.h"
@@ -70,9 +70,13 @@ int32_t StandaloneAsyncGetOpStub(GetRequest *req, GetResponse *rsp)
 }
 
 struct AgentStateGuard {
-    explicit AgentStateGuard(BioClientAgentPtr agentParam) : agent(agentParam), mode(agentParam->mMode),
-        handler(agentParam->handler), getRuntimeConfigOp(agentParam->getRuntimeConfigOp), getOp(agentParam->getOp),
-        standaloneDeviceInfo(agentParam->mStandaloneDeviceInfo)
+    explicit AgentStateGuard(BioClientAgentPtr agentParam)
+        : agent(agentParam),
+          mode(agentParam->mMode),
+          handler(agentParam->handler),
+          getRuntimeConfigOp(agentParam->getRuntimeConfigOp),
+          getOp(agentParam->getOp),
+          standaloneDeviceInfo(agentParam->mStandaloneDeviceInfo)
     {
     }
 
@@ -99,7 +103,7 @@ struct AsyncGetCallbackState {
     uint64_t realLen{0};
     uint32_t respLen{0};
 };
-}
+} // namespace
 
 TEST(BioClientAgentTest, standalone_device_must_be_set_before_initialize)
 {

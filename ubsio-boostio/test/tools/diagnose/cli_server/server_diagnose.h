@@ -22,21 +22,35 @@ namespace diagnose {
 class BioServerCommand {
 public:
     static int Initialize() noexcept;
+
     static void Destroy() noexcept;
+
     static int32_t LoadSymbols();
+
     static void PrintLongText(const std::string &text);
 
     static void BioServerDebugProcess(int argc, char *argv[]) noexcept;
+
     static void BioServerDebugHelp(char *command, int detail) noexcept;
+
     static void HandleModifyEvictWaterLevel(uint8_t tier, uint64_t level);
+
     static void HandleModifyMemReadWriteRatio(const std::string &ratios);
+
     static void HandleModifyDiskReadWriteRatio(const std::string &ratios);
+
     static void BioServerHandleShow(const std::vector<std::string> &cmds);
+
     static void HandleServerTrace(const std::vector<std::string> &cmds);
+
     static void HandleRCachePut(const std::vector<std::string> &cmds);
+
     static void HandleRCacheGet(const std::vector<std::string> &cmds);
+
     static void HandleRCacheDelete(const std::vector<std::string> &cmds);
+
     static void HandleBdmPerf(const std::vector<std::string> &cmds);
+
     static void HandleBdmVerify(const std::vector<std::string> &cmds);
 
 private:
@@ -47,9 +61,9 @@ private:
     static CliPrintBufFuncPtr mPrintOp;
     static CliSendBufFuncPtr mSendOp;
 };
-}
-}
-}
+} // namespace diagnose
+} // namespace bio
+} // namespace ock
 
 #ifdef __cplusplus
 extern "C" {

@@ -30,21 +30,30 @@ namespace tp {
 class CommonTp {
 public:
     static void Register() noexcept;
+
     static void Deregister() noexcept;
 
 public:
     static void IntValueCallback(BioTracepointParam *user, int *value, int set) noexcept;
+
     static void IntValueResetCallback(BioTracepointParam *user, int *value) noexcept;
+
     static void IntValueErrnoCallback(BioTracepointParam *user, int *value, int set, int err) noexcept;
+
     static void LongValueCallback(BioTracepointParam *user, long *value, long set) noexcept;
+
     static void LongValueErrnoCallback(BioTracepointParam *user, long *value, long set, int err) noexcept;
+
     static void BoolValueCallback(BioTracepointParam *user, bool *value, bool set) noexcept;
+
     static void NoProcessCallback(BioTracepointParam *user) noexcept;
-    static void PointerValueCallback(BioTracepointParam *user, void** value, void* set) noexcept;
-    static void PointerValueResetCallback(BioTracepointParam *user, void** value) noexcept;
+
+    static void PointerValueCallback(BioTracepointParam *user, void **value, void *set) noexcept;
+
+    static void PointerValueResetCallback(BioTracepointParam *user, void **value) noexcept;
 };
-}
-}
-}
+} // namespace tp
+} // namespace bio
+} // namespace ock
 
 #endif // BIO_TP_COMMON_H

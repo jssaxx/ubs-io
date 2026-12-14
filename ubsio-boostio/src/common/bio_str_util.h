@@ -14,25 +14,29 @@
 #define BOOSTIO_BIO_STR_UTIL_H
 #include <cmath>
 #include <cstring>
+#include <regex>
+#include <set>
 #include <string>
 #include <vector>
-#include <set>
-#include <regex>
 
 namespace ock {
 namespace bio {
 class StrUtil {
 public:
     static bool StartWith(const std::string &src, const std::string &start);
+
     static bool EndWith(const std::string &src, const std::string &end);
 
     static bool StrToLong(const std::string &src, long &value);
+
     static bool StrToFloat(const std::string &src, float &value);
 
     static void Split(const std::string &src, const std::string &sep, std::vector<std::string> &out);
+
     static void Split(const std::string &src, const std::string &sep, std::set<std::string> &out);
 
     static void StrTrim(std::string &src);
+
     static void Replace(std::string &src, const std::string &regex, const std::string &replaced);
 };
 
@@ -128,6 +132,6 @@ inline void StrUtil::Replace(std::string &src, const std::string &regex, const s
         src = src.substr(0, src.length() - 1);
     }
 }
-}
-}
+} // namespace bio
+} // namespace ock
 #endif // BOOSTIO_BIO_STR_UTIL_H

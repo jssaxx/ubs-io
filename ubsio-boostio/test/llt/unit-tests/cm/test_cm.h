@@ -24,11 +24,12 @@ class TestCm : public testing::Test {
 
 public:
     static void Stub();
+
     static void CancelNodeStub();
 
 private:
     static bool gSetup;
 };
-}
-}
+} // namespace bio
+} // namespace ock
 #endif // BOOSTIO_TEST_CM_H
