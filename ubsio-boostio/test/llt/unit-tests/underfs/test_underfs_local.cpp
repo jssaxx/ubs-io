@@ -16,6 +16,7 @@
 
 #include "file_system_factory.h"
 #include "gtest/gtest.h"
+#include "local_file_pack.h"
 #include "local_system.h"
 #include "underfs_config.h"
 
@@ -130,14 +131,14 @@ TEST(TestUnderFsLocal, crud_with_aligned_and_unaligned_io)
     EXPECT_EQ(std::memcmp(alignedValue + TEST_IO_OFFSET, readBuffer, TEST_IO_OFFSET), 0);
 
     const char *unalignedKey = "local-unaligned-key";
-    const char *unalignedValue = "unaligned-value";
+    alignas(LOCAL_FILE_IO_ALIGNMENT) const char unalignedValue[] = "unaligned-value";
     const size_t unalignedLength = std::strlen(unalignedValue);
     ASSERT_EQ(fileSystem->Put(unalignedKey, unalignedValue, unalignedLength), BIO_OK);
     char unalignedRead[64] = {0};
     ASSERT_EQ(fileSystem->Get(unalignedKey, unalignedRead, unalignedLength, 0), BIO_OK);
     EXPECT_STREQ(unalignedRead, unalignedValue);
 
-    const char *replacement = "replacement-value";
+    alignas(LOCAL_FILE_IO_ALIGNMENT) const char replacement[] = "replacement-value";
     ASSERT_EQ(fileSystem->Put(unalignedKey, replacement, std::strlen(replacement)), BIO_OK);
     char existingRead[64] = {0};
     ASSERT_EQ(fileSystem->Get(unalignedKey, existingRead, unalignedLength, 0), BIO_OK);
@@ -160,7 +161,7 @@ TEST(TestUnderFsLocal, data_is_visible_after_restart)
     InitializeLocalConfig(root.Path());
 
     const char *key = "local-restart-key";
-    const char *value = "persistent-value";
+    alignas(LOCAL_FILE_IO_ALIGNMENT) const char value[] = "persistent-value";
     {
         auto fileSystem = CreateLocal();
         ASSERT_NE(fileSystem, nullptr);

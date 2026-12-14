@@ -40,6 +40,20 @@ private:
                       bool requireFullLength) noexcept override;
 
     BResult OpenValue(const char *key, int &fd, uint64_t &valueSize) const noexcept;
+
+    BResult BuildFilePathForKey(const char *key, std::string &filePath) const noexcept;
+
+    BResult WriteTemporaryFile(const std::string &hashHex, const char *value, size_t fileSize, const char *tail,
+                               size_t tailSize, std::string &temporaryPath, std::string &finalPath) const noexcept;
+
+    static int32_t WriteAndClose(int32_t fd, const char *value, size_t len, const char *tail, size_t tailSize) noexcept;
+
+    BResult CreateTemporaryFile(const std::string &hashHex, std::string &leafPath, std::string &temporaryPath,
+                                int32_t &fd) const noexcept;
+
+    static BResult PublishFile(const std::string &temporaryPath, const std::string &finalPath) noexcept;
+
+    static void CleanupTemporaryFile(const std::string &temporaryPath) noexcept;
 };
 } // namespace bio
 } // namespace ock

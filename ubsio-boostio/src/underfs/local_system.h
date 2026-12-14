@@ -41,7 +41,7 @@ public:
 
     BResult Put(const char *key, const char *value, const size_t len) noexcept override;
 
-    BResult Put(const char *key, char *buffer, size_t len, size_t capacity) noexcept;
+    BResult PutV(const char *key, const iovec *iovs, size_t iovCount) noexcept;
 
     BResult Get(const char *key, char *value, const size_t len, const uint64_t off) noexcept override;
 
@@ -67,30 +67,24 @@ protected:
 
     void StopFileSystem() noexcept;
 
-    // The caller owns cleanup of a created temporary file until publication succeeds.
-    // outOfSpace reports ENOSPC independently of subsequent close, trace and logging calls.
-    BResult WriteTemporaryValue(const std::string &hashHex, const char *value, size_t fileSize, size_t alignedSize,
-                                std::string &temporaryPath, std::string &finalPath, bool &outOfSpace,
-                                const char *tail = nullptr, size_t tailSize = 0) const noexcept;
-
-    BResult PublishFile(const std::string &temporaryPath, const std::string &finalPath,
-                        bool &outOfSpace) const noexcept;
-
-    BResult CleanupTemporaryFile(const std::string &temporaryPath) const noexcept;
-
     BResult DeleteFile(const std::string &filePath) const noexcept;
 
+    // valueSize bounds payload reads. The reference pins indexed files during access.
     virtual BResult LookupFile(const char *key, std::string &filePath, uint64_t &valueSize,
                                FileReference &reference) noexcept;
 
     BResult BuildHash(const char *key, std::string &hashHex) const noexcept;
 
-    BResult BuildFilePath(const char *key, std::string &filePath) const noexcept;
+    std::string BuildLeafPath(const std::string &hashHex) const noexcept;
+
+    std::string BuildFilePath(const std::string &leafPath, const std::string &hashHex) const noexcept;
+
+    BResult EnsureLeafDirectory(const std::string &hashHex, std::string &leafPath) const noexcept;
 
     BResult HandleOpenError(const char *operation, int32_t errorCode) const noexcept;
 
 private:
-    BResult PutValue(const char *key, const char *value, size_t len, char *buffer, size_t capacity) noexcept;
+    static int32_t WriteAndClose(int32_t fd, const iovec *iovs, size_t iovCount, size_t fileBytes) noexcept;
 
     void StopLocalSystem() noexcept;
 
@@ -99,19 +93,20 @@ private:
     BResult RecoverEvictionState() noexcept;
 
     BResult ReserveWriteSpace(const std::string &key, uint64_t bytes) noexcept;
+
     // Claims eviction ownership before locking; requiredBytes must already be reserved by this write.
     BResult CheckAndEvict(uint64_t requiredBytes = 0) noexcept;
 
     void ReleaseWriteSpace(const std::string &key, uint64_t bytes) noexcept;
 
     BResult GetFileSystemSpace(uint64_t &total, uint64_t &available) const noexcept;
-    // Cleanup requires exclusive directory ownership and no reserved writes under mEvictionMutex.
-    BResult CollectRecoveryFiles(FileIndex &index, uint64_t &used, bool cleanupFiles = false) const noexcept;
 
-    BResult CollectLeafFiles(int firstFd, const std::string &firstName, FileIndex &index, uint64_t &used,
-                             bool cleanupFiles) const noexcept;
+    // Quarantine requires exclusive directory ownership and no reserved writes under mEvictionMutex.
+    BResult CollectRecoveryFiles(FileIndex &index, uint64_t &used) const noexcept;
 
-    static BResult CleanupRecoveredTemporaryFile(int directory, const std::string &name) noexcept;
+    BResult CollectLeafFiles(int firstFd, const std::string &firstName, FileIndex &index,
+                             uint64_t &used) const noexcept;
+
     // Caller holds mEvictionMutex and supplies a space snapshot; deletion refreshes available bytes.
     BResult EvictFiles(uint64_t requiredBytes, uint64_t &available) noexcept;
 
@@ -121,27 +116,15 @@ private:
 
     void NotifyMetaEvent(UfsLocalMetaEventType type, const std::string &key) noexcept;
 
-    BResult ReadFileMetadata(int fd, std::string &key, uint64_t &valueSize, bool &corrupt) const noexcept;
+    BResult ReadFileMetadata(int fd, std::string &key, FileRecord &record, bool &corrupt) const noexcept;
 
     using Sha256Function = unsigned char *(*)(const unsigned char *data, size_t len, unsigned char *digest);
 
-    std::string BuildLeafPath(const std::string &hashHex) const noexcept;
-
     static std::string BuildLeafPath(const std::string &root, const std::string &hashHex);
 
-    std::string BuildFilePath(const std::string &leafPath, const std::string &hashHex) const noexcept;
+    BResult OpenFile(const std::string &hashHex, const std::string &finalPath, int32_t &fd) const noexcept;
 
-    std::string BuildTemporaryPath(const std::string &leafPath, const std::string &hashHex) const noexcept;
-
-    BResult CreateValueTemporaryFile(const std::string &hashHex, std::string &leafPath, std::string &temporaryPath,
-                                     int32_t &fd, bool &outOfSpace) const noexcept;
-
-    BResult CreateTemporaryFile(std::string &temporaryPath, int32_t &fd, bool allowMissingDirectory,
-                                bool &outOfSpace) const noexcept;
-
-    BResult EnsureLeafDirectory(const std::string &hashHex, std::string &leafPath, bool &outOfSpace) const noexcept;
-
-    BResult EnsureDirectory(const std::string &path, bool &outOfSpace) const noexcept;
+    BResult EnsureDirectory(const std::string &path) const noexcept;
 
 protected:
     static bool IsDirectIoAligned(const char *value, size_t len, uint64_t off) noexcept;
@@ -161,7 +144,6 @@ private:
     void *mCryptoHandle{nullptr};
     Sha256Function mSha256{nullptr};
     int mRootFd{-1};
-    int mLeaseFd{-1};
     // Configured ubsio.standalone.device_count; lazy slot allocation does not change capacity division.
     uint32_t mDeviceCount{1};
     // 90% of filesystem total divided by configured device count, refreshed during space checks.

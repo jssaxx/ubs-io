@@ -11,8 +11,17 @@
  */
 
 #include <algorithm>
+#include <array>
 
+#include <sys/uio.h>
 #include "local_system_test_fixture.h"
+
+namespace {
+ssize_t WriteVector(int fd, const iovec *iovs, int count, off_t offset) noexcept
+{
+    return syscall(SYS_pwritev, fd, iovs, count, offset, 0UL);
+}
+} // namespace
 
 namespace local_system_test {
 LocalSystem *spaceOwner = nullptr;
@@ -24,11 +33,11 @@ uint32_t fileSystemSpaceQueries = 0;
 std::thread::id writeThread;
 const void *lastWriteBuffer = nullptr;
 
-ssize_t ObserveWrite(int fd, const void *value, size_t len, off_t offset) noexcept
+ssize_t ObserveWrite(int fd, const iovec *iovs, int count, off_t offset) noexcept
 {
     writeThread = std::this_thread::get_id();
-    lastWriteBuffer = value;
-    return syscall(SYS_pwrite64, fd, value, len, offset);
+    lastWriteBuffer = iovs[0].iov_base;
+    return WriteVector(fd, iovs, count, offset);
 }
 
 ReadGate *readGate = nullptr;
@@ -68,7 +77,7 @@ int FailEvictionUnlink(int, const char *, int)
     return -1;
 }
 
-int ObserveTemporaryCleanup(const char *path) noexcept
+int ObserveUnlink(const char *path) noexcept
 {
     ++unlinkAttempts;
     return static_cast<int>(syscall(SYS_unlinkat, AT_FDCWD, path, 0));
@@ -79,6 +88,8 @@ using namespace ock::bio;
 using namespace local_system_test;
 
 namespace {
+
+constexpr size_t SINGLE_VALUE_IOV_COUNT = 1;
 
 std::thread::id readThread;
 bool directRead = false;
@@ -94,22 +105,14 @@ ssize_t ObserveRead(int fd, void *value, size_t len, off_t offset)
     return syscall(SYS_pread64, fd, value, len, offset);
 }
 
-ssize_t InterruptedShortWrite(int fd, const void *value, size_t len, off_t offset) noexcept
+ssize_t FailedWrite(int fd, const iovec *, int, off_t) noexcept
 {
-    if (++writeAttempts == 1) {
-        errno = EINTR;
-        return -1;
-    }
-    return syscall(SYS_pwrite64, fd, value, std::min<size_t>(len, NO_4096), offset);
-}
-
-ssize_t FailedWrite(int, const void *, size_t, off_t) noexcept
-{
-    errno = EIO;
+    EXPECT_NE(fcntl(fd, F_GETFL) & O_DIRECT, 0);
+    errno = EINVAL;
     return -1;
 }
 
-ssize_t ZeroWriteWithStaleErrno(int, const void *, size_t, off_t) noexcept
+ssize_t ZeroWriteWithStaleErrno(int, const iovec *, int, off_t) noexcept
 {
     errno = ENOSPC;
     return 0;
@@ -125,30 +128,13 @@ int CloseAfterNoSpace(int fd) noexcept
     return result;
 }
 
-int PublishAfterNoSpace(const char *source, const char *target) noexcept
-{
-    if (++writeAttempts == 1) {
-        errno = ENOSPC;
-        return -1;
-    }
-    return static_cast<int>(syscall(SYS_renameat, AT_FDCWD, source, AT_FDCWD, target));
-}
-
-ssize_t FailedFooterWrite(int fd, const void *value, size_t len, off_t offset) noexcept
-{
-    if (offset == 0) {
-        return syscall(SYS_pwrite64, fd, value, std::min<size_t>(len, NO_4096), offset);
-    }
-    return FailedWrite(fd, value, len, offset);
-}
-
 TEST_F(TestLocalEviction, reads_and_writes_execute_on_the_calling_thread)
 {
     Start();
-    MOCKER(pwrite).stubs().will(invoke(ObserveWrite));
+    MOCKER(pwritev).stubs().will(invoke(ObserveWrite));
     MOCKER(pread).stubs().will(invoke(ObserveRead));
     const auto caller = std::this_thread::get_id();
-    ASSERT_EQ(system.Put("key", "value", 5), BIO_OK);
+    ASSERT_EQ(PutAligned(system, "key", "value", 5), BIO_OK);
     EXPECT_EQ(writeThread, caller);
     char value[5]{};
     ASSERT_EQ(system.Get("key", value, sizeof(value), 0), BIO_OK);
@@ -164,7 +150,7 @@ TEST_F(TestLocalEviction, synchronous_calls_require_initialization_and_can_resta
     EXPECT_EQ(system.GetWithRealLen("key", output, sizeof(output), 0, realLen), BIO_NOT_READY);
     EXPECT_EQ(realLen, 0U);
     Start();
-    ASSERT_EQ(system.Put("key", "value", 5), BIO_OK);
+    ASSERT_EQ(PutAligned(system, "key", "value", 5), BIO_OK);
     system.Stop();
     EXPECT_EQ(system.Get("key", output, sizeof(output), 0), BIO_NOT_READY);
     EXPECT_EQ(system.Exist("key"), BIO_NOT_READY);
@@ -177,7 +163,7 @@ TEST_F(TestLocalEviction, synchronous_calls_require_initialization_and_can_resta
 TEST_F(TestLocalEviction, metadata_operations_return_results_directly)
 {
     Start();
-    ASSERT_EQ(system.Put("key", "value", 5), BIO_OK);
+    ASSERT_EQ(PutAligned(system, "key", "value", 5), BIO_OK);
     FileSystem::ObjStat stat{};
     EXPECT_EQ(system.Exist("key"), BIO_OK);
     EXPECT_EQ(system.Stat("key", stat), BIO_OK);
@@ -191,7 +177,7 @@ TEST_F(TestLocalEviction, metadata_operations_return_results_directly)
 TEST_F(TestLocalEviction, stop_waits_for_synchronous_file_access_before_releasing_resources)
 {
     Start();
-    ASSERT_EQ(system.Put("key", "value", 5), BIO_OK);
+    ASSERT_EQ(PutAligned(system, "key", "value", 5), BIO_OK);
     ReadGate gate;
     readGate = &gate;
     MOCKER(pread).stubs().will(invoke(BlockingRead));
@@ -233,8 +219,8 @@ TEST_F(TestLocalEviction, slots_isolate_files_indexes_capacity_and_deletion)
     Start();
     EXPECT_EQ(system.mRootPath, root + "/slot_0");
     EXPECT_EQ(system.mCapacityBytes, (uint64_t{1024} * 1024 + 1) * 9 / 10 / 2);
-    ASSERT_EQ(system.Put("same-key", "first", 5), BIO_OK);
-    ASSERT_EQ(system.Put("slot-zero", "zero", 4), BIO_OK);
+    ASSERT_EQ(PutAligned(system, "same-key", "first", 5), BIO_OK);
+    ASSERT_EQ(PutAligned(system, "slot-zero", "zero", 4), BIO_OK);
 
     config.localConfig.slotIndex = 1;
     UnderFsConfig::Initialize(config);
@@ -243,8 +229,8 @@ TEST_F(TestLocalEviction, slots_isolate_files_indexes_capacity_and_deletion)
     EXPECT_EQ(peer.mRootPath, root + "/slot_1");
     EXPECT_EQ(peer.mCapacityBytes, system.mCapacityBytes);
     EXPECT_EQ(peer.Exist("slot-zero"), BIO_NOT_EXISTS);
-    ASSERT_EQ(peer.Put("same-key", "second", 6), BIO_OK);
-    ASSERT_EQ(peer.Put("slot-one", "one", 3), BIO_OK);
+    ASSERT_EQ(PutAligned(peer, "same-key", "second", 6), BIO_OK);
+    ASSERT_EQ(PutAligned(peer, "slot-one", "one", 3), BIO_OK);
     EXPECT_EQ(system.Exist("slot-one"), BIO_NOT_EXISTS);
     EXPECT_EQ(system.mUsedBytes, FileBytes("same-key", 5) + FileBytes("slot-zero", 4));
     EXPECT_EQ(peer.mUsedBytes, FileBytes("same-key", 6) + FileBytes("slot-one", 3));
@@ -296,8 +282,9 @@ TEST_F(TestLocalEviction, non_space_write_errors_do_not_query_capacity_or_retry)
 {
     Start();
     MOCKER(fstatvfs).expects(never());
-    MOCKER(pwrite).expects(once()).will(invoke(FailedWrite));
-    EXPECT_EQ(system.Put("key", "value", 5), BIO_UFS_IOERR);
+    MOCKER(pwrite).expects(never());
+    MOCKER(pwritev).expects(once()).will(invoke(FailedWrite));
+    EXPECT_EQ(PutAligned(system, "key", "value", 5), BIO_UFS_IOERR);
     EXPECT_EQ(Usage().usedBytes, 0U);
     EXPECT_EQ(Usage().reservedBytes, 0U);
     EXPECT_EQ(Usage().files, 0U);
@@ -307,36 +294,59 @@ TEST_F(TestLocalEviction, zero_byte_write_does_not_treat_stale_errno_as_enospc)
 {
     Start();
     MOCKER(fstatvfs).expects(never());
-    MOCKER(pwrite).expects(once()).will(invoke(ZeroWriteWithStaleErrno));
-    EXPECT_EQ(system.Put("key", "value", 5), BIO_UFS_IOERR);
+    MOCKER(pwritev).expects(once()).will(invoke(ZeroWriteWithStaleErrno));
+    EXPECT_EQ(PutAligned(system, "key", "value", 5), BIO_UFS_IOERR);
     EXPECT_EQ(Usage().reservedBytes, 0U);
     EXPECT_EQ(Usage().files, 0U);
 }
 
-TEST_F(TestLocalEviction, enospc_on_close_retries_without_publishing_the_failed_file)
+TEST_F(TestLocalEviction, enospc_on_close_rolls_back_the_write)
 {
     MockFileSystemCapacity(100000);
     Start();
+    std::string path;
+    ASSERT_EQ(BuildTestFilePath(system, "key", path), BIO_OK);
     writeAttempts = 0;
+    unlinkAttempts = 0;
     fileSystemSpaceQueries = 0;
+    MOCKER(unlink).stubs().will(invoke(ObserveUnlink));
     MOCKER(close).stubs().will(invoke(CloseAfterNoSpace));
-    ASSERT_EQ(system.Put("key", "value", 5), BIO_OK);
-    EXPECT_EQ(writeAttempts, 2U);
-    EXPECT_EQ(fileSystemSpaceQueries, 1U);
-    EXPECT_EQ(Usage().usedBytes, FileBytes("key", 5));
+    ASSERT_EQ(PutAligned(system, "key", "value", 5), BIO_UFS_IOERR);
+    EXPECT_EQ(writeAttempts, 1U);
+    EXPECT_EQ(unlinkAttempts, 1U);
+    EXPECT_EQ(access(path.c_str(), F_OK), -1);
+    EXPECT_EQ(errno, ENOENT);
+    EXPECT_EQ(fileSystemSpaceQueries, 0U);
+    EXPECT_EQ(system.Exist("key"), BIO_NOT_EXISTS);
+    EXPECT_EQ(Usage().files, 0U);
+    EXPECT_EQ(Usage().usedBytes, 0U);
     EXPECT_EQ(Usage().reservedBytes, 0U);
+    EXPECT_TRUE(CandidateKeys().empty());
+    EXPECT_TRUE(events.empty());
 }
 
-TEST_F(TestLocalEviction, enospc_on_rename_keeps_the_write_reference_until_the_retry_commits)
+TEST_F(TestLocalEviction, put_writes_the_target_file_before_committing_the_index)
 {
-    MockFileSystemCapacity(100000);
     Start();
-    writeAttempts = 0;
-    fileSystemSpaceQueries = 0;
-    MOCKER(rename).stubs().will(invoke(PublishAfterNoSpace));
-    ASSERT_EQ(system.Put("key", "value", 5), BIO_OK);
-    EXPECT_EQ(writeAttempts, 2U);
-    EXPECT_EQ(fileSystemSpaceQueries, 1U);
+    spaceOwner = &system;
+    MOCKER(rename).expects(never());
+    MOCKER(pwritev).expects(once()).will(invoke(+[](int fd, const iovec *iovs, int count, off_t offset) -> ssize_t {
+        std::string path;
+        EXPECT_EQ(BuildTestFilePath(*spaceOwner, "key", path), BIO_OK);
+        struct stat target {
+        };
+        struct stat opened {
+        };
+        EXPECT_EQ(stat(path.c_str(), &target), 0);
+        EXPECT_EQ(fstat(fd, &opened), 0);
+        EXPECT_EQ(target.st_ino, opened.st_ino);
+        FileRecord record;
+        FileReference reference;
+        EXPECT_EQ(spaceOwner->mEvictionPolicy->Lookup("key", record, reference), BIO_NOT_EXISTS);
+        return ObserveWrite(fd, iovs, count, offset);
+    }));
+    ASSERT_EQ(PutAligned(system, "key", "value", 5), BIO_OK);
+    EXPECT_EQ(system.Exist("key"), BIO_OK);
     EXPECT_EQ(Usage().usedBytes, FileBytes("key", 5));
     EXPECT_EQ(Usage().reservedBytes, 0U);
     EXPECT_EQ(Usage().files, 1U);
@@ -347,33 +357,40 @@ TEST_F(TestLocalEviction, duplicate_put_skips_space_checks_hashing_and_file_writ
     TraceEnableGuard traceGuard;
     MockFileSystemCapacity(100000);
     Start();
-    ASSERT_EQ(system.Put("key", "original", 8), BIO_OK);
+    const std::string key(LOCAL_FILE_MAX_KEY_SIZE, 'k');
+    ASSERT_EQ(PutAligned(system, key.c_str(), "original", 8), BIO_OK);
     FileRecord record;
     FileReference reader;
-    ASSERT_EQ(system.mEvictionPolicy->Lookup("key", record, reader), BIO_OK);
+    ASSERT_EQ(system.mEvictionPolicy->Lookup(key, record, reader), BIO_OK);
     auto *hash = ock::htracer::HtracerManager::GetPointPtr(UFS_TRACE_HASH_KEY);
     auto *write = ock::htracer::HtracerManager::GetPointPtr(UFS_TRACE_PUT_WRITE);
     const auto hashBefore = hash->GetBegin();
     const auto writeBefore = write->GetBegin();
     const auto originalHash = system.mSha256;
     system.mSha256 = nullptr;
-    mockFileSystemAvailableBytes = 0;
+    SetEvictionTarget(0);
     fileSystemSpaceQueries = 0;
-    MOCKER(pwrite).stubs().will(invoke(FailedWrite));
-    EXPECT_EQ(system.Put("key", "different", 9), BIO_OK);
+    MOCKER(posix_memalign).expects(never());
+    MOCKER(pwrite).expects(never());
+    MOCKER(pwritev).expects(never());
+    alignas(LOCAL_FILE_IO_ALIGNMENT) char different[] = "different";
+    constexpr size_t inputCount = 2;
+    const std::array<iovec, inputCount> iovs{{{}, {different, sizeof(different) - 1}}};
+    EXPECT_EQ(system.PutV(key.c_str(), iovs.data(), iovs.size()), BIO_OK);
+    EXPECT_EQ(system.PutV("no-space", iovs.data(), iovs.size()), BIO_UFS_IOERR);
     EXPECT_EQ(fileSystemSpaceQueries, 0U);
     EXPECT_EQ(hash->GetBegin(), hashBefore);
     EXPECT_EQ(write->GetBegin(), writeBefore);
-    EXPECT_EQ(Usage().usedBytes, FileBytes("key", 8));
+    EXPECT_EQ(Usage().usedBytes, FileBytes(key, 8));
     EXPECT_EQ(Usage().reservedBytes, 0U);
     EXPECT_EQ(Usage().files, 1U);
     EXPECT_TRUE(events.empty());
     system.mSha256 = originalHash;
     reader.Reset();
     char value[8]{};
-    ASSERT_EQ(system.Get("key", value, sizeof(value), 0), BIO_OK);
+    ASSERT_EQ(system.Get(key.c_str(), value, sizeof(value), 0), BIO_OK);
     EXPECT_EQ(std::string(value, sizeof(value)), "original");
-    EXPECT_EQ(system.Delete("key"), BIO_OK);
+    EXPECT_EQ(system.Delete(key.c_str()), BIO_OK);
 }
 
 TEST_F(TestLocalEviction, duplicate_pending_put_keeps_the_original_reservation_until_rollback)
@@ -383,7 +400,7 @@ TEST_F(TestLocalEviction, duplicate_pending_put_keeps_the_original_reservation_u
     const uint64_t reserved = FileBytes("pending", 5);
     ASSERT_EQ(Reserve("pending", reserved), BIO_OK);
     fileSystemSpaceQueries = 0;
-    EXPECT_EQ(system.Put("pending", "other", 5), BIO_OK);
+    EXPECT_EQ(PutAligned(system, "pending", "other", 5), BIO_OK);
     EXPECT_EQ(fileSystemSpaceQueries, 0U);
     EXPECT_EQ(Usage().reservedBytes, reserved);
     EXPECT_EQ(system.mEvictionPolicy->Size(), 1U);
@@ -391,7 +408,7 @@ TEST_F(TestLocalEviction, duplicate_pending_put_keeps_the_original_reservation_u
     std::unordered_map<std::string, uint64_t> snapshot;
     ASSERT_EQ(SnapshotKeys(snapshot), BIO_OK);
     EXPECT_TRUE(snapshot.empty());
-    ASSERT_EQ(system.Put("published", "value", 5), BIO_OK);
+    ASSERT_EQ(PutAligned(system, "published", "value", 5), BIO_OK);
     system.ReleaseWriteSpace("pending", reserved);
     EXPECT_EQ(Usage().reservedBytes, 0U);
     EXPECT_EQ(Usage().files, 1U);
@@ -403,29 +420,13 @@ TEST_F(TestLocalEviction, failed_hash_rolls_back_the_inserted_key_and_write_rese
     Start();
     const auto originalHash = system.mSha256;
     system.mSha256 = nullptr;
-    EXPECT_EQ(system.Put("key", "value", 5), BIO_UFS_IOERR);
+    EXPECT_EQ(PutAligned(system, "key", "value", 5), BIO_UFS_IOERR);
     EXPECT_EQ(Usage().files, 0U);
     EXPECT_EQ(Usage().usedBytes, 0U);
     EXPECT_EQ(Usage().reservedBytes, 0U);
     EXPECT_TRUE(CandidateKeys().empty());
     system.mSha256 = originalHash;
-    EXPECT_EQ(system.Put("key", "value", 5), BIO_OK);
-}
-
-TEST_F(TestLocalEviction, failed_publication_rolls_back_the_index_queue_and_write_reservation)
-{
-    Start();
-    unlinkAttempts = 0;
-    MOCKER(unlink).stubs().will(invoke(ObserveTemporaryCleanup));
-    MOCKER(rename).stubs().will(returnValue(-1));
-    EXPECT_EQ(system.Put("key", "value", 5), BIO_UFS_IOERR);
-    EXPECT_EQ(unlinkAttempts, 1U);
-    EXPECT_EQ(system.Exist("key"), BIO_NOT_EXISTS);
-    EXPECT_EQ(Usage().files, 0U);
-    EXPECT_EQ(Usage().usedBytes, 0U);
-    EXPECT_EQ(Usage().reservedBytes, 0U);
-    EXPECT_TRUE(CandidateKeys().empty());
-    EXPECT_TRUE(events.empty());
+    EXPECT_EQ(PutAligned(system, "key", "value", 5), BIO_OK);
 }
 
 TEST_F(TestLocalEviction, open_reader_keeps_the_selected_file_contents)
@@ -433,7 +434,7 @@ TEST_F(TestLocalEviction, open_reader_keeps_the_selected_file_contents)
     Start();
     Write("key", 'a', 1);
     std::string path;
-    ASSERT_EQ(system.BuildFilePath("key", path), BIO_OK);
+    ASSERT_EQ(BuildTestFilePath(system, "key", path), BIO_OK);
     int fd = open(path.c_str(), O_RDONLY);
     ASSERT_GE(fd, 0);
     struct CloseReader {
@@ -460,7 +461,7 @@ TEST_F(TestLocalEviction, failed_file_creation_releases_write_reservation)
     ASSERT_EQ(mkdir(first.c_str(), 0700), 0);
     const std::string leaf = first + "/" + hash.substr(2, 3);
     std::ofstream(leaf) << "not a directory";
-    EXPECT_EQ(system.Put("blocked", "value", 5), BIO_UFS_IOERR);
+    EXPECT_EQ(PutAligned(system, "blocked", "value", 5), BIO_UFS_IOERR);
     EXPECT_EQ(Usage().reservedBytes, 0U);
     EXPECT_EQ(Usage().usedBytes, 0U);
     EXPECT_TRUE(Usage().files == 0);
@@ -564,7 +565,6 @@ TEST_F(TestLocalEviction, c_configuration_copies_local_values_before_returning)
 TEST_F(TestLocalEviction, aligned_512_byte_io_preserves_value_offsets_and_recovery)
 {
     Start();
-    MOCKER(pwrite).stubs().will(invoke(ObserveWrite));
     MOCKER(pread).stubs().will(invoke(ObserveRead));
     void *memory = nullptr;
     ASSERT_EQ(posix_memalign(&memory, 4096, 4096), 0);
@@ -584,7 +584,7 @@ TEST_F(TestLocalEviction, aligned_512_byte_io_preserves_value_offsets_and_recove
     EXPECT_EQ(Usage().usedBytes, FileBytes("aligned", expected.size()));
     EXPECT_EQ(Usage().reservedBytes, 0U);
     std::string path;
-    ASSERT_EQ(system.BuildFilePath("aligned", path), BIO_OK);
+    ASSERT_EQ(BuildTestFilePath(system, "aligned", path), BIO_OK);
     struct stat status {
     };
     ASSERT_EQ(stat(path.c_str(), &status), 0);
@@ -607,7 +607,7 @@ TEST_F(TestLocalEviction, reads_never_expose_key_or_footer_bytes)
     Start();
     MOCKER(pread).stubs().will(invoke(ObserveRead));
     const std::string value(513, 'v');
-    ASSERT_EQ(system.Put("tail-key", value.data(), value.size()), BIO_OK);
+    ASSERT_EQ(PutAligned(system, "tail-key", value.data(), value.size()), BIO_OK);
     alignas(512) char output[1024];
     memset(output, '?', sizeof(output));
     size_t realLen = 0;
@@ -634,30 +634,133 @@ TEST_F(TestLocalEviction, reads_never_expose_key_or_footer_bytes)
     EXPECT_EQ(output[513], '?');
 }
 
-TEST_F(TestLocalEviction, put_retries_interruption_and_short_writes)
+TEST_F(TestLocalEviction, aligned_short_write_resumes_inside_the_next_span_after_eintr)
 {
     Start();
+    constexpr size_t secondSpanBlocks = 2;
+    alignas(LOCAL_FILE_IO_ALIGNMENT) char first[LOCAL_FILE_IO_ALIGNMENT];
+    alignas(LOCAL_FILE_IO_ALIGNMENT) char second[secondSpanBlocks * LOCAL_FILE_IO_ALIGNMENT];
+    std::memset(first, 'a', sizeof(first));
+    std::memset(second, 'b', LOCAL_FILE_IO_ALIGNMENT);
+    std::memset(second + LOCAL_FILE_IO_ALIGNMENT, 'c', sizeof(second) - LOCAL_FILE_IO_ALIGNMENT);
+    constexpr int valueSpanCount = 2;
+    const std::array<iovec, valueSpanCount> spans{{{first, sizeof(first)}, {second, sizeof(second)}}};
+    constexpr int writeCount = valueSpanCount + 1;
+    constexpr off_t resumeOffset = sizeof(first) + LOCAL_FILE_IO_ALIGNMENT;
+    constexpr off_t tailOffset = sizeof(first) + sizeof(second);
+    constexpr unsigned int resumeAttempts = 2;
+
+    MOCKER(pwritev)
+        .expects(once())
+        .with(any(), any(), eq(writeCount), eq(off_t{0}))
+        .will(invoke(+[](int fd, const iovec *iovs, int, off_t offset) -> ssize_t {
+            std::array<iovec, valueSpanCount> prefix;
+            std::copy_n(iovs, prefix.size(), prefix.begin());
+            prefix.back().iov_len = LOCAL_FILE_IO_ALIGNMENT;
+            return WriteVector(fd, prefix.data(), valueSpanCount, offset);
+        }));
     writeAttempts = 0;
-    MOCKER(pwrite).stubs().will(invoke(InterruptedShortWrite));
-    const std::string expected(NO_4096 - 1, 'a');
-    alignas(LOCAL_FILE_IO_ALIGNMENT) char buffer[2 * NO_4096];
-    std::memcpy(buffer, expected.data(), expected.size());
-    ASSERT_EQ(system.Put("short", buffer, expected.size(), sizeof(buffer)), BIO_OK);
-    EXPECT_EQ(writeAttempts, 3U);
-    std::string value(expected.size(), '\0');
-    ASSERT_EQ(system.Get("short", &value[0], value.size(), 0), BIO_OK);
-    EXPECT_EQ(value, expected);
-    EXPECT_EQ(Usage().usedBytes, FileBytes("short", value.size()));
+    MOCKER(pwritev)
+        .expects(exactly(resumeAttempts))
+        .with(any(), any(), any(), eq(resumeOffset))
+        .will(invoke(+[](int fd, const iovec *iovs, int count, off_t offset) -> ssize_t {
+            if (writeAttempts++ == 0) {
+                errno = EINTR;
+                return -1;
+            }
+            return ObserveWrite(fd, iovs, count, offset);
+        }));
+    MOCKER(pwritev).expects(once()).with(any(), any(), eq(1), eq(tailOffset)).will(invoke(WriteVector));
+
+    ASSERT_EQ(system.PutV("interrupted", spans.data(), spans.size()), BIO_OK);
+    EXPECT_EQ(lastWriteBuffer, second + LOCAL_FILE_IO_ALIGNMENT);
+    system.Stop();
+    Start();
+    const std::string expected = std::string(first, sizeof(first)) + std::string(second, sizeof(second));
+    std::string stored(expected.size(), '\0');
+    ASSERT_EQ(system.Get("interrupted", &stored[0], stored.size(), 0), BIO_OK);
+    EXPECT_EQ(stored, expected);
+}
+
+TEST_F(TestLocalEviction, vector_write_preserves_chunk_order_and_recovers_a_two_sector_tail)
+{
+    Start();
+    constexpr size_t inputCount = 4;
+    constexpr int writeCount = 3;
+    constexpr size_t tailBlocks = 2;
+    constexpr size_t valueTailSize = 500;
+    constexpr size_t secondLen = LOCAL_FILE_IO_ALIGNMENT + valueTailSize;
+    alignas(LOCAL_FILE_IO_ALIGNMENT) char first[LOCAL_FILE_IO_ALIGNMENT];
+    alignas(LOCAL_FILE_IO_ALIGNMENT) char second[tailBlocks * LOCAL_FILE_IO_ALIGNMENT];
+    std::memset(first, 'a', sizeof(first));
+    std::memset(second, 'b', LOCAL_FILE_IO_ALIGNMENT);
+    std::memset(second + LOCAL_FILE_IO_ALIGNMENT, 'c', LOCAL_FILE_IO_ALIGNMENT);
+    const std::string key(LOCAL_FILE_MAX_KEY_SIZE, 'k');
+    std::array<iovec, inputCount> iovs{{{first, sizeof(first)}, {}, {second, secondLen}, {}}};
+    const auto originalIovs = iovs;
+    MOCKER(posix_memalign).expects(never());
+    MOCKER(pwrite).expects(never());
+    MOCKER(ftruncate).expects(never());
+    MOCKER(pwritev)
+        .expects(once())
+        .with(any(), any(), eq(writeCount))
+        .will(invoke(+[](int fd, const iovec *spans, int count, off_t offset) -> ssize_t {
+            EXPECT_EQ(spans[0].iov_len, LOCAL_FILE_IO_ALIGNMENT);
+            EXPECT_EQ(spans[1].iov_len, LOCAL_FILE_IO_ALIGNMENT);
+            const auto &tailSpan = spans[count - 1];
+            EXPECT_EQ(tailSpan.iov_len, tailBlocks * LOCAL_FILE_IO_ALIGNMENT);
+            const auto *tail = static_cast<const char *>(tailSpan.iov_base);
+            EXPECT_EQ(reinterpret_cast<uintptr_t>(tail) % LOCAL_FILE_IO_ALIGNMENT, 0U);
+            constexpr size_t metadataOffset = tailBlocks * LOCAL_FILE_IO_ALIGNMENT - LOCAL_FILE_MAX_METADATA_SIZE;
+            EXPECT_TRUE(std::all_of(tail + valueTailSize, tail + metadataOffset, [](char c) { return c == 0; }));
+            lastWriteBuffer = spans[1].iov_base;
+            return WriteVector(fd, spans, count, offset);
+        }));
+    ASSERT_EQ(system.PutV(key.c_str(), iovs.data(), iovs.size()), BIO_OK);
+    for (size_t i = 0; i < iovs.size(); ++i) {
+        EXPECT_EQ(iovs[i].iov_base, originalIovs[i].iov_base);
+        EXPECT_EQ(iovs[i].iov_len, originalIovs[i].iov_len);
+    }
+    EXPECT_EQ(lastWriteBuffer, second);
+    system.Stop();
+    Start();
+    const std::string expected = std::string(first, sizeof(first)) + std::string(second, secondLen);
+    std::string stored(expected.size(), '\0');
+    ASSERT_EQ(system.Get(key.c_str(), &stored[0], stored.size(), 0), BIO_OK);
+    EXPECT_EQ(stored, expected);
+    EXPECT_EQ(Usage().usedBytes, FileBytes(key, expected.size()));
+}
+
+TEST_F(TestLocalEviction, vector_write_reserves_one_iov_for_tail)
+{
+    Start();
+    alignas(LOCAL_FILE_IO_ALIGNMENT) char value[LOCAL_FILE_IO_ALIGNMENT];
+    std::memset(value, 'v', sizeof(value));
+    MOCKER(pwritev).expects(once()).will(invoke(+[](int fd, const iovec *spans, int count, off_t offset) -> ssize_t {
+        EXPECT_EQ(count, IOV_MAX);
+        EXPECT_EQ(offset, 0);
+        return WriteVector(fd, spans, count, offset);
+    }));
+    std::vector<iovec> iovs(IOV_MAX, {value, sizeof(value)});
+    EXPECT_EQ(system.PutV("too-many", iovs.data(), iovs.size()), BIO_INVALID_PARAM);
+    EXPECT_EQ(Usage().files, 0U);
+    EXPECT_EQ(Usage().reservedBytes, 0U);
+
+    iovs.pop_back();
+    ASSERT_EQ(system.PutV("at-limit", iovs.data(), iovs.size()), BIO_OK);
+    std::string output(iovs.size() * sizeof(value), '\0');
+    ASSERT_EQ(system.Get("at-limit", &output[0], output.size(), 0), BIO_OK);
+    EXPECT_EQ(output, std::string(output.size(), 'v'));
 }
 
 TEST_F(TestLocalEviction, failed_new_value_write_rolls_back_the_index_queue_and_reservation)
 {
     Start();
-    ASSERT_EQ(system.Put("existing", "old", 3), BIO_OK);
+    ASSERT_EQ(PutAligned(system, "existing", "old", 3), BIO_OK);
     unlinkAttempts = 0;
-    MOCKER(unlink).stubs().will(invoke(ObserveTemporaryCleanup));
-    MOCKER(pwrite).stubs().will(invoke(FailedWrite));
-    EXPECT_EQ(system.Put("key", "newvalue", 8), BIO_UFS_IOERR);
+    MOCKER(unlink).stubs().will(invoke(ObserveUnlink));
+    MOCKER(pwritev).stubs().will(invoke(FailedWrite));
+    EXPECT_EQ(PutAligned(system, "key", "value", 5), BIO_UFS_IOERR);
     EXPECT_EQ(unlinkAttempts, 1U);
     EXPECT_EQ(Usage().reservedBytes, 0U);
     EXPECT_EQ(Usage().usedBytes, FileBytes("existing", 3));
@@ -668,21 +771,33 @@ TEST_F(TestLocalEviction, failed_new_value_write_rolls_back_the_index_queue_and_
     ASSERT_EQ(system.Get("existing", value, sizeof(value), 0), BIO_OK);
     EXPECT_EQ(std::string(value, sizeof(value)), "old");
     std::string path;
-    ASSERT_EQ(system.BuildFilePath("key", path), BIO_OK);
-    DIR *dir = opendir(path.substr(0, path.find_last_of('/')).c_str());
-    ASSERT_NE(dir, nullptr);
-    while (auto *entry = readdir(dir)) {
-        EXPECT_NE(std::string(entry->d_name).find(".tmp."), 0U);
-    }
-    closedir(dir);
+    ASSERT_EQ(BuildTestFilePath(system, "key", path), BIO_OK);
+    EXPECT_EQ(access(path.c_str(), F_OK), -1);
+    EXPECT_EQ(errno, ENOENT);
 }
 
-TEST_F(TestLocalEviction, failed_footer_write_releases_reservation_and_removes_placeholder)
+TEST_F(TestLocalEviction, unaligned_short_write_removes_the_partial_target_and_placeholder)
 {
     Start();
-    MOCKER(pwrite).stubs().will(invoke(FailedFooterWrite));
-    const std::string value(NO_4096, 'v');
-    EXPECT_EQ(system.Put("key", value.data(), value.size()), BIO_UFS_IOERR);
+    std::string path;
+    ASSERT_EQ(BuildTestFilePath(system, "key", path), BIO_OK);
+    alignas(LOCAL_FILE_IO_ALIGNMENT) char value[NO_4096]{};
+    constexpr int valueSpanCount = 1;
+    constexpr int tailSpanCount = 1;
+    constexpr ssize_t unalignedWrite = LOCAL_FILE_IO_ALIGNMENT - 1;
+    MOCKER(pwritev)
+        .expects(once())
+        .with(any(), any(), eq(valueSpanCount + tailSpanCount), eq(off_t{0}))
+        .will(invoke(+[](int fd, const iovec *iovs, int, off_t offset) -> ssize_t {
+            return WriteVector(fd, iovs, valueSpanCount, offset);
+        }));
+    MOCKER(pwritev)
+        .expects(once())
+        .with(any(), any(), eq(tailSpanCount), eq(static_cast<off_t>(sizeof(value))))
+        .will(returnValue(unalignedWrite));
+    EXPECT_EQ(system.Put("key", value, sizeof(value)), BIO_UFS_IOERR);
+    EXPECT_EQ(access(path.c_str(), F_OK), -1);
+    EXPECT_EQ(errno, ENOENT);
     EXPECT_EQ(system.Exist("key"), BIO_NOT_EXISTS);
     EXPECT_EQ(Usage().files, 0U);
     EXPECT_EQ(Usage().usedBytes, 0U);
@@ -692,46 +807,34 @@ TEST_F(TestLocalEviction, failed_footer_write_releases_reservation_and_removes_p
 
 TEST_F(TestLocalEviction, put_validates_buffer_and_value_length)
 {
+    EXPECT_EQ(system.PutV("uninitialized", nullptr, 0), BIO_NOT_READY);
     Start();
     MOCKER(pwrite).expects(never());
-    char byte = 'x';
-    EXPECT_EQ(system.Put("invalid", nullptr, 1), BIO_INVALID_PARAM);
+    MOCKER(pwritev).expects(never());
+    alignas(LOCAL_FILE_IO_ALIGNMENT) char byte = 'x';
+    EXPECT_EQ(system.PutV(nullptr, nullptr, 0), BIO_INVALID_PARAM);
+    EXPECT_EQ(system.PutV("", nullptr, 0), BIO_INVALID_PARAM);
+    const std::string tooLong(LOCAL_FILE_MAX_KEY_SIZE + 1, 'k');
+    EXPECT_EQ(system.PutV(tooLong.c_str(), nullptr, 0), BIO_INVALID_PARAM);
+    EXPECT_EQ(system.PutV("invalid", nullptr, SINGLE_VALUE_IOV_COUNT), BIO_INVALID_PARAM);
+    EXPECT_EQ(system.Put("invalid", nullptr, sizeof(byte)), BIO_INVALID_PARAM);
     EXPECT_EQ(system.Put("invalid", &byte, LOCAL_FILE_MAX_VALUE_SIZE + 1), BIO_INVALID_PARAM);
-    EXPECT_EQ(system.Put("invalid", &byte, IO_MAX_LEN + 1), BIO_INVALID_PARAM);
-    alignas(LOCAL_FILE_IO_ALIGNMENT) char buffer[LOCAL_FILE_IO_ALIGNMENT];
-    EXPECT_EQ(system.Put("invalid", buffer, 1, sizeof(buffer) - 1), BIO_INVALID_PARAM);
+    alignas(LOCAL_FILE_IO_ALIGNMENT) char buffer[LOCAL_FILE_IO_ALIGNMENT + 1]{};
+    const iovec unalignedBase{buffer + 1, LOCAL_FILE_IO_ALIGNMENT};
+    EXPECT_EQ(system.PutV("invalid", &unalignedBase, SINGLE_VALUE_IOV_COUNT), BIO_INVALID_PARAM);
+    EXPECT_EQ(system.Put("invalid", buffer + 1, LOCAL_FILE_IO_ALIGNMENT), BIO_INVALID_PARAM);
+    constexpr size_t valueSpanCount = 2;
+    const std::array<iovec, valueSpanCount + 1> unalignedInterior{
+        {{buffer, LOCAL_FILE_IO_ALIGNMENT - 1}, {}, {buffer, sizeof(buffer)}}};
+    EXPECT_EQ(system.PutV("invalid", unalignedInterior.data(), unalignedInterior.size()), BIO_INVALID_PARAM);
+    const std::array<iovec, valueSpanCount> tooLarge{
+        {{&byte, LOCAL_FILE_IO_ALIGNMENT}, {&byte, LOCAL_FILE_MAX_VALUE_SIZE}}};
+    const std::array<iovec, valueSpanCount> overflow{{{&byte, LOCAL_FILE_IO_ALIGNMENT}, {&byte, SIZE_MAX}}};
+    EXPECT_EQ(system.PutV("invalid", tooLarge.data(), tooLarge.size()), BIO_INVALID_PARAM);
+    EXPECT_EQ(system.PutV("invalid", overflow.data(), overflow.size()), BIO_INVALID_PARAM);
     EXPECT_EQ(system.Exist("invalid"), BIO_NOT_EXISTS);
     EXPECT_EQ(Usage().usedBytes, 0U);
     EXPECT_EQ(Usage().reservedBytes, 0U);
-}
-
-TEST_F(TestLocalEviction, failed_data_sync_keeps_the_value_unpublished)
-{
-    Start();
-    MOCKER(fdatasync).expects(once()).will(invoke(+[](int) -> int {
-        errno = EIO;
-        return -1;
-    }));
-    EXPECT_EQ(system.Put("key", "value", 5), BIO_UFS_IOERR);
-    EXPECT_EQ(system.Exist("key"), BIO_NOT_EXISTS);
-    EXPECT_EQ(Usage().reservedBytes, 0U);
-}
-
-TEST_F(TestLocalEviction, direct_write_unavailable_falls_back_to_buffered_write_before_sync)
-{
-    Start();
-    MOCKER(pwrite).expects(exactly(2)).will(invoke(+[](int fd, const void *value, size_t len, off_t offset) -> ssize_t {
-        if ((fcntl(fd, F_GETFL) & O_DIRECT) != 0) {
-            errno = EINVAL;
-            return -1;
-        }
-        return syscall(SYS_pwrite64, fd, value, len, offset);
-    }));
-    MOCKER(fdatasync).expects(once()).will(invoke(+[](int fd) -> int { return syscall(SYS_fdatasync, fd); }));
-    ASSERT_EQ(system.Put("key", "value", 5), BIO_OK);
-    char value[5]{};
-    ASSERT_EQ(system.Get("key", value, sizeof(value), 0), BIO_OK);
-    EXPECT_EQ(std::string(value, sizeof(value)), "value");
 }
 
 TEST_F(TestLocalEviction, serialized_file_preserves_full_key_and_value_offset)
@@ -742,22 +845,30 @@ TEST_F(TestLocalEviction, serialized_file_preserves_full_key_and_value_offset)
     alignas(NO_4096) char memory[2 * NO_4096 + 2 * LOCAL_FILE_IO_ALIGNMENT];
     auto *buffer = memory + LOCAL_FILE_IO_ALIGNMENT;
     std::memcpy(buffer, value.data(), value.size());
-    MOCKER(pwrite).expects(once()).will(invoke(+[](int fd, const void *data, size_t len, off_t offset) -> ssize_t {
+    MOCKER(fdatasync).expects(never());
+    MOCKER(pwritev).expects(once()).will(invoke(+[](int fd, const iovec *iovs, int count, off_t offset) -> ssize_t {
         EXPECT_NE(fcntl(fd, F_GETFL) & O_DIRECT, 0);
-        EXPECT_EQ(len, 2 * NO_4096 + LOCAL_FILE_IO_ALIGNMENT);
+        EXPECT_EQ(count, 2);
+        EXPECT_EQ(iovs[0].iov_len, 2 * NO_4096 - LOCAL_FILE_IO_ALIGNMENT);
+        EXPECT_EQ(iovs[1].iov_len, 2 * LOCAL_FILE_IO_ALIGNMENT);
         EXPECT_EQ(offset, 0);
-        return ObserveWrite(fd, data, len, offset);
+        lastWriteBuffer = iovs[0].iov_base;
+        return WriteVector(fd, iovs, count, offset);
     }));
-    ASSERT_EQ(system.Put(key.c_str(), buffer, value.size(), sizeof(memory) - LOCAL_FILE_IO_ALIGNMENT), BIO_OK);
+    ASSERT_EQ(system.Put(key.c_str(), buffer, value.size()), BIO_OK);
     EXPECT_EQ(lastWriteBuffer, buffer);
     std::string path;
-    ASSERT_EQ(system.BuildFilePath(key.c_str(), path), BIO_OK);
+    ASSERT_EQ(BuildTestFilePath(system, key.c_str(), path), BIO_OK);
     std::ifstream file(path, std::ios::binary);
     std::string storedValue(value.size(), '\0');
     ASSERT_TRUE(file.read(&storedValue[0], storedValue.size()));
     EXPECT_EQ(storedValue, value);
     char metadata[LOCAL_FILE_MAX_METADATA_SIZE]{};
     const size_t metadataSize = key.size() + LOCAL_FILE_FOOTER_SIZE;
+    const size_t paddingSize = FileBytes(key, value.size()) - value.size() - metadataSize;
+    char padding[LOCAL_FILE_IO_ALIGNMENT];
+    ASSERT_TRUE(file.read(padding, paddingSize));
+    EXPECT_TRUE(std::all_of(padding, padding + paddingSize, [](char c) { return c == 0; }));
     ASSERT_TRUE(file.read(metadata, metadataSize));
     EXPECT_EQ(file.peek(), std::char_traits<char>::eof());
     EXPECT_EQ(std::string(metadata, key.size()), key);

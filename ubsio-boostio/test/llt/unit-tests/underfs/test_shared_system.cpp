@@ -91,7 +91,6 @@ TEST_F(TestSharedSystem, factory_dispatches_shared_operations_through_base_inter
     EXPECT_EQ(std::string(value, realLen), "dated");
 
     EXPECT_EQ(posix->mEvictionPolicy, nullptr);
-    EXPECT_EQ(posix->mLeaseFd, -1);
     EXPECT_FALSE(posix->mEvictionThread.joinable());
     fileSystem->Stop();
 }
@@ -102,17 +101,16 @@ TEST_F(TestSharedSystem, shared_preserves_directory_and_ignores_capacity)
     config.localConfig.slotIndex = 1;
     config.localConfig.deviceCount = 2;
     Start();
-    EXPECT_EQ(system.mRootPath, root + "/v1");
+    EXPECT_EQ(system.mRootPath, root);
     EXPECT_NE(access((root + "/slot_1").c_str(), F_OK), 0);
     ASSERT_FALSE(system.mEvictionThread.joinable());
     EXPECT_EQ(system.mRootFd, -1);
-    EXPECT_EQ(system.mLeaseFd, -1);
     EXPECT_TRUE(Usage().files == 0);
     EXPECT_EQ(system.mEvictionPolicy, nullptr);
     EXPECT_EQ(system.mCapacityBytes, 0U);
     Write("shared-key", 'a', 1);
     std::string path;
-    ASSERT_EQ(system.BuildFilePath("shared-key", path), BIO_OK);
+    ASSERT_EQ(system.BuildFilePathForKey("shared-key", path), BIO_OK);
     struct stat fileStat {
     };
     ASSERT_EQ(stat(path.c_str(), &fileStat), 0);
@@ -140,8 +138,7 @@ TEST_F(TestSharedSystem, shared_reads_existing_v1_value_and_session)
     std::string hash;
     ASSERT_EQ(system.BuildHash("existing-key", hash), BIO_OK);
     std::string leaf;
-    bool outOfSpace = false;
-    ASSERT_EQ(system.EnsureLeafDirectory(hash, leaf, outOfSpace), BIO_OK);
+    ASSERT_EQ(system.EnsureLeafDirectory(hash, leaf), BIO_OK);
     const std::string path = system.BuildFilePath(leaf, hash);
     const std::string value = "existing-value";
     const std::string session = "session";
@@ -192,7 +189,7 @@ TEST_F(TestSharedSystem, shared_initialization_uses_only_the_root_path)
     UfsInitUnderFsConfig(options);
     EXPECT_EQ(UfsSetLocalMetaEventCallback(nullptr, nullptr), BIO_INVALID_PARAM);
     ASSERT_EQ(system.Init(), BIO_OK);
-    EXPECT_EQ(system.mRootPath, root + "/v1");
+    EXPECT_EQ(system.mRootPath, root);
     EXPECT_EQ(system.mEvictionPolicy, nullptr);
     EXPECT_FALSE(system.mEvictionThread.joinable());
 }
@@ -203,7 +200,7 @@ TEST_F(TestSharedSystem, shared_put_uses_posix_data_without_eviction)
     Start();
     ASSERT_EQ(system.Put("key", "sharedvalue", 11), BIO_OK);
     std::string path;
-    ASSERT_EQ(system.BuildFilePath("key", path), BIO_OK);
+    ASSERT_EQ(system.BuildFilePathForKey("key", path), BIO_OK);
     struct stat fileStat {
     };
     ASSERT_EQ(stat(path.c_str(), &fileStat), 0);
@@ -227,7 +224,7 @@ TEST_F(TestSharedSystem, failed_write_keeps_published_value)
     Start();
     ASSERT_EQ(system.Put("key", "old", 3), BIO_OK);
     unlinkAttempts = 0;
-    MOCKER(unlink).stubs().will(invoke(ObserveTemporaryCleanup));
+    MOCKER(unlink).stubs().will(invoke(ObserveUnlink));
     MOCKER(pwritev).expects(once()).will(invoke(FailedWrite));
     MOCKER(fstatvfs).expects(never());
     EXPECT_EQ(system.Put("key", "new-value", 9), BIO_UFS_IOERR);
@@ -261,7 +258,7 @@ TEST_F(TestSharedSystem, failed_publication_keeps_published_value_and_cleans_the
     Start();
     ASSERT_EQ(system.Put("key", "old", 3), BIO_OK);
     unlinkAttempts = 0;
-    MOCKER(unlink).stubs().will(invoke(ObserveTemporaryCleanup));
+    MOCKER(unlink).stubs().will(invoke(ObserveUnlink));
     MOCKER(rename).stubs().will(returnValue(-1));
     EXPECT_EQ(system.Put("key", "new-value", 9), BIO_UFS_IOERR);
     EXPECT_EQ(unlinkAttempts, 1U);
@@ -309,7 +306,7 @@ TEST_F(TestSharedSystem, invalid_v1_footer_returns_error_for_session_query)
     Start();
     ASSERT_EQ(system.PutWithSession({"key", "abc", 3, "sid", 3, 0}), BIO_OK);
     std::string path;
-    ASSERT_EQ(system.BuildFilePath("key", path), BIO_OK);
+    ASSERT_EQ(system.BuildFilePathForKey("key", path), BIO_OK);
     std::fstream file(path, std::ios::binary | std::ios::in | std::ios::out);
     ASSERT_TRUE(file.seekp(-1, std::ios::end).put(static_cast<char>(0xff)));
     file.close();
@@ -322,18 +319,20 @@ TEST_F(TestLocalEviction, session_arguments_use_ordinary_local_file_format)
 {
     Start();
     const std::string session(UBSIO_KV_MAX_SESSION_BYTES + 1, 'x');
-    ASSERT_EQ(system.PutWithSession({"key", "abc", 3, session.data(), static_cast<uint32_t>(session.size()), 0}),
-              BIO_OK);
+    alignas(LOCAL_FILE_IO_ALIGNMENT) const char value[] = "abc";
+    const size_t valueSize = sizeof(value) - 1;
+    const UbsioKvObjectPut request{"key", value, valueSize, session.data(), static_cast<uint32_t>(session.size()), 0};
+    ASSERT_EQ(system.PutWithSession(request), BIO_OK);
     UbsioKvObjectStat info{};
     ASSERT_EQ(system.StatWithSession("key", info), BIO_OK);
-    EXPECT_EQ(info.size, 3U);
+    EXPECT_EQ(info.size, valueSize);
     EXPECT_EQ(info.sessionLen, 0U);
     std::string path;
-    ASSERT_EQ(system.BuildFilePath("key", path), BIO_OK);
+    ASSERT_EQ(BuildTestFilePath(system, "key", path), BIO_OK);
     struct stat status {
     };
     ASSERT_EQ(stat(path.c_str(), &status), 0);
-    EXPECT_EQ(status.st_size, FileBytes("key", 3));
+    EXPECT_EQ(status.st_size, FileBytes("key", valueSize));
 }
 
 } // namespace

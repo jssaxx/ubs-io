@@ -27,8 +27,23 @@
 namespace ock {
 namespace bio {
 struct FileRecord {
+    FileRecord() noexcept = default;
+
+    FileRecord(std::string path, uint32_t valueSize, uint16_t extraBytes) noexcept
+        : leaf(std::move(path)),
+          valueSize(valueSize),
+          extraBytes(extraBytes)
+    {
+    }
+
+    uint64_t GetFileSize() const noexcept
+    {
+        return static_cast<uint64_t>(valueSize) + extraBytes;
+    }
+
     std::string leaf;
-    uint64_t sizeBytes;
+    uint32_t valueSize{0};
+    uint16_t extraBytes{0}; // Key, footer and alignment padding.
 };
 
 struct FileEvictionNode {
@@ -108,8 +123,7 @@ public:
 
     virtual BResult ColdInsert(const EvictionCandidate &candidate) noexcept = 0;
 
-    virtual BResult CommitWrite(const std::string &key, FileRecord &file,
-                                const std::function<BResult()> &publish) noexcept = 0;
+    virtual BResult CommitWrite(const std::string &key, FileRecord &file) noexcept = 0;
 
     virtual void RollbackWrite(const std::string &key) noexcept = 0;
 

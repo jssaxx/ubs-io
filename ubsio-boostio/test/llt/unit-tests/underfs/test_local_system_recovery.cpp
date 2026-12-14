@@ -78,7 +78,10 @@ TEST_F(TestLocalEviction, key_scan_preserves_the_maximum_value_length)
     Write("key", 'a', 1);
     EvictionCandidate file;
     ASSERT_EQ(system.mEvictionPolicy->Remove("key", file), BIO_OK);
-    file.record.sizeBytes = FileBytes("key", LOCAL_FILE_MAX_VALUE_SIZE);
+    const uint64_t fileBytes = FileBytes("key", LOCAL_FILE_MAX_VALUE_SIZE);
+    file.record.valueSize = LOCAL_FILE_MAX_VALUE_SIZE;
+    file.record.extraBytes = static_cast<uint16_t>(fileBytes - file.record.valueSize);
+    EXPECT_EQ(file.record.GetFileSize(), fileBytes);
     ASSERT_EQ(system.mEvictionPolicy->ColdInsert(file), BIO_OK);
     std::unordered_map<std::string, uint64_t> snapshot;
     ASSERT_EQ(SnapshotKeys(snapshot), BIO_OK);
@@ -145,14 +148,14 @@ TEST_F(TestLocalEviction, recovery_rebuilds_only_the_assigned_slot)
 {
     config.localConfig.deviceCount = 2;
     Start();
-    ASSERT_EQ(system.Put("slot-zero", "zero", 4), BIO_OK);
+    ASSERT_EQ(PutAligned(system, "slot-zero", "zero", 4), BIO_OK);
     system.Stop();
 
     config.localConfig.slotIndex = 1;
     Start();
     EXPECT_EQ(system.Exist("slot-zero"), BIO_NOT_EXISTS);
     EXPECT_EQ(Usage().files, 0U);
-    ASSERT_EQ(system.Put("slot-one", "one", 3), BIO_OK);
+    ASSERT_EQ(PutAligned(system, "slot-one", "one", 3), BIO_OK);
     system.Stop();
 
     LocalSystem replacement;
@@ -173,109 +176,53 @@ TEST_F(TestLocalEviction, recovery_rebuilds_only_the_assigned_slot)
     EXPECT_TRUE(events.empty());
 }
 
-TEST_F(TestLocalEviction, ignores_symlinks_temporary_and_unrelated_files)
+TEST_F(TestLocalEviction, scan_ignores_symlinks_and_unrelated_files)
 {
     Start();
     Write("key", 'a', 1);
     std::string path;
-    ASSERT_EQ(system.BuildFilePath("key", path), BIO_OK);
+    ASSERT_EQ(BuildTestFilePath(system, "key", path), BIO_OK);
     ASSERT_EQ(unlink(path.c_str()), 0);
     std::string outside = root + "/unrelated";
     std::ofstream(outside) << "retain";
     ASSERT_EQ(symlink(outside.c_str(), path.c_str()), 0);
-    std::string temporary = path.substr(0, path.find_last_of('/')) + "/.tmp.in-progress";
-    std::ofstream(temporary) << "retain";
+    std::string unrelated = path.substr(0, path.find_last_of('/')) + "/unrelated";
+    std::ofstream(unrelated) << "retain";
     std::vector<std::string> files;
     uint64_t used = 0;
     EXPECT_EQ(ScanKeys(files, used), BIO_OK);
     EXPECT_TRUE(files.empty());
     EXPECT_EQ(used, 0U);
     EXPECT_EQ(access(outside.c_str(), F_OK), 0);
-    EXPECT_EQ(access(temporary.c_str(), F_OK), 0);
-}
-
-TEST_F(TestLocalEviction, recovery_cleans_only_owned_regular_temporary_files)
-{
-    Start();
-    ASSERT_EQ(system.Put("key", "value", 5), BIO_OK);
-    std::string hash;
-    std::string leaf;
-    ASSERT_EQ(system.BuildHash("key", hash), BIO_OK);
-    leaf = system.BuildLeafPath(hash);
-    const std::string orphan = leaf + "/.tmp." + hash + ".A1b2C3";
-    const std::string outside = root + "/unrelated";
-    const std::string link = leaf + "/.tmp." + hash + ".B1c2D3";
-    const std::string directory = leaf + "/.tmp." + hash + ".C1d2E3";
-    const std::string unrelated = leaf + "/.tmp.in-progress";
-    std::string wrongHash = hash;
-    wrongHash[0] = wrongHash[0] == '0' ? '1' : '0';
-    const std::string wrongShard = leaf + "/.tmp." + wrongHash + ".D1e2F3";
-    std::ofstream(orphan) << "partial value";
-    std::ofstream(outside) << "retain";
-    std::ofstream(unrelated) << "retain";
-    std::ofstream(wrongShard) << "retain";
-    ASSERT_EQ(symlink(outside.c_str(), link.c_str()), 0);
-    ASSERT_EQ(mkdir(directory.c_str(), 0700), 0);
-    std::vector<std::string> files;
-    uint64_t used = 0;
-    ASSERT_EQ(ScanKeys(files, used), BIO_OK);
-    EXPECT_EQ(access(orphan.c_str(), F_OK), 0);
-    system.Stop();
-    Start();
-    EXPECT_NE(access(orphan.c_str(), F_OK), 0);
-    struct stat status {
-    };
-    ASSERT_EQ(lstat(link.c_str(), &status), 0);
-    EXPECT_TRUE(S_ISLNK(status.st_mode));
-    ASSERT_EQ(lstat(directory.c_str(), &status), 0);
-    EXPECT_TRUE(S_ISDIR(status.st_mode));
-    EXPECT_EQ(access(outside.c_str(), F_OK), 0);
     EXPECT_EQ(access(unrelated.c_str(), F_OK), 0);
-    EXPECT_EQ(access(wrongShard.c_str(), F_OK), 0);
-    EXPECT_EQ(Usage().usedBytes, FileBytes("key", 5));
-    EXPECT_EQ(Usage().files, 1U);
-    EXPECT_EQ(system.Exist("key"), BIO_OK);
-    EXPECT_TRUE(events.empty());
 }
 
-TEST_F(TestLocalEviction, recovery_waits_for_write_reservations_before_cleaning_temporary_files)
+TEST_F(TestLocalEviction, recovery_waits_for_write_reservations_before_quarantining_files)
 {
     Start();
-    ASSERT_EQ(system.Put("key", "value", 5), BIO_OK);
+    ASSERT_EQ(PutAligned(system, "key", "value", 5), BIO_OK);
+    constexpr char pendingKey[] = "pending";
+    const uint64_t pendingBytes = FileBytes(pendingKey);
     std::string hash;
     std::string leaf;
-    ASSERT_EQ(system.BuildHash("key", hash), BIO_OK);
-    leaf = system.BuildLeafPath(hash);
-    const std::string orphan = leaf + "/.tmp." + hash + ".A1b2C3";
-    std::ofstream(orphan) << "partial value";
-    ASSERT_EQ(Reserve("pending", 100), BIO_OK);
+    ASSERT_EQ(system.BuildHash(pendingKey, hash), BIO_OK);
+    ASSERT_EQ(system.EnsureLeafDirectory(hash, leaf), BIO_OK);
+    const std::string path = system.BuildFilePath(leaf, hash);
+    ASSERT_EQ(Reserve(pendingKey, pendingBytes), BIO_OK);
+    {
+        std::ofstream file(path, std::ios::binary);
+        ASSERT_TRUE(file << "partial value");
+    }
+
     EXPECT_EQ(system.RecoverEvictionState(), BIO_INNER_RETRY);
-    EXPECT_EQ(access(orphan.c_str(), F_OK), 0);
-    system.ReleaseWriteSpace("pending", 100);
+    EXPECT_EQ(access(path.c_str(), F_OK), 0);
+    system.ReleaseWriteSpace(pendingKey, pendingBytes);
     ASSERT_EQ(system.RecoverEvictionState(), BIO_OK);
-    EXPECT_NE(access(orphan.c_str(), F_OK), 0);
+    EXPECT_EQ(access(path.c_str(), F_OK), -1);
+    EXPECT_EQ(access(QuarantinedPath(path).c_str(), F_OK), 0);
     EXPECT_EQ(Usage().usedBytes, FileBytes("key", 5));
     EXPECT_EQ(Usage().reservedBytes, 0U);
     EXPECT_EQ(Usage().files, 1U);
-    EXPECT_TRUE(events.empty());
-}
-
-TEST_F(TestLocalEviction, temporary_cleanup_failure_preserves_the_published_recovery_state)
-{
-    Start();
-    ASSERT_EQ(system.Put("key", "value", 5), BIO_OK);
-    std::string hash;
-    std::string leaf;
-    ASSERT_EQ(system.BuildHash("key", hash), BIO_OK);
-    leaf = system.BuildLeafPath(hash);
-    const std::string orphan = leaf + "/.tmp." + hash + ".A1b2C3";
-    std::ofstream(orphan) << "partial value";
-    MOCKER(unlinkat).stubs().will(invoke(FailEvictionUnlink));
-    EXPECT_EQ(system.RecoverEvictionState(), BIO_UFS_IOERR);
-    EXPECT_EQ(access(orphan.c_str(), F_OK), 0);
-    EXPECT_EQ(Usage().usedBytes, FileBytes("key", 5));
-    EXPECT_EQ(Usage().files, 1U);
-    EXPECT_EQ(system.Exist("key"), BIO_OK);
     EXPECT_TRUE(events.empty());
 }
 
@@ -290,6 +237,7 @@ TEST_F(TestLocalEviction, startup_recovers_usage_and_reclaims_existing_files)
     ASSERT_EQ(order.size(), 2U);
     system.Stop();
     MockFileSystemCapacity(2 * FileBytes("old"));
+    MOCKER(fdatasync).expects(never());
     Start();
     EXPECT_EQ(system.Exist(order[0].c_str()), BIO_NOT_EXISTS);
     EXPECT_EQ(system.Exist(order[1].c_str()), BIO_OK);
@@ -309,7 +257,7 @@ TEST_F(TestLocalEviction, restart_uses_scan_order_without_file_times_or_read_his
     ASSERT_EQ(order.size(), 3U);
     for (size_t i = 0; i < order.size(); ++i) {
         std::string path;
-        ASSERT_EQ(system.BuildFilePath(order[i].c_str(), path), BIO_OK);
+        ASSERT_EQ(BuildTestFilePath(system, order[i].c_str(), path), BIO_OK);
         const auto time = static_cast<time_t>(order.size() - i);
         struct timespec times[2]{{time, 0}, {time, 0}};
         ASSERT_EQ(utimensat(AT_FDCWD, path.c_str(), times, 0), 0);
@@ -394,7 +342,7 @@ TEST_F(TestLocalEviction, long_keys_preserve_identity_after_duplicate_put_recove
     const std::string cold = prefix + "b";
     Write(hot.c_str(), 'a', 1);
     Write(cold.c_str(), 'b', 2);
-    ASSERT_EQ(system.Put(hot.c_str(), "new", 3), BIO_OK);
+    ASSERT_EQ(PutAligned(system, hot.c_str(), "new", 3), BIO_OK);
     system.Stop();
     events.clear();
     Start();
@@ -447,12 +395,12 @@ TEST_F(TestLocalEviction, recovery_keeps_good_keys_in_the_same_leaf_as_a_corrupt
     Start();
     const char *good = "review-recovery-412";
     const char *bad = "review-recovery-1148";
-    ASSERT_EQ(system.Put(good, "valid", 5), BIO_OK);
-    ASSERT_EQ(system.Put(bad, "discard", 7), BIO_OK);
+    ASSERT_EQ(PutAligned(system, good, "valid", 5), BIO_OK);
+    ASSERT_EQ(PutAligned(system, bad, "discard", 7), BIO_OK);
     std::string goodPath;
     std::string badPath;
-    ASSERT_EQ(system.BuildFilePath(good, goodPath), BIO_OK);
-    ASSERT_EQ(system.BuildFilePath(bad, badPath), BIO_OK);
+    ASSERT_EQ(BuildTestFilePath(system, good, goodPath), BIO_OK);
+    ASSERT_EQ(BuildTestFilePath(system, bad, badPath), BIO_OK);
     ASSERT_EQ(goodPath.substr(0, goodPath.rfind('/')), badPath.substr(0, badPath.rfind('/')));
     system.Stop();
 
@@ -491,7 +439,7 @@ TEST_F(TestLocalEviction, recovery_quarantines_truncated_value_and_key_path_mism
     Start();
     Write("key", 'a', 1);
     std::string path;
-    ASSERT_EQ(system.BuildFilePath("key", path), BIO_OK);
+    ASSERT_EQ(BuildTestFilePath(system, "key", path), BIO_OK);
     system.Stop();
     ASSERT_EQ(truncate(path.c_str(), FileBytes("key") - 1), 0);
     UnderFsConfig::Initialize(config);
@@ -526,12 +474,38 @@ TEST_F(TestLocalEviction, recovery_quarantines_truncated_value_and_key_path_mism
     EXPECT_TRUE(events.empty());
 }
 
+TEST_F(TestLocalEviction, recovery_keeps_compact_files_readable)
+{
+    Start();
+    const std::string value = "value";
+    ASSERT_EQ(PutAligned(system, "key", value.data(), value.size()), BIO_OK);
+    std::string path;
+    ASSERT_EQ(BuildTestFilePath(system, "key", path), BIO_OK);
+    system.Stop();
+
+    char metadata[LOCAL_FILE_MAX_METADATA_SIZE]{};
+    size_t metadataSize = 0;
+    ASSERT_EQ(LocalFilePack::Serialize("key", value.size(), metadata, metadataSize), BIO_OK);
+    {
+        std::ofstream file(path, std::ios::binary | std::ios::trunc);
+        ASSERT_TRUE(file.write(value.data(), value.size()));
+        ASSERT_TRUE(file.write(metadata, metadataSize));
+    }
+    ASSERT_EQ(system.Init(), BIO_OK);
+    std::string storedValue(value.size(), '\0');
+    ASSERT_EQ(system.Get("key", &storedValue[0], storedValue.size(), 0), BIO_OK);
+    EXPECT_EQ(storedValue, value);
+    EXPECT_EQ(Usage().usedBytes, value.size() + metadataSize);
+    ASSERT_EQ(system.Delete("key"), BIO_OK);
+    EXPECT_EQ(Usage().usedBytes, 0U);
+}
+
 TEST_F(TestLocalEviction, recovery_metadata_io_error_fails_startup_and_leaves_file_in_place)
 {
     Start();
-    ASSERT_EQ(system.Put("key", "value", 5), BIO_OK);
+    ASSERT_EQ(PutAligned(system, "key", "value", 5), BIO_OK);
     std::string path;
-    ASSERT_EQ(system.BuildFilePath("key", path), BIO_OK);
+    ASSERT_EQ(BuildTestFilePath(system, "key", path), BIO_OK);
     system.Stop();
     MOCKER(pread).expects(once()).will(invoke(FailedRecoveryRead));
     UnderFsConfig::Initialize(config);
@@ -541,48 +515,12 @@ TEST_F(TestLocalEviction, recovery_metadata_io_error_fails_startup_and_leaves_fi
     EXPECT_TRUE(events.empty());
 }
 
-TEST_F(TestLocalEviction, recovery_rejects_header_based_files_without_modifying_them)
-{
-    Start();
-    Write("key", 'a', 1);
-    std::string path;
-    ASSERT_EQ(system.BuildFilePath("key", path), BIO_OK);
-    system.Stop();
-    events.clear();
-    // Header-based formats have no valid footer and remain untouched on rejection.
-    std::array<char, 512> header{};
-    memcpy(header.data(), "UBSIOKV1", 8);
-    header[8] = 2;
-    header[12] = 3;
-    header[17] = 2;
-    memcpy(header.data() + 24, "key", 3);
-    const std::string value(512, 'x');
-    {
-        std::ofstream file(path, std::ios::binary | std::ios::trunc);
-        ASSERT_TRUE(file.write(header.data(), header.size()));
-        ASSERT_TRUE(file.write(value.data(), value.size()));
-    }
-    UnderFsConfig::Initialize(config);
-    EXPECT_EQ(system.Init(), BIO_UFS_IOERR);
-    EXPECT_TRUE(events.empty());
-    EXPECT_EQ(Usage().files, 0U);
-    struct stat status {
-    };
-    ASSERT_EQ(stat(path.c_str(), &status), 0);
-    EXPECT_EQ(status.st_size, header.size() + value.size());
-    std::ifstream file(path, std::ios::binary);
-    file.seekg(header.size());
-    std::string storedValue(value.size(), '\0');
-    ASSERT_TRUE(file.read(&storedValue[0], storedValue.size()));
-    EXPECT_EQ(storedValue, value);
-}
-
 TEST_F(TestLocalEviction, recovery_quarantines_value_length_inconsistent_with_file_size)
 {
     Start();
-    ASSERT_EQ(system.Put("key", "payload", 7), BIO_OK);
+    ASSERT_EQ(PutAligned(system, "key", "payload", 7), BIO_OK);
     std::string path;
-    ASSERT_EQ(system.BuildFilePath("key", path), BIO_OK);
+    ASSERT_EQ(BuildTestFilePath(system, "key", path), BIO_OK);
     system.Stop();
     char metadata[LOCAL_FILE_MAX_METADATA_SIZE]{};
     size_t metadataSize = 0;
@@ -603,9 +541,9 @@ TEST_F(TestLocalEviction, recovery_quarantines_value_length_inconsistent_with_fi
 TEST_F(TestLocalEviction, recovery_quarantines_unsupported_footer_without_altering_bytes)
 {
     Start();
-    ASSERT_EQ(system.Put("key", "value", 5), BIO_OK);
+    ASSERT_EQ(PutAligned(system, "key", "value", 5), BIO_OK);
     std::string path;
-    ASSERT_EQ(system.BuildFilePath("key", path), BIO_OK);
+    ASSERT_EQ(BuildTestFilePath(system, "key", path), BIO_OK);
     system.Stop();
     char unsupportedFooter[13]{};
     std::memcpy(unsupportedFooter, "UBSIO", 5);

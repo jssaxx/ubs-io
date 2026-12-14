@@ -48,7 +48,7 @@ static CacheSliceOperator gSlicerOperator;
 static constexpr uint64_t G_PT_ID = 0;
 static constexpr uint64_t G_PT_V = 1;
 static constexpr Key G_KEY = "123123key";
-static constexpr char *G_VALUE = "test/read/cache/data";
+alignas(CACHE_SLOT_ALIGNMENT) static constexpr char G_VALUE[] = "test/read/cache/data";
 static constexpr uint16_t G_OPTIONAL_SSD_PT_ID = 13;
 
 namespace {
@@ -251,11 +251,11 @@ TEST_F(TestRCache, test_rcache_load_ok)
     Key key = "123123key2";
     uint64_t len = strlen(G_VALUE) + 1;
     auto ret = UfsHelper::Instance()->Put(key, G_VALUE, len);
-    EXPECT_EQ(ret, BIO_OK);
+    ASSERT_EQ(ret, BIO_OK);
 
-    uint64_t realLen;
+    uint64_t realLen = 0;
     ret = Cache::Instance().Load(G_PT_ID, key, 0, len, realLen);
-    EXPECT_EQ(ret, BIO_OK);
+    ASSERT_EQ(ret, BIO_OK);
     EXPECT_EQ(realLen, len);
 
     char *buffer = static_cast<char *>(malloc(len));

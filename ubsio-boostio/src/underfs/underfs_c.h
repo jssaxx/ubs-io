@@ -6,6 +6,7 @@
 #define BOOSTIO_UNDERFS_C_H
 
 #include <stdint.h>
+#include <sys/uio.h>
 #include <time.h>
 #include "file_system.h"
 #include "underfs_config.h"
@@ -73,7 +74,9 @@ int32_t UfsPutWithSession(const UbsioKvObjectPut *request);
 
 int32_t UfsStatWithSession(const char *key, UbsioKvObjectStat *info);
 
-int32_t UfsPut(const char *key, char *value, size_t len, size_t capacity);
+int32_t UfsPut(const char *key, const char *value, size_t len);
+
+int32_t UfsPutV(const char *key, const struct iovec *iovs, size_t iovCount);
 
 int32_t UfsGet(const char *key, char *value, const size_t len, const uint64_t off);
 

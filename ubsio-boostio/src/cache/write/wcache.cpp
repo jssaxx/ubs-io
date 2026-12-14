@@ -12,8 +12,12 @@
 
 #include "wcache.h"
 
+#include <sys/uio.h>
 #include <atomic>
+#include <climits>
 #include <cstring>
+#include <memory>
+#include <new>
 #include <utility>
 #include "bio_config_instance.h"
 #include "bio_crc_util.h"
@@ -24,7 +28,6 @@
 #include "cache_overload_ctrl.h"
 #include "cache_slice_operator.h"
 #include "flow_manager.h"
-#include "local_file_pack.h"
 #include "securec.h"
 #include "unistd.h"
 
@@ -1132,24 +1135,20 @@ BResult WCache::EvictFromMemToUnderFs(WCacheSliceRefPtr sliceRef, const UbsIoMet
 
 BResult WCache::PutLocalUnderFS(const char *key, const WCacheSlicePtr &slice, size_t length)
 {
-    const size_t keySize = key == nullptr ? 0 : strnlen(key, LOCAL_FILE_MAX_KEY_SIZE + 1);
-    ChkTrue(keySize != 0 && keySize <= LOCAL_FILE_MAX_KEY_SIZE && length <= LOCAL_FILE_MAX_VALUE_SIZE,
-            BIO_INVALID_PARAM,
-            "Invalid LocalFS key or value size, keySize:" << keySize << ", length:" << length << ".");
+    if (UNLIKELY(length == 0)) {
+        return BIO_OK;
+    }
 
-    const size_t capacity = LocalFilePack::AlignedWriteSize(length + keySize + LOCAL_FILE_FOOTER_SIZE);
-    void *memory = nullptr;
-    const int32_t allocRet = posix_memalign(&memory, LOCAL_FILE_IO_ALIGNMENT, capacity);
-    ChkTrue(allocRet == 0, BIO_ALLOC_FAIL,
-            "Alloc LocalFS write buffer failed, ret:" << allocRet << ", capacity:" << capacity << ".");
-    const std::unique_ptr<void, decltype(&free)> buffer(memory, free);
-    auto *value = static_cast<char *>(memory);
-    if (length != 0) {
-        const BResult ret = mSliceOperator.Copy(slice.Get(), value, length);
-        ChkTrue(ret == BIO_OK, ret, "Failed to copy slice to LocalFS buffer, ret:" << ret << ".");
+    const auto &addrs = slice->GetAddrs();
+    ChkTrue(!addrs.empty() && addrs.size() < static_cast<size_t>(IOV_MAX), BIO_INVALID_PARAM,
+            "Invalid LocalFS I/O vector count:" << addrs.size() << ".");
+    iovec stackIovs[addrs.size()];
+    for (size_t i = 0; i < addrs.size(); ++i) {
+        const auto &addr = addrs[i];
+        stackIovs[i] = {reinterpret_cast<void *>(addr.chunkId + addr.chunkOffset), addr.chunkLen};
     }
     BIO_TRACE_START(SDK_TRACE_PUT_TO_UNDERFS);
-    const BResult ret = mUnderFs->Put(key, value, length, capacity);
+    const BResult ret = mUnderFs->PutV(key, stackIovs, addrs.size());
     BIO_TRACE_END(SDK_TRACE_PUT_TO_UNDERFS, ret);
     return ret;
 }

@@ -31,14 +31,19 @@ void UfsStop()
     UnderFs::Instance()->Stop();
 }
 
-int32_t UfsPut(const char *key, char *value, size_t len, size_t capacity)
+int32_t UfsPut(const char *key, const char *value, size_t len)
 {
-    auto fs = UnderFs::Instance();
-    if (capacity != 0 && UnderFsConfig::Instance()->GetUnderFsConfig().underFsType == BIO_UNDERFS_LOCAL) {
-        auto *local = dynamic_cast<LocalSystem *>(fs.get());
-        return local == nullptr ? BIO_NOT_READY : local->Put(key, value, len, capacity);
+    return UnderFs::Instance()->Put(key, value, len);
+}
+
+int32_t UfsPutV(const char *key, const iovec *iovs, size_t iovCount)
+{
+    if (UNLIKELY(UnderFsConfig::Instance()->GetUnderFsConfig().underFsType != BIO_UNDERFS_LOCAL)) {
+        return BIO_INVALID_PARAM;
     }
-    return fs->Put(key, value, len);
+    auto fs = UnderFs::Instance();
+    auto *local = dynamic_cast<LocalSystem *>(fs.get());
+    return local == nullptr ? BIO_NOT_READY : local->PutV(key, iovs, iovCount);
 }
 
 int32_t UfsSetLocalMetaEventCallback(UfsLocalMetaEventCallback callback, void *context)

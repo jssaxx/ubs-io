@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <climits>
 #include <condition_variable>
 #include <cstring>
 #include <deque>
@@ -1248,6 +1249,43 @@ TEST_F(TestWCacheGlobalEvict, direct_underfs_pending_slice_waits_for_index_publi
     EXPECT_NE(ref->GetSlice(), nullptr);
     EXPECT_TRUE(deletedFlows.empty());
     EXPECT_TRUE(flow->IsEvictIoFinish());
+}
+
+TEST_F(TestWCacheGlobalEvict, local_underfs_forwards_memory_spans_and_skips_empty_values)
+{
+    static constexpr uint32_t alignment = CACHE_SLOT_ALIGNMENT;
+    static constexpr size_t spanCount = 2;
+    static constexpr uint32_t tailBytes = 7;
+    alignas(alignment) static char data[spanCount * alignment];
+    std::vector<FlowAddr> addrs;
+    for (size_t i = 0; i < spanCount; ++i) {
+        const uint32_t offset = i * alignment;
+        const uint32_t len = i + 1 == spanCount ? tailBytes : alignment;
+        addrs.emplace_back(reinterpret_cast<uint64_t>(data), offset, len);
+    }
+    const size_t length = (spanCount - 1) * alignment + tailBytes;
+    auto slice = MakeRef<WCacheSlice>(0, 0, 0, length, addrs);
+    WCache cache(0, 0, 0, 0, 0, false);
+    cache.mUnderFs = MakeRef<UfsHelper>();
+    cache.mUnderFs->mConfig.underFsType = BIO_UNDERFS_LOCAL;
+    cache.mUnderFs->putVOp = +[](const char *, const iovec *iovs, size_t count) -> int32_t {
+        EXPECT_EQ(count, spanCount);
+        for (size_t i = 0; i < std::min(count, spanCount); ++i) {
+            EXPECT_EQ(iovs[i].iov_base, data + i * alignment);
+            EXPECT_EQ(iovs[i].iov_len, i + 1 == spanCount ? tailBytes : alignment);
+        }
+        return BIO_OK;
+    };
+    std::vector<FlowAddr> emptyAddrs;
+    auto emptySlice = MakeRef<WCacheSlice>(0, 0, 0, 0, emptyAddrs);
+    EXPECT_EQ(cache.PutLocalUnderFS("empty", emptySlice, 0), BIO_OK);
+    EXPECT_EQ(cache.EvictToUnderFS("memory", slice, length), BIO_OK);
+
+    EXPECT_EQ(cache.PutLocalUnderFS("missing-spans", emptySlice, length), BIO_INVALID_PARAM);
+    std::vector<FlowAddr> tooManyAddrs(IOV_MAX, slice->GetAddrs().front());
+    const size_t tooManyLength = tooManyAddrs.size() * alignment;
+    auto tooManySpans = MakeRef<WCacheSlice>(0, 0, 0, tooManyLength, tooManyAddrs);
+    EXPECT_EQ(cache.PutLocalUnderFS("too-many-spans", tooManySpans, tooManyLength), BIO_INVALID_PARAM);
 }
 
 TEST_F(TestWCacheGlobalEvict, compact_metadata_truncation_uses_entry_size)
