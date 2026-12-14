@@ -469,19 +469,22 @@ BResult Cache::Get(const Key &key, uint64_t offset, const RCacheSlicePtr &slice,
 }
 
 BResult Cache::GetWCacheBatch(const Key &key, uint64_t offset, const RCacheSlicePtr &slice,
-                              const WCacheBatchSliceWriter &sliceWriter, uint64_t &realLen)
+                              const WCacheBatchSliceWriter &batchWriter, const SliceWriter &sliceWriter,
+                              uint64_t &realLen)
 {
     if (!CanBatchWCacheRead()) {
         return BIO_INNER_RETRY;
     }
-    BResult ret = mWCacheManager->GetBatch(key, offset, slice, sliceWriter, realLen);
+    BResult ret = mWCacheManager->GetBatch(key, offset, slice, batchWriter, realLen);
     if (UNLIKELY(ret != BIO_OK && ret != BIO_NOT_EXISTS)) {
         return ret;
     }
-    WCacheStatistic::Instance().IncTotalCount();
-    if (ret == BIO_OK) {
-        WCacheStatistic::Instance().IncHitCount();
+    if (ret == BIO_NOT_EXISTS) {
+        // 写缓存未命中：回退到单键读路径（读缓存、underfs），读写缓存统计由该路径计入。
+        return Get(key, offset, slice, sliceWriter, realLen);
     }
+    WCacheStatistic::Instance().IncTotalCount();
+    WCacheStatistic::Instance().IncHitCount();
     return ret;
 }
 
@@ -531,8 +534,19 @@ bool Cache::Exist(uint16_t ptId, const Key &key)
     BIO_TRACE_END(WCACHE_TRACE_EXIST, ret ? BIO_OK : BIO_NOT_EXISTS);
     if (ret == true) {
         WCacheStatistic::Instance().IncExistHitCount();
+        return true;
     }
-    return ret;
+    // 无本地盘且 KV 直连时，对象只存在于写缓存和 kvu，写缓存未命中则继续查后端；回源结果不计入写缓存命中。
+    if (!mUfsEnable || BioConfig::Instance()->GetDaemonConfig().hasDiskCache ||
+        !UfsHelper::Instance()->KvEnabled()) {
+        return false;
+    }
+    UfsHelper::ObjStat objStat;
+    auto ufsRet = UfsHelper::Instance()->Stat(key, objStat);
+    if (UNLIKELY(ufsRet != BIO_OK)) {
+        LOG_ERROR("Get key " << key << " stat from under fs failed, error code: " << ufsRet);
+    }
+    return ufsRet == BIO_OK;
 }
 
 BResult Cache::List(char *prefix, uint16_t ptId, bool force, std::unordered_map<std::string, CacheObjStat> &objs)

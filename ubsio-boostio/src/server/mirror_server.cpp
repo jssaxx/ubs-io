@@ -1004,7 +1004,7 @@ BResult MirrorServer::BatchSingleGet(GetKeyInfo &keyInfo, uint64_t &realLen, Bat
             }
             return writer(from, to);
         };
-        ret = Cache::Instance().GetWCacheBatch(keyInfo.key, keyInfo.offset, sliceP, batchWriter, realLen);
+        ret = Cache::Instance().GetWCacheBatch(keyInfo.key, keyInfo.offset, sliceP, batchWriter, writer, realLen);
     } else {
         ret = Cache::Instance().Get(keyInfo.key, keyInfo.offset, sliceP, writer, realLen);
     }
