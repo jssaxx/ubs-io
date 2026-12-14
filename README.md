@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/images/ubsio-home.svg" alt="UBS IO" width="37%" />
+<img src="docs/ubsio-boostio/zh/images/ubsio-home.svg" alt="UBS IO" width="37%" />
 
 <strong>面向高性能 I/O 与低时延内存 KV 场景的分布式缓存套件</strong>
 
@@ -44,7 +44,7 @@ UBS IO 是面向推理、大数据、AI 融合和低时延交易等场景的 I/O
 UBSIO-BoostIO 在计算侧通过内存、NVMe SSD 和后端存储构建分布式缓存数据路径。完整的模块职责和数据流说明请参见 [UBSIO-BoostIO 用户指南](docs/ubsio-boostio/zh/boostio_user_guide.md)。
 
 <div align="center">
-<img src="docs/images/boostio架构图.png" alt="UBSIO-BoostIO 全景架构" width="72%" />
+<img src="docs/ubsio-boostio/zh/images/boostio架构图.png" alt="UBSIO-BoostIO 全景架构" width="72%" />
 </div>
 
 #### 系统优化
@@ -83,7 +83,7 @@ UBSIO-BoostIO 的数据引擎由多级读写缓存及其配套模块组成：
 UBSIO-MemStore 通过轻量级客户端、共享内存索引和内存管理进程提供节点内访问与跨节点副本同步。完整的模块职责和交互说明请参见 [UBSIO-MemStore 用户指南](docs/ubsio-memstore/zh/memstore_user_guide.md)。
 
 <div align="center">
-<img src="docs/images/mms架构图.png" alt="UBSIO-MemStore 全景架构" width="75%" />
+<img src="docs/ubsio-memstore/zh/images/mms架构图.png" alt="UBSIO-MemStore 全景架构" width="75%" />
 </div>
 
 #### 技术效果
