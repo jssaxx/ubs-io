@@ -62,7 +62,7 @@ public:
     BResult Get(const Key &key, uint64_t offset, const RCacheSlicePtr &slice, const SliceWriter &sliceWriter,
                 uint64_t &realLen);
 
-    /* 批量读写缓存：命中经 batchWriter 写出；未命中回退到单键读路径，读写缓存统计只计一次。 */
+    /* 批量读写缓存：命中经 batchWriter 写出；未命中回退到单键读路径。 */
     BResult GetWCacheBatch(const Key &key, uint64_t offset, const RCacheSlicePtr &slice,
                            const WCacheBatchSliceWriter &batchWriter, const SliceWriter &sliceWriter,
                            uint64_t &realLen);

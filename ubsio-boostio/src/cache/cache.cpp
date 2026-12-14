@@ -480,7 +480,7 @@ BResult Cache::GetWCacheBatch(const Key &key, uint64_t offset, const RCacheSlice
         return ret;
     }
     if (ret == BIO_NOT_EXISTS) {
-        // 写缓存未命中：回退到单键读路径（读缓存、underfs），读写缓存统计由该路径计入。
+        // 写缓存未命中：回退到单键读路径（读缓存、underfs）。
         return Get(key, offset, slice, sliceWriter, realLen);
     }
     WCacheStatistic::Instance().IncTotalCount();
@@ -536,7 +536,7 @@ bool Cache::Exist(uint16_t ptId, const Key &key)
         WCacheStatistic::Instance().IncExistHitCount();
         return true;
     }
-    // 无本地盘且 KV 直连时，对象只存在于写缓存和 kvu，写缓存未命中则继续查后端；回源结果不计入写缓存命中。
+    // 无盘且 KV 直连时，写缓存未命中继续查后端，不计写缓存命中。
     if (!mUfsEnable || BioConfig::Instance()->GetDaemonConfig().hasDiskCache ||
         !UfsHelper::Instance()->KvEnabled()) {
         return false;

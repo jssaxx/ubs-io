@@ -759,8 +759,7 @@ BResult WCache::EvictFromMemToDiscard(WCacheSliceRefPtr sliceRef, const UbsIoMet
         DecreaseRef();
     };
 
-    /* KV 直连模式无盘：淘汰前先把整对象写入 underfs，失败则保留数据并返回错误。
-     * 已删除（状态非 VALID）的数据块只回收内存，不再回写后端。 */
+    /* KV 直连模式无盘：淘汰前先把整对象写入 underfs，失败则保留数据；已删除的数据块只回收内存，不回写。 */
     if (sliceRef->GetState() == SLICE_VALID && mUfsEnable && mUnderFs != nullptr && mUnderFs->KvEnabled()) {
         BResult ufsRet = EvictToUnderFS(sliceMeta->key, slice, slice->GetLength());
         if (UNLIKELY(ufsRet != BIO_OK)) {
