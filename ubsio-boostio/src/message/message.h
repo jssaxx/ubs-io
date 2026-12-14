@@ -13,10 +13,10 @@
 #ifndef MESSAGE_H
 #define MESSAGE_H
 
+#include <semaphore.h>
 #include <stdint.h>
 #include <sys/types.h>
 #include <unistd.h>
-#include <semaphore.h>
 #include "bio_c.h"
 #include "bio_config_instance.h"
 
@@ -265,6 +265,11 @@ typedef struct {
 
 /* Put */
 typedef struct {
+    uint32_t length;
+    char value[UBSIO_KV_MAX_SESSION_BYTES];
+} PutSessionMetadata;
+
+typedef struct {
     RequestComm comm;
     uint64_t tenantId;
     uint8_t affinity;
@@ -286,6 +291,7 @@ typedef struct {
     uint64_t quotaNid;
     uint64_t quotaCid;
     uint32_t dataCrc;
+    PutSessionMetadata session;
     char sliceBuf[0];
 } PutRequest;
 
@@ -377,8 +383,13 @@ struct BatchGetPlan {
     uint32_t reqLen;
     BatchGetRequest *req;
     BatchGetPlan() : count(0), index(0), reqLen(0), req(nullptr) {}
-    BatchGetPlan(uint32_t countParam, uint32_t indexParam, uint32_t reqLenParam, BatchGetRequest *reqParam) :
-        count(countParam), index(indexParam), reqLen(reqLenParam), req(reqParam) {}
+    BatchGetPlan(uint32_t countParam, uint32_t indexParam, uint32_t reqLenParam, BatchGetRequest *reqParam)
+        : count(countParam),
+          index(indexParam),
+          reqLen(reqLenParam),
+          req(reqParam)
+    {
+    }
 };
 
 typedef struct {

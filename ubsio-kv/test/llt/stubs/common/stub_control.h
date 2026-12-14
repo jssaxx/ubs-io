@@ -30,7 +30,6 @@ int32_t FakeAclGetCurrentDevice();
 void FakeNdsReset();
 void FakeNdsSetResult(const char *name, long long result);
 int FakeNdsGetCallCount(const char *name);
-
 }
 
 #endif

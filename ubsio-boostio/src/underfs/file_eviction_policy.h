@@ -13,8 +13,8 @@
 #ifndef BOOSTIO_FILE_EVICTION_POLICY_H
 #define BOOSTIO_FILE_EVICTION_POLICY_H
 
-#include <cstddef>
 #include <atomic>
+#include <cstddef>
 #include <functional>
 #include <memory>
 #include <string>
@@ -36,9 +36,9 @@ struct FileEvictionNode {
     FileEvictionNode(const FileEvictionNode &) = delete;
     FileEvictionNode &operator=(const FileEvictionNode &) = delete;
 
-    const std::string *key{ nullptr };
-    FileEvictionNode *previous{ nullptr };
-    FileEvictionNode *next{ nullptr };
+    const std::string *key{nullptr};
+    FileEvictionNode *previous{nullptr};
+    FileEvictionNode *next{nullptr};
 };
 
 struct IndexedFile {
@@ -109,19 +109,18 @@ public:
     virtual BResult ColdInsert(const EvictionCandidate &candidate) noexcept = 0;
 
     virtual BResult CommitWrite(const std::string &key, FileRecord &file,
-        const std::function<BResult()> &publish) noexcept = 0;
+                                const std::function<BResult()> &publish) noexcept = 0;
 
     virtual void RollbackWrite(const std::string &key) noexcept = 0;
 
-    virtual BResult TakeCandidates(size_t limit,
-        const std::function<bool(const FileRecord &)> &keepSelecting,
-        std::vector<EvictionCandidate> &candidates) noexcept = 0;
+    virtual BResult TakeCandidates(size_t limit, const std::function<bool(const FileRecord &)> &keepSelecting,
+                                   std::vector<EvictionCandidate> &candidates) noexcept = 0;
 
     virtual BResult Remove(const std::string &key, EvictionCandidate &candidate) noexcept = 0;
 };
 
 std::unique_ptr<FileEvictionPolicy> CreateFileEvictionPolicy(FileEvictionPolicyType type) noexcept;
-}
-}
+} // namespace bio
+} // namespace ock
 
 #endif // BOOSTIO_FILE_EVICTION_POLICY_H

@@ -12,17 +12,17 @@
 
 #include <Python.h>
 #include <pybind11/pybind11.h>
-#include <pybind11/stl.h>
 #include <pybind11/pytypes.h>
+#include <pybind11/stl.h>
 #include <unistd.h>
 #include <utility>
+#include "ubsio_kvc.h"
+#include "ubsio_kvc_def.h"
+#include "ubsio_kvc_err.h"
+#include "ubsio_kvc_log.h"
 #include "ubsio_kvc_operation.h"
 #include "ubsio_kvc_stream_manager.h"
 #include "ubsio_nds_manager.h"
-#include "ubsio_kvc_log.h"
-#include "ubsio_kvc_def.h"
-#include "ubsio_kvc_err.h"
-#include "ubsio_kvc.h"
 
 using namespace ock::ubsio;
 using namespace ock::ubsio::nds;
@@ -237,8 +237,8 @@ py::list PyKvcKvScanKey()
             return py::list();
         }
         if ((count == 0 && items != nullptr) || (count != 0 && items == nullptr) || (hasMore && count == 0)) {
-            LOG_ERROR("UbsioKvCacheScanKey returned inconsistent result, count:" << count <<
-                ", hasMore:" << hasMore << ".");
+            LOG_ERROR("UbsioKvCacheScanKey returned inconsistent result, count:" << count << ", hasMore:" << hasMore
+                                                                                 << ".");
             return py::list();
         }
 
@@ -469,8 +469,8 @@ int PyKvcNdsUnregmem(uintptr_t addr, size_t length)
 }
 
 std::vector<int> PyKvcNdsBatchRead(const std::vector<std::string> &keys, const std::vector<uint8_t> &ownerSlots,
-                                     const std::vector<std::vector<uintptr_t>> &buffers,
-                                     const std::vector<std::vector<size_t>> &sizes)
+                                   const std::vector<std::vector<uintptr_t>> &buffers,
+                                   const std::vector<std::vector<size_t>> &sizes)
 {
     py::gil_scoped_release release;
     const size_t count = keys.size();
@@ -498,7 +498,7 @@ std::vector<int> PyKvcNdsBatchRead(const std::vector<std::string> &keys, const s
     }
     std::vector<int> results(count);
     const auto ret = UbsioKvCacheBatchGetDirect(keyPtrs.data(), static_cast<uint32_t>(count), ownerSlots.data(),
-                                               bufferRows.data(), lengthRows.data(), iovCounts.data(), results.data());
+                                                bufferRows.data(), lengthRows.data(), iovCounts.data(), results.data());
     if (ret != UBSIO_KVC_OK) {
         throw std::runtime_error("NDS batch read failed, ret=" + std::to_string(ret));
     }
@@ -534,5 +534,6 @@ PYBIND11_MODULE(c2python_sdk, m)
     m.def("NdsRegmem", &PyKvcNdsRegmem, py::arg("addr"), py::arg("length"));
     m.def("NdsUnregmem", &PyKvcNdsUnregmem, py::arg("addr"), py::arg("length"));
     m.def("NdsRead", &PyKvcNdsRead, py::arg("key"), py::arg("owner_slot"), py::arg("buffers"), py::arg("sizes"));
-    m.def("NdsBatchRead", &PyKvcNdsBatchRead, py::arg("keys"), py::arg("owner_slots"), py::arg("buffers"), py::arg("sizes"));
+    m.def("NdsBatchRead", &PyKvcNdsBatchRead, py::arg("keys"), py::arg("owner_slots"), py::arg("buffers"),
+          py::arg("sizes"));
 }

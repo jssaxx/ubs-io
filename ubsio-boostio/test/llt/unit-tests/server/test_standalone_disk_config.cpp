@@ -10,11 +10,11 @@
  * See the Mulan PSL v2 for more details.
  */
 
+#include <unistd.h>
 #include <cstdlib>
 #include <fstream>
 #include <sstream>
 #include <unordered_map>
-#include <unistd.h>
 #include "gtest/gtest.h"
 
 #define private public
@@ -49,7 +49,7 @@ protected:
     {
         config.UnlockDiskConfig();
         for (const auto &path : {oldDisk, newDisk, alias, config.mConfigPath, config.mConfigBakPath,
-            config.mConfigBakInitPath, config.mConfigLockPath}) {
+                                 config.mConfigBakInitPath, config.mConfigLockPath}) {
             if (!path.empty()) {
                 unlink(path.c_str());
             }
@@ -199,4 +199,4 @@ TEST_F(TestStandaloneDiskConfig, disk_config_backup_commit_and_lock_lifecycle)
     EXPECT_EQ(config.UpdateStandaloneDiskCapacity(0, 20), BIO_OK);
     EXPECT_EQ(config.mDaemonConfig.diskCaps[0], 20);
 }
-}
+} // namespace

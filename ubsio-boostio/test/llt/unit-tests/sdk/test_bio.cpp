@@ -10,25 +10,25 @@
  * See the Mulan PSL v2 for more details.
  */
 
+#include "test_bio.h"
+#include <semaphore.h>
 #include <map>
 #include <mockcpp/mockcpp.hpp>
-#include <semaphore.h>
-#include "gtest/gtest.h"
 #include "bio_c.h"
 #include "bio_client.h"
-#include "bio_client_net.h"
-#include "bio_mock.h"
-#include "message.h"
-#include "bio_functions.h"
-#include "cm.h"
-#include "flow_instance.h"
-#include "server/pt/cm_pt_calc_fixed_state.h"
-#include "cm_comm.h"
-#include "server/pt/cm_pt_calc_fixed.h"
-#include "server/interceptor_server.h"
-#include "tracepoint.h"
-#include "test_bio.h"
 #include "bio_client_agent.h"
+#include "bio_client_net.h"
+#include "bio_functions.h"
+#include "bio_mock.h"
+#include "cm.h"
+#include "cm_comm.h"
+#include "flow_instance.h"
+#include "gtest/gtest.h"
+#include "message.h"
+#include "server/interceptor_server.h"
+#include "server/pt/cm_pt_calc_fixed.h"
+#include "server/pt/cm_pt_calc_fixed_state.h"
+#include "tracepoint.h"
 
 using namespace ock::bio;
 
@@ -68,7 +68,7 @@ TEST_F(TestBio, test_bio_show_cache_resource_not_num_fail)
 
     AffinityStrategy affinity = LOCAL_AFFINITY;
     WriteStrategy strategy = WRITE_BACK;
-    ret = BioCreateCache({ G_TENANT_ID, affinity, strategy });
+    ret = BioCreateCache({G_TENANT_ID, affinity, strategy});
     EXPECT_EQ(ret, RET_CACHE_OK);
 
     std::vector<CacheResourcesDesc> nodeDescription;
@@ -147,7 +147,7 @@ TEST_F(TestBio, test_bio_show_cache_hit_ratio_fail)
 
     AffinityStrategy affinity = LOCAL_AFFINITY;
     WriteStrategy strategy = WRITE_BACK;
-    ret = BioCreateCache({ G_TENANT_ID, affinity, strategy });
+    ret = BioCreateCache({G_TENANT_ID, affinity, strategy});
     EXPECT_EQ(ret, RET_CACHE_OK);
 
     std::unordered_map<uint16_t, CacheHitDesc> nodeDescription;
@@ -223,14 +223,14 @@ TEST_F(TestBio, test_bio_create_cache)
     uint64_t tenantId = 12341UL;
     AffinityStrategy affinity = LOCAL_AFFINITY;
     WriteStrategy strategy = WRITE_BACK;
-    auto ret = BioCreateCache({ tenantId, affinity, strategy });
+    auto ret = BioCreateCache({tenantId, affinity, strategy});
     EXPECT_EQ(ret, RET_CACHE_OK);
 
-    ret = BioCreateCache({ tenantId, affinity, strategy });
+    ret = BioCreateCache({tenantId, affinity, strategy});
     EXPECT_EQ(ret, RET_CACHE_EXISTS);
 
     tenantId = 121UL;
-    ret = BioCreateCache({ tenantId, AFFINITY_BUTT, strategy });
+    ret = BioCreateCache({tenantId, AFFINITY_BUTT, strategy});
     EXPECT_EQ(ret, RET_CACHE_EPERM);
 }
 
@@ -240,7 +240,7 @@ TEST_F(TestBio, test_bio_query_cache_instance)
     uint64_t tenantId = 12343;
     AffinityStrategy affinity = LOCAL_AFFINITY;
     WriteStrategy strategy = WRITE_BACK;
-    auto ret = BioCreateCache({ tenantId, affinity, strategy });
+    auto ret = BioCreateCache({tenantId, affinity, strategy});
     EXPECT_EQ(ret, RET_CACHE_OK);
 
     CacheDescriptor desc;
@@ -268,7 +268,7 @@ TEST_F(TestBio, test_bio_destroy_cache)
     uint64_t tenantId = 12344;
     AffinityStrategy affinity = LOCAL_AFFINITY;
     WriteStrategy strategy = WRITE_BACK;
-    auto ret = BioCreateCache({ tenantId, affinity, strategy });
+    auto ret = BioCreateCache({tenantId, affinity, strategy});
     EXPECT_EQ(ret, RET_CACHE_OK);
 
     CacheDescriptor desc;
@@ -294,7 +294,7 @@ TEST_F(TestBio, test_list_cache)
     uint64_t tenantId = 12345;
     AffinityStrategy affinity = LOCAL_AFFINITY;
     WriteStrategy strategy = WRITE_BACK;
-    auto ret = BioCreateCache({ tenantId, affinity, strategy });
+    auto ret = BioCreateCache({tenantId, affinity, strategy});
     EXPECT_EQ(ret, RET_CACHE_OK);
 
     auto cacheList = ock::bio::BioService::ListCache();
@@ -310,7 +310,7 @@ TEST_F(TestBio, test_list_cache)
 TEST_F(TestBio, test_bio_calc_location)
 {
     LOG_INFO("test_bio_calc_location");
-    CacheDescriptor desc = { G_TENANT_ID, LOCAL_AFFINITY, WRITE_BACK };
+    CacheDescriptor desc = {G_TENANT_ID, LOCAL_AFFINITY, WRITE_BACK};
     auto ret = BioCreateCache(desc);
     EXPECT_EQ(ret, RET_CACHE_OK);
 
@@ -358,7 +358,7 @@ TEST_F(TestBio, test_bio_put)
 
     uint64_t tenantId = 187UL;
     static ObjLocation location{};
-    CacheDescriptor desc = { tenantId, LOCAL_AFFINITY, WRITE_BACK };
+    CacheDescriptor desc = {tenantId, LOCAL_AFFINITY, WRITE_BACK};
     ret = BioCreateCache(desc);
     EXPECT_EQ(ret, RET_CACHE_OK);
 
@@ -711,7 +711,7 @@ struct LoadContext {
     sem_t sem;
     CResult result;
 };
-}
+} // namespace
 
 static void TestCallback(void *context, int32_t result)
 {
@@ -754,13 +754,13 @@ TEST_F(TestBio, test_bio_alloc_cache_space_return_fail)
 {
     uint64_t objectId = 2UL;
     CacheSpaceDesc addressDesc;
-    addressDesc.loc = { 0, 0 };
+    addressDesc.loc = {0, 0};
     addressDesc.allocLoc = 1;
 
     constexpr uint64_t tenantId = 10000UL;
     AffinityStrategy affinity = LOCAL_AFFINITY;
     WriteStrategy strategy = WRITE_BACK;
-    auto ret = BioCreateCache({ tenantId, affinity, strategy });
+    auto ret = BioCreateCache({tenantId, affinity, strategy});
     EXPECT_EQ(ret, RET_CACHE_OK);
 
     ret = BioAllocCacheSpace(tenantId, objectId, NO_1024, nullptr);
@@ -811,7 +811,7 @@ TEST_F(TestBio, test_bio_put_copy_free)
     constexpr uint64_t tenantId = 10001UL;
     AffinityStrategy affinity = LOCAL_AFFINITY;
     WriteStrategy strategy = WRITE_BACK;
-    ret = BioCreateCache({ tenantId, affinity, strategy });
+    ret = BioCreateCache({tenantId, affinity, strategy});
     EXPECT_EQ(ret, RET_CACHE_OK);
 
     ret = BioPutWithCopyFree(tenantId, "putwithcopyfree1", nullptr);
@@ -821,7 +821,7 @@ TEST_F(TestBio, test_bio_put_copy_free)
     EXPECT_EQ(ret, RET_CACHE_EPERM);
 
     objectId = 11UL;
-    addressDesc.loc = { 0, 0 };
+    addressDesc.loc = {0, 0};
     ret = BioAllocCacheSpace(tenantId, objectId, 513, &addressDesc);
     ASSERT_EQ(ret, RET_CACHE_OK);
     uint64_t bytes = 0;
@@ -871,7 +871,7 @@ TEST_F(TestBio, test_bio_update_return_ok)
     constexpr uint64_t tenantId = 1234UL;
     AffinityStrategy affinity = LOCAL_AFFINITY;
     WriteStrategy strategy = WRITE_BACK;
-    auto ret = BioCreateCache({ tenantId, affinity, strategy });
+    auto ret = BioCreateCache({tenantId, affinity, strategy});
     EXPECT_EQ(ret, RET_CACHE_OK);
 
     ret = BioNotifyUpgradePrepare(tenantId);
@@ -1189,7 +1189,7 @@ TEST_F(TestBio, test_view_caculator_initial)
     }
 
     auto len = (int32_t)(sizeof(NodeStateList) + sizeof(NodeStateInfo));
-    NodeDiskState nodeDiskState{ 0, DISK_CLUSTER_STATE_IN };
+    NodeDiskState nodeDiskState{0, DISK_CLUSTER_STATE_IN};
     auto nodeStateInfo = static_cast<NodeStateInfo *>(malloc(sizeof(NodeStateInfo) + sizeof(NodeDiskState)));
     nodeStateInfo->diskNum = 1;
     nodeStateInfo->nodeId = 0;
@@ -1249,7 +1249,7 @@ TEST_F(TestBio, test_caculator_need_rebalance)
 
     auto len = (int32_t)(sizeof(NodeStateList) + sizeof(NodeStateInfo));
 
-    NodeDiskState nodeDiskState{ 0, DISK_CLUSTER_STATE_IN };
+    NodeDiskState nodeDiskState{0, DISK_CLUSTER_STATE_IN};
     auto nodeStateInfo = static_cast<NodeStateInfo *>(malloc(sizeof(NodeStateInfo) + sizeof(NodeDiskState)));
     nodeStateInfo->diskNum = 1;
     nodeStateInfo->nodeId = 0;
@@ -1308,7 +1308,7 @@ TEST_F(TestBio, test_caculator_rebalance)
     }
 
     auto len = (int32_t)(sizeof(NodeStateList) + sizeof(NodeStateInfo));
-    NodeDiskState nodeDiskState{ 0, DISK_CLUSTER_STATE_IN };
+    NodeDiskState nodeDiskState{0, DISK_CLUSTER_STATE_IN};
     auto nodeStateInfo = static_cast<NodeStateInfo *>(malloc(sizeof(NodeStateInfo) + sizeof(NodeDiskState)));
     nodeStateInfo->diskNum = 1;
     nodeStateInfo->nodeId = 0;
@@ -1368,7 +1368,7 @@ TEST_F(TestBio, test_caculator_rebalance_state_init)
     }
 
     auto len = (int32_t)(sizeof(NodeStateList) + sizeof(NodeStateInfo));
-    NodeDiskState nodeDiskState{ 0, DISK_CLUSTER_STATE_IN };
+    NodeDiskState nodeDiskState{0, DISK_CLUSTER_STATE_IN};
     auto nodeStateInfo = static_cast<NodeStateInfo *>(malloc(sizeof(NodeStateInfo) + sizeof(NodeDiskState)));
     nodeStateInfo->diskNum = 1;
     nodeStateInfo->nodeId = 0;
@@ -1470,7 +1470,7 @@ TEST_F(TestBio, test_bio_get_not_ready_case_return_fail)
     ock::bio::BioClient::Instance()->SetStartWorker(false);
     uint64_t realLen = 6000UL;
     char *value = new char[realLen];
-    ObjLocation locationInfo{ 0, 0 };
+    ObjLocation locationInfo{0, 0};
     auto ret = BioGet(G_TENANT_ID, G_KEY, 0, realLen, locationInfo, value, &realLen);
     EXPECT_EQ(ret, RET_CACHE_NOT_READY);
     delete[] value;
@@ -1481,7 +1481,7 @@ TEST_F(TestBio, test_bio_delete_not_ready_case_return_fail)
 {
     LOG_INFO("test_bio_delete_not_ready_case_return_fail");
     ock::bio::BioClient::Instance()->SetStartWorker(false);
-    ObjLocation locationInfo{ 0, 0 };
+    ObjLocation locationInfo{0, 0};
     auto ret = BioDelete(G_TENANT_ID, G_KEY, locationInfo);
     EXPECT_EQ(ret, RET_CACHE_NOT_READY);
     ock::bio::BioClient::Instance()->SetStartWorker(true);
@@ -1491,7 +1491,7 @@ TEST_F(TestBio, test_bio_load_not_ready_case_return_fail)
 {
     LOG_INFO("test_bio_load_not_ready_case_return_fail");
     ock::bio::BioClient::Instance()->SetStartWorker(false);
-    ObjLocation locationInfo{ 0, 0 };
+    ObjLocation locationInfo{0, 0};
     LoadContext loadCtx;
     sem_init(&(loadCtx.sem), 0, 1);
     loadCtx.result = RET_CACHE_OK;
@@ -1519,7 +1519,7 @@ TEST_F(TestBio, test_bio_stat_not_ready_case_return_fail)
 {
     LOG_INFO("test_bio_stat_not_ready_case_return_fail");
     ock::bio::BioClient::Instance()->SetStartWorker(false);
-    ObjLocation locationInfo{ 0, 0 };
+    ObjLocation locationInfo{0, 0};
     ObjStat keyStat;
     auto ret = BioStat(G_TENANT_ID, G_KEY, locationInfo, &keyStat);
     EXPECT_EQ(ret, RET_CACHE_NOT_READY);
@@ -1562,7 +1562,7 @@ TEST_F(TestBio, test_bio_update_return_fail)
     constexpr uint64_t tenantId = 123UL;
     AffinityStrategy affinity = LOCAL_AFFINITY;
     WriteStrategy strategy = WRITE_BACK;
-    auto ret = BioCreateCache({ tenantId, affinity, strategy });
+    auto ret = BioCreateCache({tenantId, affinity, strategy});
     EXPECT_EQ(ret, RET_CACHE_OK);
 
     ret = BioNotifyUpgradePrepare(G_INVALID_TENANT_ID);
@@ -1663,8 +1663,8 @@ TEST_F(TestBio, test_bio_qos_rollback)
     auto ret = BioClient::Instance()->GetMirror()->GetPtEntry(ptId, ptEntry);
     EXPECT_EQ(ret, BIO_OK);
 
-    std::vector<uint16_t> successNodeVec = { 0 };
-    std::vector<uint64_t> successQuotaVec = { NO_4194304 };
+    std::vector<uint16_t> successNodeVec = {0};
+    std::vector<uint64_t> successQuotaVec = {NO_4194304};
     BioQos::Instance()->GetQuotaPtr()->RollbackAllocQuotaReq(&ptEntry, successNodeVec, successQuotaVec);
 }
 
@@ -1688,7 +1688,7 @@ TEST_F(TestBio, cache_slot_offsets_preserve_logical_lengths)
     EXPECT_EQ(BioPut(G_TENANT_ID, "oversize-put", &dummy, overMaxLen, g_Location), RET_CACHE_EPERM);
     EXPECT_EQ(BioPut(G_TENANT_ID, "oversize-put", &dummy, UINT32_MAX, g_Location), RET_CACHE_EPERM);
     EXPECT_EQ(BioAsyncPut(G_TENANT_ID, "oversize-async-put", &dummy, overMaxLen, g_Location, nullptr, nullptr),
-        RET_CACHE_EPERM);
+              RET_CACHE_EPERM);
     EXPECT_EQ(BioLoad(G_TENANT_ID, "oversize-load", 0, overMaxLen, g_Location, nullptr, &ctx), RET_CACHE_EPERM);
     Bio bio(G_TENANT_ID, LOCAL_AFFINITY, WRITE_BACK);
     CacheSpaceDesc spaceDesc{};
@@ -1777,7 +1777,7 @@ TEST_F(TestBio, test_bio_client_agent_get_local_quota_info)
 TEST_F(TestBio, test_bio_client_agent_check_get_slice)
 {
     LOG_INFO("test_bio_client_agent_check_get_slice");
-    GetSliceResponse rsp {};
+    GetSliceResponse rsp{};
     GetSliceResponse *rspPtr = &rsp;
     rsp.addrNum = SLICE_ADDR_MAX_SIZE + NO_1;
     auto ret = ock::bio::agent::BioClientAgent::Instance()->CheckGetSliceRsp(&rspPtr);

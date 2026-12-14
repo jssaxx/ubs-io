@@ -94,7 +94,8 @@ int FailSecondEvictionUnlink(int directory, const char *name, int flags)
 int ObserveUnpublishedBeforeEvictionUnlink(int directory, const char *name, int flags) noexcept
 {
     ++unlinkAttempts;
-    struct stat status{};
+    struct stat status {
+    };
     EXPECT_EQ(fstatat(directory, name, &status, AT_SYMLINK_NOFOLLOW), 0);
     for (const char *key : {"first", "second"}) {
         char value = 0;
@@ -104,11 +105,11 @@ int ObserveUnpublishedBeforeEvictionUnlink(int directory, const char *name, int 
         EXPECT_EQ(spaceOwner->Stat(key, objStat), BIO_NOT_EXISTS);
     }
     EXPECT_EQ(spaceOwner->mEvictionPolicy->Size(), 1U);
-    EXPECT_EQ(spaceOwner->mEvictionPolicy->ForEachFile(
-        [](const std::string &, const FileRecord &) noexcept -> BResult {
-            ADD_FAILURE() << "Unpublished eviction candidates must not be scanned.";
-            return BIO_OK;
-        }), BIO_OK);
+    EXPECT_EQ(spaceOwner->mEvictionPolicy->ForEachFile([](const std::string &, const FileRecord &) noexcept -> BResult {
+        ADD_FAILURE() << "Unpublished eviction candidates must not be scanned.";
+        return BIO_OK;
+    }),
+              BIO_OK);
     return static_cast<int>(syscall(SYS_unlinkat, directory, name, flags));
 }
 
@@ -174,7 +175,9 @@ TEST(LocalStorageMetrics, helper_validates_local_mode_and_passes_through_metrics
     ASSERT_EQ(helper.GetStorageMetrics(metrics), BIO_OK);
     EXPECT_EQ(metrics.totalCapacity, uint64_t{1} << 40);
     EXPECT_EQ(metrics.usedBytes, uint64_t{1} << 33);
-    helper.getStorageMetricsOp = [](UfsStorageMetrics *) noexcept -> int32_t { return BIO_UFS_IOERR; };
+    helper.getStorageMetricsOp = [](UfsStorageMetrics *) noexcept -> int32_t {
+        return BIO_UFS_IOERR;
+    };
     EXPECT_EQ(helper.GetStorageMetrics(metrics), BIO_UFS_IOERR);
     EXPECT_EQ(metrics.totalCapacity, uint64_t{1} << 40);
     EXPECT_EQ(metrics.usedBytes, uint64_t{1} << 33);
@@ -186,7 +189,8 @@ TEST_F(TestLocalEviction, local_automatically_enables_eviction_and_uses_ninety_p
     EXPECT_NE(system.mEvictionPolicy, nullptr);
     EXPECT_TRUE(system.mEvictionThread.joinable());
     EXPECT_GE(system.mLeaseFd, 0);
-    struct statvfs space{};
+    struct statvfs space {
+    };
     ASSERT_EQ(statvfs(root.c_str(), &space), 0);
     uint64_t blockSize = space.f_frsize == 0 ? space.f_bsize : space.f_frsize;
     const uint64_t total = static_cast<uint64_t>(space.f_blocks) * blockSize;
@@ -211,7 +215,8 @@ TEST_F(TestLocalEviction, capacity_uses_configured_device_count_on_each_refresh)
 {
     config.localConfig.deviceCount = 3;
     Start();
-    struct statvfs space{};
+    struct statvfs space {
+    };
     ASSERT_EQ(statvfs(root.c_str(), &space), 0);
     uint64_t blockSize = space.f_frsize == 0 ? space.f_bsize : space.f_frsize;
     const uint64_t total = static_cast<uint64_t>(space.f_blocks) * blockSize;
@@ -845,9 +850,7 @@ TEST_F(TestLocalEviction, in_flight_read_reference_skips_eviction_until_io_compl
     readGate = &gate;
     MOCKER(pread).stubs().will(invoke(BlockingRead));
     std::vector<char> value(4097);
-    auto reading = std::async(std::launch::async, [&]() {
-        return system.Get("busy", value.data(), value.size(), 0);
-    });
+    auto reading = std::async(std::launch::async, [&]() { return system.Get("busy", value.data(), value.size(), 0); });
     bool entered = false;
     {
         std::unique_lock<std::mutex> lock(gate.mutex);
@@ -992,4 +995,4 @@ TEST_F(TestLocalEviction, failed_unlink_does_not_report_metadata_deletion)
     EXPECT_EQ(Usage().usedBytes, FileBytes("key"));
 }
 
-}
+} // namespace

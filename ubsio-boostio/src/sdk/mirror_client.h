@@ -16,19 +16,19 @@
 #include <semaphore.h>
 #include <atomic>
 #include <unordered_map>
-#include "cm.h"
-#include "bio_ref.h"
-#include "bio_lock.h"
-#include "message.h"
 #include "bio.h"
-#include "flow_instance.h"
-#include "flow.h"
-#include "slice.h"
+#include "bio_client_agent.h"
+#include "bio_lock.h"
+#include "bio_qos.h"
+#include "bio_ref.h"
 #include "cache_def.h"
 #include "cache_slice.h"
 #include "cache_slice_operator.h"
-#include "bio_qos.h"
-#include "bio_client_agent.h"
+#include "cm.h"
+#include "flow.h"
+#include "flow_instance.h"
+#include "message.h"
+#include "slice.h"
 
 namespace ock {
 namespace bio {
@@ -39,7 +39,8 @@ constexpr uint16_t BIO_IO_DELAY_TIME = 1;
 using UpdateView = std::function<void(void)>;
 using FlowInfo = ock::bio::agent::BioClientAgent::FlowInfo;
 
-enum WorkerScene : uint32_t {
+enum WorkerScene : uint32_t
+{
     SCENE_NONE = 0,
     SCENE_BIGDATA = 1
 };
@@ -60,6 +61,7 @@ public:
         uint64_t flowId;
         uint64_t flowOffset;
         uint64_t flowIndex;
+        PutSessionMetadata session;
     };
 
     struct MirrorAsyncPut {
@@ -72,7 +74,7 @@ public:
         uint64_t flowOffset;
         uint64_t flowIndex;
         BioAsyncPutCallback callback;
-        void* context;
+        void *context;
     };
 
     struct MirrorGet {
@@ -100,15 +102,32 @@ public:
         uintptr_t *valuesAddr;
         uint64_t *realLengths;
         int32_t *results;
-        MirrorBatchGet() : attr(0, AFFINITY_BUTT, STRATEGY_BUTT), keys(nullptr), count(0), offsets(nullptr),
-                           lengths(nullptr), locations(nullptr), valuesAddr(nullptr),
-                           realLengths(nullptr), results(nullptr) {}
-        MirrorBatchGet(CacheAttr attrParam, const char **keysParam, uint32_t countParam,
-                       uint64_t *offsetsParam, uint64_t *lengthsParam, ObjLocation *locationsParam,
-                       uintptr_t *valuesAddrParam, uint64_t *realLengthsParam, int32_t *resultsParam) : attr(attrParam),
-                       keys(keysParam), count(countParam), offsets(offsetsParam),
-                       lengths(lengthsParam), locations(locationsParam), valuesAddr(valuesAddrParam),
-                       realLengths(realLengthsParam), results(resultsParam) {}
+        MirrorBatchGet()
+            : attr(0, AFFINITY_BUTT, STRATEGY_BUTT),
+              keys(nullptr),
+              count(0),
+              offsets(nullptr),
+              lengths(nullptr),
+              locations(nullptr),
+              valuesAddr(nullptr),
+              realLengths(nullptr),
+              results(nullptr)
+        {
+        }
+        MirrorBatchGet(CacheAttr attrParam, const char **keysParam, uint32_t countParam, uint64_t *offsetsParam,
+                       uint64_t *lengthsParam, ObjLocation *locationsParam, uintptr_t *valuesAddrParam,
+                       uint64_t *realLengthsParam, int32_t *resultsParam)
+            : attr(attrParam),
+              keys(keysParam),
+              count(countParam),
+              offsets(offsetsParam),
+              lengths(lengthsParam),
+              locations(locationsParam),
+              valuesAddr(valuesAddrParam),
+              realLengths(realLengthsParam),
+              results(resultsParam)
+        {
+        }
     };
 
     struct BatchExistSendKeyInfo {
@@ -124,7 +143,7 @@ public:
         uint32_t count;
         const char **keys;
         ObjLocation *locations;
-        KeyAddrInfo* infos;
+        KeyAddrInfo *infos;
     };
 
     struct UpdateParams {
@@ -163,16 +182,15 @@ public:
 
     BResult Get(MirrorGet &param, uint64_t &realLen);
 
-    BResult BatchGet(CacheAttr attr, const char **keys, const uint32_t count, uint64_t *offsets,
-                     uint64_t *lengths, ObjLocation *locations, uintptr_t *valueAddrs,
-                     uint64_t *realLengths, int32_t *results);
+    BResult BatchGet(CacheAttr attr, const char **keys, const uint32_t count, uint64_t *offsets, uint64_t *lengths,
+                     ObjLocation *locations, uintptr_t *valueAddrs, uint64_t *realLengths, int32_t *results);
 
     inline void DispathBatchGetRecycleResource(uint32_t parallelNum, DispathBatchGetResult *taskResults,
-                                                         uintptr_t *valueAddrs);
+                                               uintptr_t *valueAddrs);
 
     BResult DispathBatchGet(CacheAttr attr, const char **keys, const uint32_t count, uint64_t *offsets,
-                                          uint64_t *lengths, ObjLocation *locations, uintptr_t *valueAddrs,
-                                          uint64_t *realLengths, int32_t *results);
+                            uint64_t *lengths, ObjLocation *locations, uintptr_t *valueAddrs, uint64_t *realLengths,
+                            int32_t *results);
 
     void BatchFree(uintptr_t *valueAddrs, const uint32_t count);
 
@@ -188,7 +206,8 @@ public:
 
     BResult StatObject(const char *key, const ObjLocation &location, ObjStat &stat);
 
-    BResult BatchStat(const char **keys, ObjLocation *locations, uint32_t count, BatchObjStat *stats);
+    BResult BatchStat(const char **keys, ObjLocation *locations, uint32_t count, BatchObjStat *stats,
+                      char *const *sessions = nullptr);
 
     BResult BatchExist(const char *key[], ObjLocation location[], uint32_t count, bool *result);
 
@@ -290,7 +309,7 @@ private:
     BResult PreparePutWithSpace(MirrorPut &param, CmPtInfo &ptEntry, CacheSpaceDesc &spaceInfo, PutRequest *&req);
     BResult PutImpl(MirrorPut &param, uint16_t ptId, CmPtInfo &ptEntry);
     BResult AsyncPutImpl(MirrorPut &param, uint16_t ptId, CmPtInfo &ptEntry, BioAsyncPutCallback callback,
-        void* context);
+                         void *context);
     BResult PutImpl(MirrorPut &param, CacheSpaceDesc &spaceInfo);
     BResult PutCheckPtState(CmPtInfo ptEntry);
 
@@ -322,14 +341,12 @@ private:
 
     BResult SendCacheResourceRequest(CacheResourceRequest &req, std::vector<CacheResourcesDesc> &nodeDesc);
 
-    void GetCacheHitLocal(CacheHitRequest &req, uint16_t localId,
-                          std::unordered_map<uint16_t, CacheHitDesc> &nodeDesc);
+    void GetCacheHitLocal(CacheHitRequest &req, uint16_t localId, std::unordered_map<uint16_t, CacheHitDesc> &nodeDesc);
 
     void GetCacheHitRemote(CacheHitRequest &req, std::vector<uint16_t> &remoteId,
                            std::unordered_map<uint16_t, CacheHitDesc> &nodeDesc);
 
-    void CalcCacheResourceLocal(CacheResourceRequest &req, uint16_t localId,
-                                std::vector<CacheResourcesDesc> &nodeDesc);
+    void CalcCacheResourceLocal(CacheResourceRequest &req, uint16_t localId, std::vector<CacheResourcesDesc> &nodeDesc);
 
     void CalcCacheResourceRemote(CacheResourceRequest &req, std::vector<uint16_t> &remoteId,
                                  std::vector<CacheResourcesDesc> &nodeDesc);
@@ -360,9 +377,9 @@ private:
     uint32_t CalcPtQuota(CmPtInfo &ptEntry);
 
     BResult AllocPutOffset(uint16_t ptId, uint64_t ptv, uint64_t len, uint64_t &flowId, uint64_t &offset,
-        uint64_t &index);
+                           uint64_t &index);
     BResult SendCreateFlowRequestRemote(uint16_t nodeId, CmPtInfo &ptEntry, uint16_t ptId, uint16_t opType,
-        FlowInfo &flowInfo);
+                                        FlowInfo &flowInfo);
     BResult SendDestroyFlowRequestRemote(uint16_t nodeId, CmPtInfo &ptEntry, uint16_t ptId, uint64_t flowId);
     BResult CreateFlowImpl(uint16_t nodeId, CmPtInfo &ptEntry, uint16_t ptId, uint16_t opType, FlowInfo &flowInfo);
     BResult DestroyFlowImpl(uint16_t nodeId, CmPtInfo &ptEntry, uint16_t ptId, uint64_t flowId);
@@ -370,9 +387,9 @@ private:
     BResult DestroyFlow(uint16_t ptId, uint64_t flowId);
 
     void ConstructPutReq(PutRequest *req, CmPtInfo &ptEntry, MirrorPut &param, uint64_t flowId, uint64_t flowOffset,
-        uint64_t flowIndex, GetSliceResponse *rsp);
+                         uint64_t flowIndex, GetSliceResponse *rsp);
     void ConstructPutReq(PutRequest *req, CmPtInfo &ptEntry, MirrorPut &param, uint64_t flowId, uint64_t flowOffset,
-        uint64_t flowIndex, NetMrInfo &mr);
+                         uint64_t flowIndex, NetMrInfo &mr);
     BResult DataCopy(const char *from, uint32_t fromLen, SliceAddrDesc *addr, uint64_t *offset, uint32_t addrNum);
     bool IsExistLocalCopy(CmPtInfo &ptEntry);
     BResult PrepareFromServer(CmPtInfo &ptEntry, MirrorPut &param, PutRequest *&req);
@@ -382,15 +399,15 @@ private:
     void PutLocal(PutRequest *req, uint32_t localIdx, Callback &callback) const;
     BResult SendPutRequestImpl(CmPtInfo &ptEntry, MirrorPut &param, PutRequest *req);
     BResult SendAsyncPutRequestImpl(CmPtInfo &ptEntry, MirrorPut &param, PutRequest *req,
-        BioAsyncPutCallback asyncPutCallback, void *context);
+                                    BioAsyncPutCallback asyncPutCallback, void *context);
     BResult SendPutRequest(CmPtInfo &ptEntry, MirrorPut &param);
-    BResult SendAsyncPutRequest(CmPtInfo &ptEntry, MirrorPut &param, BioAsyncPutCallback callback, void* context);
+    BResult SendAsyncPutRequest(CmPtInfo &ptEntry, MirrorPut &param, BioAsyncPutCallback callback, void *context);
 
     BResult GetServerRemote(GetRequest &req, uint16_t dstNid, char *value, uint64_t &realLen);
     BResult GetServerRemote(GetRequest &req, uint16_t masterNid, char *value, Callback callback);
     BResult GetFromServer(GetRequest &req, uint16_t serverNid, char *value, uint64_t &realLen);
     BResult SendGetRequest(CmPtInfo &ptEntry, GetRequest &req, char *value, uint64_t &realLen);
-    BResult SendBatchGetKeyDiskAddrRequest(BatchParseKeyAddrRequest *req, uint32_t reqLen, KeyAddrInfo* infos);
+    BResult SendBatchGetKeyDiskAddrRequest(BatchParseKeyAddrRequest *req, uint32_t reqLen, KeyAddrInfo *infos);
     void BatchGetRemote(uint16_t nodeId, uint32_t reqLen, BatchGetRequest *req, Callback &callback);
     BResult SendBatchGetRequest(std::unordered_map<uint16_t, BatchGetPlan> &planSend);
     BResult GetShmDataCallBack(GetResponse *rsp, uint64_t &realLen, const GetRequest &req, char *value);
@@ -409,7 +426,7 @@ private:
     inline void BatchExistRemote(uint16_t nodeId, uint32_t reqLen, BatchExistRequest *req, Callback &callback);
     inline void BatchExistLocal(uint32_t reqLen, BatchExistRequest *req, Callback &callback);
     BResult SendBatchExistRequest(std::unordered_map<uint16_t, BatchExistPlan> &planSend,
-                                                std::vector<BatchExistSendKeyInfo> &keysInfo);
+                                  std::vector<BatchExistSendKeyInfo> &keysInfo);
 
     BResult ListRemote(uint16_t nid, ListRequest &req, std::unordered_map<std::string, ObjStat> &objs);
     BResult ListLocal(ListRequest &req, std::unordered_map<std::string, ObjStat> &objs);
@@ -473,11 +490,11 @@ private:
     uint64_t mCurNodeTimes;
     uint64_t mCurPtTimes;
     uint16_t mNetProtocol;
-    UpdateView mUpdateView { nullptr };
+    UpdateView mUpdateView{nullptr};
     WorkerScene mScene = SCENE_NONE;
     uint32_t mAlignSize = NO_1;
     uint32_t mTimeOut = NO_60;
-    bool mEnableCrc { false };
+    bool mEnableCrc{false};
     BioQosPtr mBioQos = nullptr;
     uint8_t *mDataMsgMemAddr = nullptr;
     uint64_t mDataMsgMemSize = 0;
@@ -485,11 +502,11 @@ private:
     uint64_t mDataMsgMemBlockSize = NO_4096 * NO_1024;
     MemoryRegion mDataMsgMemMr;
     NetBlockPoolPtr mDataMsgMemPool = nullptr;
-    ExecutorServicePtr mBatchGetExecutor{ nullptr };
-    ExecutorServicePtr mBatchExistExecutor{ nullptr };
+    ExecutorServicePtr mBatchGetExecutor{nullptr};
+    ExecutorServicePtr mBatchExistExecutor{nullptr};
     DEFINE_REF_COUNT_VARIABLE
 };
 using MirrorClientPtr = Ref<MirrorClient>;
-}
-}
+} // namespace bio
+} // namespace ock
 #endif

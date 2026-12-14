@@ -19,7 +19,8 @@
 
 namespace ock {
 namespace bio {
-enum class FileEvictionPolicyType : uint32_t {
+enum class FileEvictionPolicyType : uint32_t
+{
     LRU = 0,
     INVALID,
 };
@@ -44,7 +45,7 @@ inline const char *FileEvictionPolicyName(FileEvictionPolicyType type) noexcept
             return nullptr;
     }
 }
-}
-}
+} // namespace bio
+} // namespace ock
 
 #endif // BOOSTIO_BIO_FILE_EVICTION_POLICY_H

@@ -11,11 +11,11 @@
  */
 
 #include "flow_manager.h"
-#include "flow_id_allocator.h"
-#include "bio_types.h"
+#include "bdm_core.h"
 #include "bio_config_instance.h"
 #include "bio_trace.h"
-#include "bdm_core.h"
+#include "bio_types.h"
+#include "flow_id_allocator.h"
 
 namespace ock {
 namespace bio {
@@ -23,7 +23,7 @@ MemAllocator FlowManager::mMemAllocator;
 DiskAllocator FlowManager::mDiskAllocator;
 GetCacheType FlowManager::mGetCacheType;
 std::atomic<uint64_t> FlowManager::mUsedSize[FLOW_CACHE][FLOW_BUTT][DEVICE_SIZE];
-std::atomic<uint64_t> FlowManager::mEvictSequence{ 0 };
+std::atomic<uint64_t> FlowManager::mEvictSequence{0};
 
 BResult FlowManager::Init()
 {
@@ -146,7 +146,7 @@ BResult FlowManager::AbandonObject(uint64_t flowId)
     FlowCache cacheType = mGetCacheType(flowId);
     uint32_t mediaId = iter->second->GetMediaId();
     ChkTrue((cacheType != FLOW_CACHE && mediaId < DEVICE_SIZE), BIO_ERR,
-        "Check failed when abandoning Flow, cacheType:" << cacheType << ", mediaId:" << mediaId << ".");
+            "Check failed when abandoning Flow, cacheType:" << cacheType << ", mediaId:" << mediaId << ".");
     uint64_t abandonedLen = iter->second->GetAllocatedLen();
     auto &usedSize = mUsedSize[cacheType][FLOW_DISK][mediaId];
     uint64_t current = usedSize.load();
@@ -266,5 +266,5 @@ BResult FlowManager::RecoverChunk(uint32_t mediaId, uint64_t chunkId, uint64_t f
 
     return BIO_OK;
 }
-}
-}
+} // namespace bio
+} // namespace ock

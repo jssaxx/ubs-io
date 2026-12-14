@@ -10,6 +10,8 @@
  * See the Mulan PSL v2 for more details.
  */
 
+#include <exception>
+
 #include "underfs.h"
 
 using namespace ock::bio;
@@ -81,7 +83,7 @@ int32_t UfsScanLocalKeys(UfsLocalKeyInfo **items, uint64_t *count)
 int32_t UfsGetStorageMetrics(UfsStorageMetrics *metrics)
 {
     if (UNLIKELY(metrics == nullptr ||
-        UnderFsConfig::Instance()->GetUnderFsConfig().underFsType != BIO_UNDERFS_LOCAL)) {
+                 UnderFsConfig::Instance()->GetUnderFsConfig().underFsType != BIO_UNDERFS_LOCAL)) {
         return BIO_INVALID_PARAM;
     }
     auto local = std::dynamic_pointer_cast<LocalSystem>(UnderFs::Instance());
@@ -132,12 +134,12 @@ int32_t UfsList(const char *prefix, ObjStatInfo **objStat, int *objNum)
     if (UNLIKELY(ret != BIO_OK)) {
         return ret;
     }
-    *objStat = (ObjStatInfo *) malloc(sizeof(ObjStatInfo) * (listObjs.size()));
+    *objStat = (ObjStatInfo *)malloc(sizeof(ObjStatInfo) * (listObjs.size()));
     if (*objStat == nullptr) {
         return BIO_UFS_IOERR;
     }
     uint32_t index = 0;
-    for (auto &obj: listObjs) {
+    for (auto &obj : listObjs) {
         CopyKey((*objStat)[index].key, obj.first.c_str(), MAX_KEY_SIZE);
         (*objStat)[index].size = obj.second.size;
         (*objStat)[index].time = obj.second.time;
@@ -165,4 +167,20 @@ void UfsInitUnderFsConfig(UnderFsConfigInfo config)
         bioConfig.localConfig.checkIntervalSeconds = config.localConfig.checkIntervalSeconds;
     }
     UnderFs::InitUnderFsConfig(bioConfig);
+}
+
+int32_t UfsPutWithSession(const UbsioKvObjectPut *request)
+{
+    if (request == nullptr) {
+        return BIO_INVALID_PARAM;
+    }
+    return UnderFs::Instance()->PutWithSession(*request);
+}
+
+int32_t UfsStatWithSession(const char *key, UbsioKvObjectStat *info)
+{
+    if (key == nullptr || info == nullptr) {
+        return BIO_INVALID_PARAM;
+    }
+    return UnderFs::Instance()->StatWithSession(key, *info);
 }

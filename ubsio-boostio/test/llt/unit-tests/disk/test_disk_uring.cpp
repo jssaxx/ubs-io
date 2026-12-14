@@ -10,24 +10,24 @@
  * See the Mulan PSL v2 for more details.
  */
 
+#include <fcntl.h>
+#include <semaphore.h>
+#include <sys/wait.h>
+#include <time.h>
+#include <unistd.h>
 #include <algorithm>
 #include <cerrno>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <fcntl.h>
-#include <semaphore.h>
 #include <string>
 #include <vector>
-#include <sys/wait.h>
-#include <time.h>
-#include <unistd.h>
-#include "gtest/gtest.h"
-#include "securec.h"
 #include "bdm_core.h"
 #include "bdm_disk.h"
 #include "cache_slice_operator.h"
+#include "gtest/gtest.h"
+#include "securec.h"
 
 namespace {
 constexpr uint32_t URING_TEST_BDM_ID = 27;
@@ -39,8 +39,7 @@ constexpr char FORCE_SYNC_ENV[] = "BOOSTIO_TEST_FORCE_SYNC_IO";
 
 class TempUringDisk {
 public:
-    TempUringDisk()
-        : path("./bio_ut_bdm_uring_" + std::to_string(getpid()))
+    TempUringDisk() : path("./bio_ut_bdm_uring_" + std::to_string(getpid()))
     {
         static_cast<void>(unlink(path.c_str()));
     }
@@ -66,8 +65,8 @@ public:
 
 struct UringCallbackContext {
     sem_t semaphore;
-    int32_t result{ BDM_CODE_ERR };
-    uint32_t count{ 0 };
+    int32_t result{BDM_CODE_ERR};
+    uint32_t count{0};
 };
 
 void UringCallback(void *context, int32_t result)
@@ -141,7 +140,7 @@ void VerifyAlignedSlotAndRangeIo(uint32_t bdmId, uint64_t chunkId)
     for (uint32_t i = 0; i < PAYLOAD_LEN; ++i) {
         slotWriteBuf[i] = static_cast<char>(0x31 + (i % 29));
     }
-    std::vector<FlowAddr> memSlotAddrs{ FlowAddr(reinterpret_cast<uint64_t>(slotWriteBuf), 0, PAYLOAD_LEN) };
+    std::vector<FlowAddr> memSlotAddrs{FlowAddr(reinterpret_cast<uint64_t>(slotWriteBuf), 0, PAYLOAD_LEN)};
     auto memSlot = MakeRef<Slice>(PAYLOAD_LEN, memSlotAddrs, FLOW_MEMORY);
     ASSERT_NE(memSlot, nullptr);
     memSlot->ClearSlotPadding();
@@ -150,7 +149,7 @@ void VerifyAlignedSlotAndRangeIo(uint32_t bdmId, uint64_t chunkId)
     }
     EXPECT_EQ(static_cast<unsigned char>(slotWriteBuf[SLOT_LEN]), 0xDDU);
 
-    std::vector<FlowAddr> diskSlotAddrs{ FlowAddr(chunkId, SLOT_DISK_OFFSET, PAYLOAD_LEN) };
+    std::vector<FlowAddr> diskSlotAddrs{FlowAddr(chunkId, SLOT_DISK_OFFSET, PAYLOAD_LEN)};
     auto diskSlot = MakeRef<Slice>(PAYLOAD_LEN, diskSlotAddrs, FLOW_DISK);
     ASSERT_NE(diskSlot, nullptr);
     CacheSliceOperator op;
@@ -160,9 +159,8 @@ void VerifyAlignedSlotAndRangeIo(uint32_t bdmId, uint64_t chunkId)
     ASSERT_NE(misalignedDiskSlot, nullptr);
     EXPECT_EQ(op.Copy(slotWriteBuf, misalignedDiskSlot), BIO_INVALID_PARAM);
     ASSERT_EQ(BdmRead(chunkId, SLOT_DISK_OFFSET, slotReadBuf, SLOT_LEN), BDM_CODE_OK);
-    EXPECT_TRUE(std::all_of(slotReadBuf, slotReadBuf + SLOT_LEN, [](char c) {
-        return static_cast<unsigned char>(c) == 0xEE;
-    }));
+    EXPECT_TRUE(
+        std::all_of(slotReadBuf, slotReadBuf + SLOT_LEN, [](char c) { return static_cast<unsigned char>(c) == 0xEE; }));
     ASSERT_EQ(op.CopySlot(memSlot, diskSlot), BIO_OK);
 
     std::memset(slotReadBuf, 0xCC, URING_TEST_IO_LEN);
@@ -176,7 +174,7 @@ void VerifyAlignedSlotAndRangeIo(uint32_t bdmId, uint64_t chunkId)
     }
 
     std::memset(slotReadBuf, 0xCC, URING_TEST_IO_LEN);
-    std::vector<FlowAddr> memReadAddrs{ FlowAddr(reinterpret_cast<uint64_t>(slotReadBuf), 0, PAYLOAD_LEN) };
+    std::vector<FlowAddr> memReadAddrs{FlowAddr(reinterpret_cast<uint64_t>(slotReadBuf), 0, PAYLOAD_LEN)};
     auto memReadSlot = MakeRef<Slice>(PAYLOAD_LEN, memReadAddrs, FLOW_MEMORY);
     ASSERT_NE(memReadSlot, nullptr);
     ASSERT_EQ(op.CopySlot(diskSlot, memReadSlot), BIO_OK);
@@ -201,7 +199,7 @@ void VerifyAlignedSlotAndRangeIo(uint32_t bdmId, uint64_t chunkId)
     EXPECT_EQ(static_cast<unsigned char>(unalignedOut[RANGE_LEN + 1]), 0x77U);
 
     std::fill(unalignedOut.begin(), unalignedOut.end(), 0x77);
-    std::vector<FlowAddr> rangeOutAddrs{ FlowAddr(reinterpret_cast<uint64_t>(unalignedOut.data() + 1), 0, RANGE_LEN) };
+    std::vector<FlowAddr> rangeOutAddrs{FlowAddr(reinterpret_cast<uint64_t>(unalignedOut.data() + 1), 0, RANGE_LEN)};
     auto rangeOutSlice = MakeRef<Slice>(RANGE_LEN, rangeOutAddrs, FLOW_MEMORY);
     ASSERT_NE(rangeOutSlice, nullptr);
     ASSERT_EQ(op.Copy(subDisk, rangeOutSlice), BIO_OK);
@@ -222,15 +220,14 @@ void VerifyAlignedSlotAndRangeIo(uint32_t bdmId, uint64_t chunkId)
     }
     std::vector<FlowAddr> splitMemAddrs{
         FlowAddr(reinterpret_cast<uint64_t>(splitMemA), 0, CACHE_SLOT_ALIGNMENT),
-        FlowAddr(reinterpret_cast<uint64_t>(splitMemB), 0, SPLIT_LEN - CACHE_SLOT_ALIGNMENT)
-    };
+        FlowAddr(reinterpret_cast<uint64_t>(splitMemB), 0, SPLIT_LEN - CACHE_SLOT_ALIGNMENT)};
     auto splitMemSlice = MakeRef<Slice>(SPLIT_LEN, splitMemAddrs, FLOW_MEMORY);
     ASSERT_NE(splitMemSlice, nullptr);
     splitMemSlice->ClearSlotPadding();
     for (uint64_t pos = SPLIT_LEN - CACHE_SLOT_ALIGNMENT; pos < CACHE_SLOT_ALIGNMENT * 2; ++pos) {
         EXPECT_EQ(splitMemB[pos], 0);
     }
-    std::vector<FlowAddr> singleDiskAddrs{ FlowAddr(chunkId, SPLIT_DISK_OFFSET, SPLIT_LEN) };
+    std::vector<FlowAddr> singleDiskAddrs{FlowAddr(chunkId, SPLIT_DISK_OFFSET, SPLIT_LEN)};
     auto singleDiskSlice = MakeRef<Slice>(SPLIT_LEN, singleDiskAddrs, FLOW_DISK);
     ASSERT_NE(singleDiskSlice, nullptr);
     ASSERT_EQ(op.CopySlot(splitMemSlice, singleDiskSlice), BIO_OK);
@@ -245,16 +242,14 @@ void VerifyAlignedSlotAndRangeIo(uint32_t bdmId, uint64_t chunkId)
 
     // 4. Cross-chunk disk slot (512 B at tail of chunk1 + 1 B payload / 511 B padding at head of chunk2).
     std::vector<FlowAddr> splitDiskAddrs{
-        FlowAddr(chunkId, URING_TEST_CHUNK_LEN - CACHE_SLOT_ALIGNMENT, CACHE_SLOT_ALIGNMENT),
-        FlowAddr(chunkId2, 0, 1)
-    };
+        FlowAddr(chunkId, URING_TEST_CHUNK_LEN - CACHE_SLOT_ALIGNMENT, CACHE_SLOT_ALIGNMENT), FlowAddr(chunkId2, 0, 1)};
     auto splitDiskSlice = MakeRef<Slice>(PAYLOAD_LEN, splitDiskAddrs, FLOW_DISK);
     ASSERT_NE(splitDiskSlice, nullptr);
     ASSERT_EQ(op.CopySlot(memSlot, splitDiskSlice), BIO_OK);
 
     std::memset(slotReadBuf, 0xCC, URING_TEST_IO_LEN);
     ASSERT_EQ(BdmRead(chunkId, URING_TEST_CHUNK_LEN - CACHE_SLOT_ALIGNMENT, slotReadBuf, CACHE_SLOT_ALIGNMENT),
-        BDM_CODE_OK);
+              BDM_CODE_OK);
     ASSERT_EQ(BdmRead(chunkId2, 0, slotReadBuf + CACHE_SLOT_ALIGNMENT, CACHE_SLOT_ALIGNMENT), BDM_CODE_OK);
     EXPECT_EQ(std::memcmp(slotReadBuf, slotWriteBuf, PAYLOAD_LEN), 0);
     for (uint64_t pos = PAYLOAD_LEN; pos < SLOT_LEN; ++pos) {
@@ -271,8 +266,8 @@ void VerifyAlignedSlotAndRangeIo(uint32_t bdmId, uint64_t chunkId)
     // 5. Batch EnqueueDiskToMemory scratch fallback with both non-null result and nullptr result.
     std::vector<char> batchOut1(PAYLOAD_LEN + 2, 0x66);
     std::vector<char> batchOut2(RANGE_LEN + 2, 0x55);
-    std::vector<FlowAddr> batchOut1Addrs{ FlowAddr(reinterpret_cast<uint64_t>(batchOut1.data() + 1), 0, PAYLOAD_LEN) };
-    std::vector<FlowAddr> batchOut2Addrs{ FlowAddr(reinterpret_cast<uint64_t>(batchOut2.data() + 1), 0, RANGE_LEN) };
+    std::vector<FlowAddr> batchOut1Addrs{FlowAddr(reinterpret_cast<uint64_t>(batchOut1.data() + 1), 0, PAYLOAD_LEN)};
+    std::vector<FlowAddr> batchOut2Addrs{FlowAddr(reinterpret_cast<uint64_t>(batchOut2.data() + 1), 0, RANGE_LEN)};
     auto batchSlice1 = MakeRef<Slice>(PAYLOAD_LEN, batchOut1Addrs, FLOW_MEMORY);
     auto batchSlice2 = MakeRef<Slice>(RANGE_LEN, batchOut2Addrs, FLOW_MEMORY);
     auto lease1 = MakeIoLease(PAYLOAD_LEN);
@@ -321,7 +316,7 @@ void VerifyAlignedSlotAndRangeIo(uint32_t bdmId, uint64_t chunkId)
     free(splitMemARaw);
     free(splitMemBRaw);
 }
-}
+} // namespace
 
 extern "C" void __gcov_dump(void);
 
@@ -387,7 +382,7 @@ void RunUringScenario()
 
     UringCallbackContext singleWrite;
     ASSERT_EQ(sem_init(&singleWrite.semaphore, 0, 0), 0);
-    BdmIoCtx singleWriteIo{ UringCallback, &singleWrite };
+    BdmIoCtx singleWriteIo{UringCallback, &singleWrite};
     ASSERT_EQ(BdmWriteAsync(chunkId, URING_TEST_IO_LEN, writeBuffer, URING_TEST_IO_LEN, &singleWriteIo), BDM_CODE_OK);
     ASSERT_TRUE(WaitForCallback(singleWrite));
     EXPECT_EQ(singleWrite.result, BDM_CODE_OK);
@@ -395,16 +390,14 @@ void RunUringScenario()
 
     UringCallbackContext singleRead;
     ASSERT_EQ(sem_init(&singleRead.semaphore, 0, 0), 0);
-    BdmIoCtx singleReadIo{ UringCallback, &singleRead };
+    BdmIoCtx singleReadIo{UringCallback, &singleRead};
     ASSERT_EQ(BdmReadAsync(chunkId, URING_TEST_IO_LEN, readBuffer, URING_TEST_IO_LEN, &singleReadIo), BDM_CODE_OK);
     ASSERT_TRUE(WaitForCallback(singleRead));
     EXPECT_EQ(singleRead.result, BDM_CODE_OK);
     EXPECT_EQ(sem_destroy(&singleRead.semaphore), 0);
 
     UringCallbackContext batchContexts[2];
-    BdmIoCtx batchIoContexts[2] = {
-        { UringCallback, &batchContexts[0] }, { UringCallback, &batchContexts[1] }
-    };
+    BdmIoCtx batchIoContexts[2] = {{UringCallback, &batchContexts[0]}, {UringCallback, &batchContexts[1]}};
     BdmBatchIo batch[2] = {};
     for (uint32_t i = 0; i < 2; ++i) {
         ASSERT_EQ(sem_init(&batchContexts[i].semaphore, 0, 0), 0);
@@ -422,10 +415,8 @@ void RunUringScenario()
     }
 
     auto diskSlice = MakeIoSlice(chunkId, URING_TEST_IO_LEN, ock::bio::FLOW_DISK);
-    auto directSlice = MakeIoSlice(reinterpret_cast<uint64_t>(readBuffer), URING_TEST_IO_LEN,
-        ock::bio::FLOW_MEMORY);
-    auto writeSlice = MakeIoSlice(reinterpret_cast<uint64_t>(writeBuffer), URING_TEST_IO_LEN,
-        ock::bio::FLOW_MEMORY);
+    auto directSlice = MakeIoSlice(reinterpret_cast<uint64_t>(readBuffer), URING_TEST_IO_LEN, ock::bio::FLOW_MEMORY);
+    auto writeSlice = MakeIoSlice(reinterpret_cast<uint64_t>(writeBuffer), URING_TEST_IO_LEN, ock::bio::FLOW_MEMORY);
     ASSERT_NE(diskSlice, nullptr);
     ASSERT_NE(directSlice, nullptr);
     ASSERT_NE(writeSlice, nullptr);
@@ -444,7 +435,7 @@ void RunUringScenario()
     ock::bio::BResult directResult = ock::bio::BIO_ERR;
     ock::bio::WCacheSliceRefPtr missingLease;
     EXPECT_EQ(direct.EnqueueDiskToMemory(diskSlice, directSlice, &directResult, missingLease),
-        ock::bio::BIO_INVALID_PARAM);
+              ock::bio::BIO_INVALID_PARAM);
     auto directLease = MakeIoLease(URING_TEST_IO_LEN);
     ASSERT_NE(directLease, nullptr);
     ASSERT_EQ(direct.EnqueueDiskToMemory(diskSlice, directSlice, &directResult, directLease), ock::bio::BIO_OK);
@@ -455,8 +446,8 @@ void RunUringScenario()
     EXPECT_EQ(memcmp(writeBuffer, readBuffer, URING_TEST_IO_LEN), 0);
 
     std::vector<char> unalignedBuffer(URING_TEST_IO_LEN + 1, 0);
-    auto tempSlice = MakeIoSlice(reinterpret_cast<uint64_t>(unalignedBuffer.data() + 1), URING_TEST_IO_LEN,
-        ock::bio::FLOW_MEMORY);
+    auto tempSlice =
+        MakeIoSlice(reinterpret_cast<uint64_t>(unalignedBuffer.data() + 1), URING_TEST_IO_LEN, ock::bio::FLOW_MEMORY);
     ASSERT_NE(tempSlice, nullptr);
     ock::bio::BdmCopyBatchContext temp;
     ock::bio::BResult tempResult = ock::bio::BIO_ERR;
@@ -477,7 +468,7 @@ void RunUringScenario()
     auto failedLease = MakeIoLease(URING_TEST_IO_LEN);
     ASSERT_NE(failedLease, nullptr);
     ASSERT_EQ(failed.EnqueueDiskToTempThenCopy(invalidDiskSlice, tempSlice, &failedResult, failedLease),
-        ock::bio::BIO_OK);
+              ock::bio::BIO_OK);
     EXPECT_NE(failed.Submit(), ock::bio::BIO_OK);
     EXPECT_NE(failedResult, ock::bio::BIO_OK);
 

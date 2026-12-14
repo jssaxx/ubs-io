@@ -22,8 +22,15 @@
 
 namespace ock {
 namespace bio {
+// Older sectors leave the last four bytes before offset zeroed.
+constexpr uint32_t WFLOW_SESSION_MAGIC = 0x53494431; // SID1
+
 struct WFlowSliceMeta {
-    char key[NO_512 - NO_32]; // 512对齐，走DIRECT IO
+    char key[MAX_KEY_SIZE];
+    char reserved[NO_512 - NO_32 - MAX_KEY_SIZE - sizeof(uint32_t) * 2 - UBSIO_KV_MAX_SESSION_BYTES];
+    uint32_t sessionLen;
+    char sessionId[UBSIO_KV_MAX_SESSION_BYTES];
+    uint32_t sessionMagic;
     uint64_t offset;
     uint64_t length;
     uint64_t magic;
@@ -36,7 +43,8 @@ struct WFlowCompactSliceMeta {
     char key[MAX_KEY_SIZE];
 };
 
-enum WCacheTierType {
+enum WCacheTierType
+{
     WCACHE_MEMORY,
     WCACHE_DISK,
     MAX_WCACHE_TIER,
@@ -49,9 +57,7 @@ struct WFlowMetaDataSlice {
 
 class WFlowTruncateCursor {
 public:
-    explicit WFlowTruncateCursor(uint64_t preTruncateSliceIndex = 0)
-        : mPreTruncateSliceIndex(preTruncateSliceIndex)
-    {}
+    explicit WFlowTruncateCursor(uint64_t preTruncateSliceIndex = 0) : mPreTruncateSliceIndex(preTruncateSliceIndex) {}
 
     WCacheSlicePtr GetTruncateSlice(const WCacheSlicePtr &slice);
 
@@ -83,11 +89,10 @@ using WFlowTruncateCursorPtr = Ref<WFlowTruncateCursor>;
 
 class WCacheTier {
 public:
-
     BResult Init(WCacheTierType cacheTier, uint64_t flowId, uint16_t diskId, bool useCompactMeta = false);
 
     BResult Write(const Key &key, const WCacheSlicePtr &slice, const SliceReader &sliceReader,
-        WCacheSliceRefPtr &destSliceRef);
+                  WCacheSliceRefPtr &destSliceRef);
 
     void AddEvictQueue(WCacheSliceRefPtr sliceRef);
 
@@ -140,9 +145,9 @@ public:
 private:
     BResult ToFlowType(WCacheTierType tier, FlowType &flowType);
     static BResult GetSlice(const FlowPtr &flow, const SliceKey &sliceKey, WCacheSlicePtr &slice,
-        bool existingOnly = false);
-    BResult GetSlice(const FlowPtr &flow, uint64_t offset, uint64_t index, uint64_t length,
-        WCacheSlicePtr &slice, bool existingOnly = false);
+                            bool existingOnly = false);
+    BResult GetSlice(const FlowPtr &flow, uint64_t offset, uint64_t index, uint64_t length, WCacheSlicePtr &slice,
+                     bool existingOnly = false);
 
 private:
     WCacheTierType type;
@@ -154,13 +159,13 @@ private:
 
     SpinLock mEvictSliceQueueLock;
     std::list<WCacheSliceRefPtr> mEvictSliceQueue;
-    uint64_t mMetaEntrySize{ sizeof(WFlowSliceMeta) };
-    bool mUseCompactMeta{ false };
+    uint64_t mMetaEntrySize{sizeof(WFlowSliceMeta)};
+    bool mUseCompactMeta{false};
 
     DEFINE_REF_COUNT_VARIABLE;
 };
 using WCacheTierPtr = Ref<WCacheTier>;
-}
-}
+} // namespace bio
+} // namespace ock
 
 #endif // BOOSTIO_WCACHE_TIER_H

@@ -15,12 +15,13 @@
 #include <functional>
 #include <memory>
 #include <new>
-#include "hcom_api_dl.h"
 #include "bio_err.h"
+#include "hcom_api_dl.h"
 
 namespace ock {
 namespace bio {
-enum ServiceProtocol {
+enum ServiceProtocol
+{
     RDMA = C_SERVICE_RDMA,
     TCP = C_SERVICE_TCP,
     UDS = C_SERVICE_UDS,
@@ -29,8 +30,7 @@ enum ServiceProtocol {
 };
 
 struct NetCallRequest : ubs_hcom_channel_request {
-    NetCallRequest(void *data = nullptr, uint32_t length = 0, uint16_t op = 0)
-        : ubs_hcom_channel_request{}
+    NetCallRequest(void *data = nullptr, uint32_t length = 0, uint16_t op = 0) : ubs_hcom_channel_request{}
     {
         address = data;
         size = length;
@@ -64,7 +64,10 @@ public:
         }
     }
     NetChannel(const NetChannel &other) : NetChannel(other.handle_) {}
-    NetChannel(NetChannel &&other) noexcept : handle_(other.handle_) { other.handle_ = 0; }
+    NetChannel(NetChannel &&other) noexcept : handle_(other.handle_)
+    {
+        other.handle_ = 0;
+    }
     NetChannel &operator=(const NetChannel &other)
     {
         if (handle_ != other.handle_) {
@@ -89,13 +92,34 @@ public:
             handle_ = 0;
         }
     }
-    bool operator==(std::nullptr_t) const { return handle_ == 0; }
-    bool operator!=(std::nullptr_t) const { return handle_ != 0; }
-    NetChannel *operator->() const { return const_cast<NetChannel *>(this); }
-    ubs_hcom_channel Handle() const { return handle_; }
-    uint64_t GetId() const { return HcomApi::Instance().ubs_hcom_channel_get_id(handle_); }
-    uint64_t GetUpCtx() const { return HcomApi::Instance().ubs_hcom_channel_get_up_ctx(handle_); }
-    void SetUpCtx(uint64_t ctx) { HcomApi::Instance().ubs_hcom_channel_set_up_ctx(handle_, ctx); }
+    bool operator==(std::nullptr_t) const
+    {
+        return handle_ == 0;
+    }
+    bool operator!=(std::nullptr_t) const
+    {
+        return handle_ != 0;
+    }
+    NetChannel *operator->() const
+    {
+        return const_cast<NetChannel *>(this);
+    }
+    ubs_hcom_channel Handle() const
+    {
+        return handle_;
+    }
+    uint64_t GetId() const
+    {
+        return HcomApi::Instance().ubs_hcom_channel_get_id(handle_);
+    }
+    uint64_t GetUpCtx() const
+    {
+        return HcomApi::Instance().ubs_hcom_channel_get_up_ctx(handle_);
+    }
+    void SetUpCtx(uint64_t ctx)
+    {
+        HcomApi::Instance().ubs_hcom_channel_set_up_ctx(handle_, ctx);
+    }
     void SetChannelTimeOut(int16_t one, int16_t two)
     {
         HcomApi::Instance().ubs_hcom_channel_set_timeout(handle_, one, two);
@@ -208,7 +232,8 @@ inline void NetCompletion(void *arg, ubs_hcom_service_context handle)
     (*callback)(context);
 }
 
-template <typename Submit> int SubmitNetOperation(const NetCallback &callback, Submit submit)
+template <typename Submit>
+int SubmitNetOperation(const NetCallback &callback, Submit submit)
 {
     if (!callback) {
         return submit(nullptr);
@@ -242,11 +267,23 @@ inline int NetChannel::Reply(ubs_hcom_channel_reply_context ctx, const NetCallRe
 struct MemoryRegion {
     ubs_hcom_memory_region handle = 0;
     ubs_hcom_mr_info info{};
-    uintptr_t GetAddress() const { return info.lAddress; }
-    uint64_t GetSize() const { return info.size; }
-    uint64_t GetKey() const { return info.lKey.keys[0]; }
-    bool IsValid() const { return handle != 0; }
+    uintptr_t GetAddress() const
+    {
+        return info.lAddress;
+    }
+    uint64_t GetSize() const
+    {
+        return info.size;
+    }
+    uint64_t GetKey() const
+    {
+        return info.lKey.keys[0];
+    }
+    bool IsValid() const
+    {
+        return handle != 0;
+    }
 };
-}
-}
+} // namespace bio
+} // namespace ock
 #endif

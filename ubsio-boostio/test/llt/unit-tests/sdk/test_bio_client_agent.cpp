@@ -10,6 +10,7 @@
  * See the Mulan PSL v2 for more details.
  */
 
+#include <unistd.h>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
@@ -19,23 +20,22 @@
 #include <mutex>
 #include <string>
 #include <unordered_map>
-#include <unistd.h>
 #include <vector>
 
-#include "gtest/gtest.h"
 #include <mockcpp/mockcpp.hpp>
 #include "bio_mock.h"
+#include "gtest/gtest.h"
 
 #define private public
 #include "bio_client_agent.h"
 #undef private
 
-#include "bio_crc_util.h"
+#include "bio_c.h"
 #include "bio_client.h"
 #include "bio_client_net.h"
+#include "bio_crc_util.h"
 #include "bio_server.h"
 #include "bio_server_c.h"
-#include "bio_c.h"
 
 using namespace ock::bio;
 using namespace ock::bio::agent;
@@ -86,8 +86,12 @@ int32_t StandaloneAsyncGetOpStub(GetRequest *req, GetResponse *rsp)
 }
 
 struct AgentStateGuard {
-    explicit AgentStateGuard(BioClientAgentPtr agentParam) : agent(agentParam), mode(agentParam->mMode),
-        handler(agentParam->handler), getRuntimeConfigOp(agentParam->getRuntimeConfigOp), getOp(agentParam->getOp)
+    explicit AgentStateGuard(BioClientAgentPtr agentParam)
+        : agent(agentParam),
+          mode(agentParam->mMode),
+          handler(agentParam->handler),
+          getRuntimeConfigOp(agentParam->getRuntimeConfigOp),
+          getOp(agentParam->getOp)
     {
     }
 
@@ -112,7 +116,7 @@ struct AsyncGetCallbackState {
     uint64_t realLen{0};
     uint32_t respLen{0};
 };
-}
+} // namespace
 
 TEST(BioClientAgentTest, batch_disk_addresses_reject_short_responses_and_oversized_entries)
 {
@@ -259,7 +263,8 @@ TEST(BioClientAgentTest, UnderFsTypeRequiresReadyRuntimeAndPreservesOutputOnFail
     EXPECT_EQ(type, BIO_UNDERFS_BUTT);
     clientAgent->getUnderFsTypeOp = GetUnderFsType;
     EXPECT_EQ(GetUnderFsType(nullptr), BIO_INVALID_PARAM);
-    for (auto expected : {BIO_UNDERFS_NONE, BIO_UNDERFS_CEPH, BIO_UNDERFS_HDFS, BIO_UNDERFS_LOCAL, BIO_UNDERFS_SHARED}) {
+    for (auto expected :
+         {BIO_UNDERFS_NONE, BIO_UNDERFS_CEPH, BIO_UNDERFS_HDFS, BIO_UNDERFS_LOCAL, BIO_UNDERFS_SHARED}) {
         underFsType = expected;
         EXPECT_EQ(BioGetUnderFsType(&type), RET_CACHE_OK);
         EXPECT_EQ(type, expected);

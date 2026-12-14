@@ -13,8 +13,8 @@
 #ifndef BIO_SERVER_C_H
 #define BIO_SERVER_C_H
 
-#include "cstdint"
 #include "bio_c.h"
+#include "cstdint"
 #include "message.h"
 
 #ifdef __cplusplus
@@ -23,7 +23,8 @@ extern "C" {
 
 #ifndef UBSIO_META_EVENT_C_DEFINED
 #define UBSIO_META_EVENT_C_DEFINED
-typedef enum {
+typedef enum
+{
     UBSIO_META_RECOVER_C = 0,
     UBSIO_META_DELETE_C = 1,
 } UbsioMetaEventTypeC;
@@ -119,7 +120,8 @@ int32_t List(ListRequest *req, ListResponse **rsp);
 
 int32_t Stat(StatRequest *req, StatResponse *rsp);
 
-int32_t BatchStat(const char **keys, ObjLocation *locations, uint32_t count, BatchObjStat *stats);
+int32_t BatchStat(const char **keys, ObjLocation *locations, uint32_t count, BatchObjStat *stats,
+                  char *const *sessions = nullptr);
 
 int32_t Load(LoadRequest *req);
 

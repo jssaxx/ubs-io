@@ -1,9 +1,9 @@
 diff --git a/mooncake-store/include/dl_ubsio_api.h b/mooncake-store/include/dl_ubsio_api.h
 new file mode 100644
-index 0000000..7f10684
+index 0000000..364dabc
 --- /dev/null
 +++ b/mooncake-store/include/dl_ubsio_api.h
-@@ -0,0 +1,158 @@
+@@ -0,0 +1,159 @@
 +#pragma once
 +
 +#include <cstdint>
@@ -14,12 +14,13 @@ index 0000000..7f10684
 +namespace mooncake {
 +
 +using ubsio_client_initFunc = int32_t (*)(int32_t);
-+using ubsio_putFunc = int32_t (*)(const char *, void *, size_t, uint32_t);
++using ubsio_putFunc = int32_t (*)(const char *, void *, size_t, uint32_t, const char *);
 +using ubsio_getFunc = int32_t (*)(const char *, void *, size_t, uint32_t);
 +using ubsio_existFunc = bool (*)(const char *, uint32_t);
 +using ubsio_deleteFunc = int32_t (*)(const char *, uint32_t);
 +using ubsio_get_lengthFunc = int32_t (*)(const char *, size_t *, uint32_t);
-+using ubsio_batch_putFunc = int32_t (*)(const char **, uint32_t, void **, size_t *, int *, uint32_t);
++using ubsio_batch_putFunc = int32_t (*)(const char **, uint32_t, void **, size_t *, int *, uint32_t,
++    const char *const *);
 +using ubsio_batch_getFunc = int32_t (*)(const char **, uint32_t, void **, size_t *, int *, uint32_t);
 +using ubsio_batch_get_hbmFunc = int32_t (*)(const char **, uint32_t, void ***, size_t **,
 +                                            uint32_t, uint32_t, int *, uint32_t);
@@ -46,7 +47,7 @@ index 0000000..7f10684
 +        if (pUbsioPut == nullptr) {
 +            return -1;
 +        }
-+        return pUbsioPut(key, buf, length, flags);
++        return pUbsioPut(key, buf, length, flags, nullptr);
 +    }
 +
 +    static inline int32_t UbsioGet(const char *key, void *buf, size_t length, uint32_t flags)
@@ -87,7 +88,7 @@ index 0000000..7f10684
 +        if (pUbsioBatchPut == nullptr) {
 +            return -1;
 +        }
-+        return pUbsioBatchPut(keys, keys_count, bufs, lengths, results, flags);
++        return pUbsioBatchPut(keys, keys_count, bufs, lengths, results, flags, nullptr);
 +    }
 +
 +    static inline int32_t UbsioBatchGet(const char **keys, uint32_t keys_count, void **bufs, size_t *lengths,

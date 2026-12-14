@@ -10,6 +10,10 @@
  * See the Mulan PSL v2 for more details.
  */
 
+#include "mirror_client.h"
+#include <dlfcn.h>
+#include <sys/mman.h>
+#include <unistd.h>
 #include <algorithm>
 #include <cerrno>
 #include <functional>
@@ -18,20 +22,16 @@
 #include <string>
 #include <unordered_map>
 #include <vector>
-#include <dlfcn.h>
-#include <sys/mman.h>
-#include <unistd.h>
-#include "bio_tracepoint_helper.h"
-#include "bio_client_log.h"
-#include "bio_trace.h"
-#include "message_op.h"
-#include "bio_functions.h"
 #include "bio_client.h"
 #include "bio_client_agent.h"
+#include "bio_client_log.h"
 #include "bio_client_net.h"
-#include "bio_monotonic.h"
 #include "bio_crc_util.h"
-#include "mirror_client.h"
+#include "bio_functions.h"
+#include "bio_monotonic.h"
+#include "bio_trace.h"
+#include "bio_tracepoint_helper.h"
+#include "message_op.h"
 
 using namespace ock::bio;
 
@@ -136,7 +136,7 @@ bool FillBatchGetResultsFromResponse(void *resp, uint32_t len, uint16_t &nodeId,
     return true;
 }
 
-}
+} // namespace
 
 static const uint32_t IO_EXTRATEGE_TIME = 3; // IO策略3s过期
 
@@ -149,17 +149,17 @@ constexpr uint64_t DEFAULT_DATA_MESSAGE_MEM_SIZE = 1024UL * 1024UL * 1024UL * 5U
 constexpr uint64_t DEFAULT_DATA_MESSAGE_BLOCK_SIZE = NO_4096 * NO_1024;
 
 BResult MirrorClient::SendCreateFlowRequestRemote(uint16_t nodeId, CmPtInfo &ptEntry, uint16_t ptId, uint16_t opType,
-    FlowInfo &flowInfo)
+                                                  FlowInfo &flowInfo)
 {
     BResult ret = BIO_OK;
     CreateFlowRequest req;
     if (opType == 0) {
-        req = { { MESSAGE_MAGIC, ptId, ptEntry.version, mLocalNid.VNodeId(), getpid() }, opType, 0, false };
+        req = {{MESSAGE_MAGIC, ptId, ptEntry.version, mLocalNid.VNodeId(), getpid()}, opType, 0, false};
     } else if (opType == 1) {
-        req = { { MESSAGE_MAGIC, ptId, ptEntry.version, mLocalNid.VNodeId(), getpid() },
-            opType,
-            flowInfo.flowId,
-            flowInfo.isDegrade };
+        req = {{MESSAGE_MAGIC, ptId, ptEntry.version, mLocalNid.VNodeId(), getpid()},
+               opType,
+               flowInfo.flowId,
+               flowInfo.isDegrade};
     }
     static uint32_t createFlowRTimeout = NO_60;
     uint64_t startTime = Monotonic::TimeSec();
@@ -169,42 +169,40 @@ BResult MirrorClient::SendCreateFlowRequestRemote(uint16_t nodeId, CmPtInfo &ptE
             static_cast<BioNodeId>(nodeId), BIO_OP_SDK_CREATE_FLOW, req, rsp);
         uint64_t retryTime = Monotonic::TimeSec() - startTime;
         if (UNLIKELY(ret == BIO_NOT_READY && retryTime < createFlowRTimeout)) {
-            CLIENT_LOG_WARN("Remote cache service not ready, need retry, ret:" << ret << ", nodeId:" << nodeId <<
-                ", ptId:" << ptId << ".");
+            CLIENT_LOG_WARN("Remote cache service not ready, need retry, ret:" << ret << ", nodeId:" << nodeId
+                                                                               << ", ptId:" << ptId << ".");
             sleep(NO_3);
         } else {
             break;
         }
     } while (ret == BIO_NOT_READY);
     if (UNLIKELY(ret != BIO_OK)) {
-        CLIENT_LOG_ERROR("Send sync create flow request failed, ret:" << ret << ", nodeId:" << nodeId << ", ptId:" <<
-            ptId << ".");
+        CLIENT_LOG_ERROR("Send sync create flow request failed, ret:" << ret << ", nodeId:" << nodeId
+                                                                      << ", ptId:" << ptId << ".");
         return ret;
     }
 
     if (opType == 0) {
-        flowInfo = { rsp.flowId, rsp.isDegrade, rsp.index, rsp.offset, rsp.isNewFlow };
+        flowInfo = {rsp.flowId, rsp.isDegrade, rsp.index, rsp.offset, rsp.isNewFlow};
     }
     return ret;
 }
 
-BResult MirrorClient::SendDestroyFlowRequestRemote(uint16_t nodeId, CmPtInfo &ptEntry, uint16_t ptId,
-    uint64_t flowId)
+BResult MirrorClient::SendDestroyFlowRequestRemote(uint16_t nodeId, CmPtInfo &ptEntry, uint16_t ptId, uint64_t flowId)
 {
-    DestroyFlowRequest req = { { MESSAGE_MAGIC, ptId, ptEntry.version, mLocalNid.VNodeId(), getpid() },
-        flowId };
+    DestroyFlowRequest req = {{MESSAGE_MAGIC, ptId, ptEntry.version, mLocalNid.VNodeId(), getpid()}, flowId};
     DestroyFlowResponse rsp;
     BResult ret = net::BioClientNet::Instance()->SendSync<DestroyFlowRequest, DestroyFlowResponse>(
         static_cast<BioNodeId>(nodeId), BIO_OP_SDK_DESTROY_FLOW, req, rsp);
     if (UNLIKELY(ret != BIO_OK)) {
-        CLIENT_LOG_ERROR("Send sync destroy flow request failed, ret:" << ret << ", nodeId:" << nodeId <<
-            ", ptId:" << ptId << ", flowId:" << flowId << ".");
+        CLIENT_LOG_ERROR("Send sync destroy flow request failed, ret:" << ret << ", nodeId:" << nodeId << ", ptId:"
+                                                                       << ptId << ", flowId:" << flowId << ".");
     }
     return ret;
 }
 
 BResult MirrorClient::CreateFlowImpl(uint16_t nodeId, CmPtInfo &ptEntry, uint16_t ptId, uint16_t opType,
-    FlowInfo &flowInfo)
+                                     FlowInfo &flowInfo)
 {
     if (LIKELY(nodeId == mLocalNid.VNodeId())) {
         return agent::BioClientAgent::Instance()->CreateFlowLocal(getpid(), ptEntry, ptId, opType, flowInfo);
@@ -238,11 +236,11 @@ BResult MirrorClient::CreateFlow(uint16_t ptId)
         return ret;
     }
 
-    FlowInfo flowInfo = { UINT64_MAX, false, 0, 0, true };
+    FlowInfo flowInfo = {UINT64_MAX, false, 0, 0, true};
     ret = CreateFlowImpl(ptEntry.masterNodeId, ptEntry, ptId, 0, flowInfo);
     if (UNLIKELY(ret != BIO_OK || flowInfo.flowId == UINT64_MAX)) {
-        CLIENT_LOG_WARN("Create master flow failed, ret:" << ret << ", ptId:" << ptId << ", masterNid:" <<
-            ptEntry.masterNodeId << ".");
+        CLIENT_LOG_WARN("Create master flow failed, ret:" << ret << ", ptId:" << ptId
+                                                          << ", masterNid:" << ptEntry.masterNodeId << ".");
         Delete(ptId, 0);
         return ret;
     }
@@ -257,24 +255,25 @@ BResult MirrorClient::CreateFlow(uint16_t ptId)
             }
             ret = CreateFlowImpl(ptEntry.copys[idx].nodeId, ptEntry, ptId, 1, flowInfo);
             if (UNLIKELY(ret != BIO_OK)) {
-                CLIENT_LOG_WARN("Create slave flow failed, ret:" << ret << ", ptId:" << ptId << ", slaveNid:" <<
-                    ptEntry.copys[idx].nodeId << ".");
+                CLIENT_LOG_WARN("Create slave flow failed, ret:" << ret << ", ptId:" << ptId
+                                                                 << ", slaveNid:" << ptEntry.copys[idx].nodeId << ".");
                 Delete(ptId, 0);
                 return ret;
             }
         }
     }
 
-    UpdateParams para{ ptId, ptEntry.version, flowInfo.flowId, flowInfo.isDegrade, flowInfo.index, flowInfo.offset };
+    UpdateParams para{ptId, ptEntry.version, flowInfo.flowId, flowInfo.isDegrade, flowInfo.index, flowInfo.offset};
     ret = Update(para);
     if (ret != BIO_OK) {
         LOG_ERROR("Update flow info failed, ret " << ret);
         return ret;
     }
 
-    CLIENT_LOG_INFO("Create flow instance success, ptId:" << ptId << ", ptv:" << ptEntry.version << ", flowId:" <<
-        flowInfo.flowId << ", isDegrade:" << flowInfo.isDegrade << ", index:" << flowInfo.index << ", offset:" <<
-        flowInfo.offset << ", isNewFlow:" << flowInfo.isNewFlow << ".");
+    CLIENT_LOG_INFO("Create flow instance success, ptId:"
+                    << ptId << ", ptv:" << ptEntry.version << ", flowId:" << flowInfo.flowId
+                    << ", isDegrade:" << flowInfo.isDegrade << ", index:" << flowInfo.index
+                    << ", offset:" << flowInfo.offset << ", isNewFlow:" << flowInfo.isNewFlow << ".");
     return BIO_OK;
 }
 
@@ -293,8 +292,8 @@ BResult MirrorClient::DestroyFlow(uint16_t ptId, uint64_t flowId)
         }
         ret = DestroyFlowImpl(ptEntry.copys[idx].nodeId, ptEntry, ptId, flowId);
         if (UNLIKELY(ret != BIO_OK)) {
-            CLIENT_LOG_WARN("Destroy flow failed, ret:" << ret << ", ptId:" << ptId << ", nid:" <<
-                ptEntry.copys[idx].nodeId << ", flowId:" << flowId << ".");
+            CLIENT_LOG_WARN("Destroy flow failed, ret:" << ret << ", ptId:" << ptId << ", nid:"
+                                                        << ptEntry.copys[idx].nodeId << ", flowId:" << flowId << ".");
             continue;
         }
     }
@@ -343,8 +342,8 @@ BResult MirrorClient::CreateDataMessageMemRemote()
     int32_t memFd = 0;
     uint64_t offset = 0;
     uint64_t blockSize = 0;
-    auto ret = agent::BioClientAgent::Instance()->CreateDataMessageMemPool(getpid(),
-                                                                           dataMemSize, memFd, offset, blockSize);
+    auto ret =
+        agent::BioClientAgent::Instance()->CreateDataMessageMemPool(getpid(), dataMemSize, memFd, offset, blockSize);
     if (ret != BIO_OK) {
         CLIENT_LOG_ERROR("Create data message memory pool failed, ret:" << ret << ".");
         return ret;
@@ -408,8 +407,8 @@ BResult MirrorClient::CreateDataMessageMemRemote()
         mDataMsgMemFd = -1;
         return BIO_ALLOC_FAIL;
     }
-    ret = mDataMsgMemPool->Start(reinterpret_cast<uintptr_t>(mDataMsgMemAddr),
-                                 mDataMsgMemBlockSize, dataMemSize / mDataMsgMemBlockSize);
+    ret = mDataMsgMemPool->Start(reinterpret_cast<uintptr_t>(mDataMsgMemAddr), mDataMsgMemBlockSize,
+                                 dataMemSize / mDataMsgMemBlockSize);
     if (ret != BIO_OK) {
         CLIENT_LOG_ERROR("Failed to start block pool " << dataMemSize << ".");
         net::BioClientNet::Instance()->GetNetEngine()->DestroyMemoryRegion(mDataMsgMemMr);
@@ -422,9 +421,9 @@ BResult MirrorClient::CreateDataMessageMemRemote()
         mDataMsgMemSize = 0;
         mDataMsgMemFd = -1;
         mDataMsgMemPool = nullptr;
-    }  else {
-        CLIENT_LOG_INFO("Create data message memory pool success, size:" << dataMemSize <<
-            ", blockSize:" << mDataMsgMemBlockSize);
+    } else {
+        CLIENT_LOG_INFO("Create data message memory pool success, size:" << dataMemSize
+                                                                         << ", blockSize:" << mDataMsgMemBlockSize);
     }
     return ret;
 }
@@ -452,8 +451,8 @@ BResult MirrorClient::CreateDataMessageMemLocal()
         mDataMsgMemBlockSize = DEFAULT_DATA_MESSAGE_BLOCK_SIZE;
         return BIO_ALLOC_FAIL;
     }
-    ret = mDataMsgMemPool->Start(reinterpret_cast<uintptr_t>(mDataMsgMemAddr),
-                                 mDataMsgMemBlockSize, dataMemSize / mDataMsgMemBlockSize);
+    ret = mDataMsgMemPool->Start(reinterpret_cast<uintptr_t>(mDataMsgMemAddr), mDataMsgMemBlockSize,
+                                 dataMemSize / mDataMsgMemBlockSize);
     if (ret != BIO_OK) {
         CLIENT_LOG_ERROR("Failed to start block pool " << dataMemSize << ".");
         net::BioClientNet::Instance()->GetNetEngine()->DestroyMemoryRegion(mDataMsgMemMr);
@@ -461,7 +460,7 @@ BResult MirrorClient::CreateDataMessageMemLocal()
         mDataMsgMemSize = 0;
         mDataMsgMemBlockSize = DEFAULT_DATA_MESSAGE_BLOCK_SIZE;
         mDataMsgMemPool = nullptr;
-    }  else {
+    } else {
         CLIENT_LOG_INFO("Create data message memory pool success, size:" << dataMemSize << ".");
     }
     return ret;
@@ -477,14 +476,14 @@ BResult MirrorClient::CreateDataMessageMemStandalone()
     }
 
     uint64_t blockSize = runtimeConfig.dataMsgBlockSize != 0 ? runtimeConfig.dataMsgBlockSize :
-        DEFAULT_DATA_MESSAGE_BLOCK_SIZE;
+                                                               DEFAULT_DATA_MESSAGE_BLOCK_SIZE;
     if (UNLIKELY(blockSize < sizeof(uintptr_t))) {
         CLIENT_LOG_ERROR("Invalid standalone data message block size:" << blockSize << ".");
         return BIO_INVALID_PARAM;
     }
 
     uint64_t dataMemSize = (runtimeConfig.dataMsgBlockSize != 0) ? runtimeConfig.sdkPoolSize :
-        DEFAULT_DATA_MESSAGE_MEM_SIZE;
+                                                                   DEFAULT_DATA_MESSAGE_MEM_SIZE;
     dataMemSize = (dataMemSize / blockSize) * blockSize;
 
     mDataMsgMemPool = MakeRef<NetBlockPool>();
@@ -505,8 +504,8 @@ BResult MirrorClient::CreateDataMessageMemStandalone()
 
     void *address = mmap(nullptr, dataMemSize, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
     if (address == MAP_FAILED) {
-        CLIENT_LOG_ERROR("Mmap standalone data message memory failed, size:" << dataMemSize << ", errno:" << errno <<
-            ", reason:" << strerror(errno) << ".");
+        CLIENT_LOG_ERROR("Mmap standalone data message memory failed, size:" << dataMemSize << ", errno:" << errno
+                                                                             << ", reason:" << strerror(errno) << ".");
         mDataMsgMemPool = nullptr;
         mDataMsgMemBlockSize = DEFAULT_DATA_MESSAGE_BLOCK_SIZE;
         return BIO_ALLOC_FAIL;
@@ -514,11 +513,11 @@ BResult MirrorClient::CreateDataMessageMemStandalone()
 
     mDataMsgMemAddr = static_cast<uint8_t *>(address);
     mDataMsgMemSize = dataMemSize;
-    ret = mDataMsgMemPool->Start(reinterpret_cast<uintptr_t>(mDataMsgMemAddr),
-                                 mDataMsgMemBlockSize, dataMemSize / mDataMsgMemBlockSize);
+    ret = mDataMsgMemPool->Start(reinterpret_cast<uintptr_t>(mDataMsgMemAddr), mDataMsgMemBlockSize,
+                                 dataMemSize / mDataMsgMemBlockSize);
     if (ret != BIO_OK) {
-        CLIENT_LOG_ERROR("Failed to start standalone data message block pool, size:" << dataMemSize <<
-            ", blockSize:" << mDataMsgMemBlockSize << ".");
+        CLIENT_LOG_ERROR("Failed to start standalone data message block pool, size:" << dataMemSize << ", blockSize:"
+                                                                                     << mDataMsgMemBlockSize << ".");
         if (munmap(address, dataMemSize) == -1) {
             NET_LOG_ERROR("munmap standalone data message memory failed.");
         }
@@ -529,8 +528,8 @@ BResult MirrorClient::CreateDataMessageMemStandalone()
         return ret;
     }
 
-    CLIENT_LOG_INFO("Create standalone data message memory pool success, size:" << dataMemSize <<
-        ", blockSize:" << mDataMsgMemBlockSize << ".");
+    CLIENT_LOG_INFO("Create standalone data message memory pool success, size:" << dataMemSize << ", blockSize:"
+                                                                                << mDataMsgMemBlockSize << ".");
     return BIO_OK;
 }
 
@@ -622,7 +621,7 @@ BResult MirrorClient::LoadOriginView()
 }
 
 BResult MirrorClient::GetFileLocation(uint16_t masterPtId, uint16_t slavePtId,
-    FileLocationQueryRsp &fileLocationQueryRsp)
+                                      FileLocationQueryRsp &fileLocationQueryRsp)
 {
     return agent::BioClientAgent::Instance()->SendGetNodeInfoRequest(masterPtId, slavePtId, fileLocationQueryRsp);
 }
@@ -718,7 +717,7 @@ uint16_t MirrorClient::SelectingPt(uint64_t objectId, AffinityStrategy affinity)
         ptId = SelectingPtImpl(objectId, affinity);
         if (ptId == UINT16_MAX) {
             uint64_t retryTime = Monotonic::TimeSec() - startTime;
-            CLIENT_LOG_INFO("Select pt delay retry, cost time:" << retryTime << ", times:" << ++retryCnt <<".");
+            CLIENT_LOG_INFO("Select pt delay retry, cost time:" << retryTime << ", times:" << ++retryCnt << ".");
             if (retryTime < mTimeOut) {
                 mUpdateView();
                 isRetry = true;
@@ -748,8 +747,8 @@ uint16_t MirrorClient::SelectingPtImpl(uint64_t objectId, AffinityStrategy affin
         }
         mLock.UnLock();
     } else {
-        CLIENT_LOG_WARN("Invalid affinity type or pt view is empty, objectId:" << objectId << ", affinity:" <<
-            affinity << ".");
+        CLIENT_LOG_WARN("Invalid affinity type or pt view is empty, objectId:" << objectId << ", affinity:" << affinity
+                                                                               << ".");
     }
     BIO_TP_START(SDK_MIRROR_SET_PT_ID_FAIL, &ptId, 0);
     BIO_TP_END;
@@ -800,8 +799,8 @@ uint32_t MirrorClient::CalcPtQuota(CmPtInfo &ptEntry)
     return quota;
 }
 
-BResult MirrorClient::Initialize(UpdateView updateView, uint32_t scene, uint32_t alignSize,
-    uint32_t timeOut, bool enableCrc)
+BResult MirrorClient::Initialize(UpdateView updateView, uint32_t scene, uint32_t alignSize, uint32_t timeOut,
+                                 bool enableCrc)
 {
     mEnableCrc = enableCrc;
     mUpdateView = updateView;
@@ -829,8 +828,7 @@ BResult MirrorClient::Initialize(UpdateView updateView, uint32_t scene, uint32_t
         return BIO_OK;
     }
 
-    mBatchGetExecutor = ExecutorService::Create(SDK_DISPATH_BATCH_GET_THREAD_NUM,
-                                                SDK_DISPATH_BATCH_GET_QUEUE_SIZE);
+    mBatchGetExecutor = ExecutorService::Create(SDK_DISPATH_BATCH_GET_THREAD_NUM, SDK_DISPATH_BATCH_GET_QUEUE_SIZE);
     if (UNLIKELY(mBatchGetExecutor == nullptr)) {
         LOG_ERROR("Failed to create execution service for get kv, probably out of memory");
         return BIO_ALLOC_FAIL;
@@ -841,8 +839,8 @@ BResult MirrorClient::Initialize(UpdateView updateView, uint32_t scene, uint32_t
         return BIO_INNER_ERR;
     }
 
-    mBatchExistExecutor = ExecutorService::Create(SDK_DISPATH_BATCH_EXIST_THREAD_NUM,
-                                                  SDK_DISPATH_BATCH_EXIST_QUEUE_SIZE);
+    mBatchExistExecutor =
+        ExecutorService::Create(SDK_DISPATH_BATCH_EXIST_THREAD_NUM, SDK_DISPATH_BATCH_EXIST_QUEUE_SIZE);
     if (UNLIKELY(mBatchExistExecutor == nullptr)) {
         LOG_ERROR("Failed to create execution service for get kv, probably out of memory");
         return BIO_ALLOC_FAIL;
@@ -853,8 +851,8 @@ BResult MirrorClient::Initialize(UpdateView updateView, uint32_t scene, uint32_t
         return BIO_INNER_ERR;
     }
 
-    CLIENT_LOG_INFO("Mirror client initialize, clcEnable: " << mEnableCrc << "， scene:" << mScene << ", alignSize:" <<
-        mAlignSize << ", timeOut:" << mTimeOut << ".");
+    CLIENT_LOG_INFO("Mirror client initialize, clcEnable: " << mEnableCrc << "， scene:" << mScene << ", alignSize:"
+                                                            << mAlignSize << ", timeOut:" << mTimeOut << ".");
     return BIO_OK;
 }
 
@@ -924,7 +922,7 @@ BResult MirrorClient::Put(MirrorPut &param)
     return ret;
 }
 
-BResult MirrorClient::AsyncPut(MirrorPut &param, BioAsyncPutCallback callback, void* context)
+BResult MirrorClient::AsyncPut(MirrorPut &param, BioAsyncPutCallback callback, void *context)
 {
     BResult ret;
     uint16_t ptId = ParseLocation(param.location);
@@ -958,17 +956,17 @@ BResult MirrorClient::AsyncPut(MirrorPut &param, BioAsyncPutCallback callback, v
 }
 
 BResult MirrorClient::PreparePutWithSpace(MirrorPut &param, CmPtInfo &ptEntry, CacheSpaceDesc &spaceInfo,
-    PutRequest *&req)
+                                          PutRequest *&req)
 {
     if (spaceInfo.descriptorSize == 0 || spaceInfo.descriptorSize > CACHE_SPACE_DEC_SIZE) {
-        CLIENT_LOG_WARN("Too large descriptorSize:" << spaceInfo.descriptorSize << ", it should be less than " <<
-            CACHE_SPACE_DEC_SIZE << ".");
+        CLIENT_LOG_WARN("Too large descriptorSize:" << spaceInfo.descriptorSize << ", it should be less than "
+                                                    << CACHE_SPACE_DEC_SIZE << ".");
         return BIO_INNER_ERR;
     }
 
     uint8_t *reqTmp = nullptr;
     BIO_TP_START(SDK_MIRROR_PREPARE_PUT_WITH_SPACE_FAIL, 0);
-    reqTmp = new(std::nothrow) uint8_t[sizeof(PutRequest) + spaceInfo.descriptorSize];
+    reqTmp = new (std::nothrow) uint8_t[sizeof(PutRequest) + spaceInfo.descriptorSize];
     BIO_TP_END;
     if (UNLIKELY(reqTmp == nullptr)) {
         CLIENT_LOG_WARN("Alloc put memory failed, len:" << sizeof(PutRequest) + spaceInfo.descriptorSize << ".");
@@ -976,10 +974,11 @@ BResult MirrorClient::PreparePutWithSpace(MirrorPut &param, CmPtInfo &ptEntry, C
     }
 
     req = static_cast<PutRequest *>(static_cast<void *>(reqTmp));
-    req->comm = { MESSAGE_MAGIC, ptEntry.ptId, ptEntry.version, mLocalNid.VNodeId(), getpid() };
+    req->comm = {MESSAGE_MAGIC, ptEntry.ptId, ptEntry.version, mLocalNid.VNodeId(), getpid()};
     req->tenantId = param.attr.mTenantId;
     req->affinity = param.attr.affinity;
     req->strategy = param.attr.strategy;
+    req->session = param.session;
     CopyKey(req->key, param.key, KEY_MAX_SIZE);
     req->length = param.length;
     req->mrKey = net::BioClientNet::Instance()->GetLocalMrKey();
@@ -1020,8 +1019,9 @@ BResult MirrorClient::PutImpl(MirrorPut &param, CacheSpaceDesc &spaceInfo)
     ret = PreparePutWithSpace(param, ptEntry, spaceInfo, req);
     BIO_TRACE_END(SDK_TRACE_PUT_PREPARE, ret);
     if (UNLIKELY(ret != BIO_OK)) {
-        CLIENT_LOG_WARN("Prepare put with space failed, ret:" << ret << ", key:" << param.key << ", length:" <<
-            param.length << ", loc0:" << spaceInfo.loc.location[0] << ", loc1:" << spaceInfo.loc.location[1] << ".");
+        CLIENT_LOG_WARN("Prepare put with space failed, ret:" << ret << ", key:" << param.key << ", length:"
+                                                              << param.length << ", loc0:" << spaceInfo.loc.location[0]
+                                                              << ", loc1:" << spaceInfo.loc.location[1] << ".");
         return ret;
     }
 
@@ -1105,16 +1105,16 @@ BResult MirrorClient::PutImpl(MirrorPut &param, uint16_t ptId, CmPtInfo &ptEntry
     BIO_TRACE_END(SDK_TRACE_PUT_ALLOC_OFF, ret);
     if (UNLIKELY(ret != BIO_OK)) {
         mBioQos->GetQuotaPtr()->ReturnQuota(&ptEntry, CacheSlotSize(static_cast<uint32_t>(param.length)));
-        CLIENT_LOG_WARN("Alloc put offset failed, ret:" << ret << ", ptId:" << ptId << ", flowId:" << param.flowId <<
-            ", key:" << param.key << ".");
+        CLIENT_LOG_WARN("Alloc put offset failed, ret:" << ret << ", ptId:" << ptId << ", flowId:" << param.flowId
+                                                        << ", key:" << param.key << ".");
         ret = (ret == BIO_NOT_EXISTS) ? BIO_INNER_RETRY : ret; // Flow实例不存在则内部重试.
         return ret;
     }
 
     ret = SendPutRequest(ptEntry, param);
     if (UNLIKELY(ret != BIO_OK)) {
-        CLIENT_LOG_WARN("Send put request failed, ret:" << ret << ", ptId:" << ptId <<
-            ", flowId:" << param.flowId << ", key:" << param.key << ".");
+        CLIENT_LOG_WARN("Send put request failed, ret:" << ret << ", ptId:" << ptId << ", flowId:" << param.flowId
+                                                        << ", key:" << param.key << ".");
         if (mMode != STANDALONE) {
             Delete(ptId, param.flowId); // Put请求失败则删除该Flow, 不允许在此Flow上继续写.
         }
@@ -1124,23 +1124,23 @@ BResult MirrorClient::PutImpl(MirrorPut &param, uint16_t ptId, CmPtInfo &ptEntry
 }
 
 BResult MirrorClient::AsyncPutImpl(MirrorPut &param, uint16_t ptId, CmPtInfo &ptEntry, BioAsyncPutCallback callback,
-    void* context)
+                                   void *context)
 {
     BIO_TRACE_START(SDK_TRACE_PUT_ALLOC_OFF);
     auto ret = AllocPutOffset(ptId, ptEntry.version, param.length, param.flowId, param.flowOffset, param.flowIndex);
     BIO_TRACE_END(SDK_TRACE_PUT_ALLOC_OFF, ret);
     if (UNLIKELY(ret != BIO_OK)) {
         mBioQos->GetQuotaPtr()->ReturnQuota(&ptEntry, CacheSlotSize(static_cast<uint32_t>(param.length)));
-        CLIENT_LOG_WARN("Alloc put offset failed, ret:" << ret << ", ptId:" << ptId << ", flowId:" << param.flowId <<
-            ", key:" << param.key << ".");
+        CLIENT_LOG_WARN("Alloc put offset failed, ret:" << ret << ", ptId:" << ptId << ", flowId:" << param.flowId
+                                                        << ", key:" << param.key << ".");
         ret = (ret == BIO_NOT_EXISTS) ? BIO_INNER_RETRY : ret; // Flow实例不存在则内部重试.
         return ret;
     }
 
     ret = SendAsyncPutRequest(ptEntry, param, callback, context);
     if (UNLIKELY(ret != BIO_OK)) {
-        CLIENT_LOG_WARN("Send async put request failed, ret:" << ret << ", ptId:" << ptId <<
-            ", flowId:" << param.flowId << ", key:" << param.key << ".");
+        CLIENT_LOG_WARN("Send async put request failed, ret:" << ret << ", ptId:" << ptId << ", flowId:" << param.flowId
+                                                              << ", key:" << param.key << ".");
         if (mMode != STANDALONE) {
             Delete(ptId, param.flowId); // Put请求失败则删除该Flow, 不允许在此Flow上继续写.
         }
@@ -1186,8 +1186,8 @@ BResult MirrorClient::BatchGetKeyDiskAddr(MirrorBatchGetKeyAddr &param)
 }
 
 BResult MirrorClient::BatchGet(CacheAttr attr, const char **keys, const uint32_t count, uint64_t *offsets,
-                               uint64_t *lengths, ObjLocation *locations, uintptr_t *valueAddrs,
-                               uint64_t *realLengths, int32_t *results)
+                               uint64_t *lengths, ObjLocation *locations, uintptr_t *valueAddrs, uint64_t *realLengths,
+                               int32_t *results)
 {
     if (UNLIKELY(count == 0 || count > BATCH_GET_MAX_COUNT)) {
         CLIENT_LOG_WARN("Invalid batch get count:" << count << ", max:" << BATCH_GET_MAX_COUNT << ".");
@@ -1197,9 +1197,15 @@ BResult MirrorClient::BatchGet(CacheAttr attr, const char **keys, const uint32_t
         return DispathBatchGet(attr, keys, count, offsets, lengths, locations, valueAddrs, realLengths, results);
     }
 
-    MirrorClient::MirrorBatchGet param{ { attr.mTenantId, attr.affinity, attr.strategy },
-                                        keys, count, offsets, lengths, locations,
-                                        valueAddrs, realLengths, results };
+    MirrorClient::MirrorBatchGet param{{attr.mTenantId, attr.affinity, attr.strategy},
+                                       keys,
+                                       count,
+                                       offsets,
+                                       lengths,
+                                       locations,
+                                       valueAddrs,
+                                       realLengths,
+                                       results};
     bool isRetry = false;
     uint64_t startTime = Monotonic::TimeUs();
     BResult ret = BIO_OK;
@@ -1222,8 +1228,8 @@ BResult MirrorClient::AllocDataMessageBuffer(uint64_t length, uintptr_t &address
         return BIO_NOT_READY;
     }
     if (UNLIKELY(length == 0 || length > mDataMsgMemBlockSize)) {
-        CLIENT_LOG_WARN("Invalid data message alloc length:" << length << ", blockSize:" << mDataMsgMemBlockSize <<
-            ".");
+        CLIENT_LOG_WARN("Invalid data message alloc length:" << length << ", blockSize:" << mDataMsgMemBlockSize
+                                                             << ".");
         return BIO_ALLOC_FAIL;
     }
     return mDataMsgMemPool->AllocOne(address);
@@ -1254,8 +1260,8 @@ void MirrorClient::FillBatchGetBufferInfo(GetKeyInfo &keyInfo, uintptr_t address
     }
 }
 
-inline void MirrorClient::DispathBatchGetRecycleResource(uint32_t parallelNum,
-                                                         DispathBatchGetResult *taskResults, uintptr_t *valueAddrs)
+inline void MirrorClient::DispathBatchGetRecycleResource(uint32_t parallelNum, DispathBatchGetResult *taskResults,
+                                                         uintptr_t *valueAddrs)
 {
     if (mMode == STANDALONE) {
         return;
@@ -1289,8 +1295,8 @@ BResult MirrorClient::DispathBatchGet(CacheAttr attr, const char **keys, const u
     }
 
     if (mMode == STANDALONE) {
-        return BatchGet({ attr.mTenantId, attr.affinity, attr.strategy }, keys, count, offsets, lengths, locations,
-            valueAddrs, realLengths, results);
+        return BatchGet({attr.mTenantId, attr.affinity, attr.strategy}, keys, count, offsets, lengths, locations,
+                        valueAddrs, realLengths, results);
     }
 
     uint32_t parallelNum = (count + SDK_DISPATH_BATCH_COUNT_MAX_NUM - 1) / SDK_DISPATH_BATCH_COUNT_MAX_NUM;
@@ -1304,7 +1310,7 @@ BResult MirrorClient::DispathBatchGet(CacheAttr attr, const char **keys, const u
     uint32_t keyNum = 0;
     uint32_t resultIndex = 0;
     DispathBatchGetResult *taskResults =
-            reinterpret_cast<DispathBatchGetResult *>(malloc(sizeof(DispathBatchGetResult) * parallelNum));
+        reinterpret_cast<DispathBatchGetResult *>(malloc(sizeof(DispathBatchGetResult) * parallelNum));
     if (taskResults == nullptr) {
         sem_destroy(&sem);
         LOG_ERROR("Dispath batch get malloc mem fail.");
@@ -1317,7 +1323,7 @@ BResult MirrorClient::DispathBatchGet(CacheAttr attr, const char **keys, const u
             keyNum = count - i * SDK_DISPATH_BATCH_COUNT_MAX_NUM;
         }
         MirrorBatchGet param;
-        const char ** keysParam = keys + index;
+        const char **keysParam = keys + index;
         uint32_t countParam = keyNum;
         uint64_t *offsetsParam = offsets + index;
         uint64_t *lengthsParam = lengths + index;
@@ -1329,13 +1335,11 @@ BResult MirrorClient::DispathBatchGet(CacheAttr attr, const char **keys, const u
         taskResults[resultIndex].result = BIO_INNER_ERR;
         taskResults[resultIndex].index = index;
         taskResults[resultIndex].count = keyNum;
-        std::function<void()> func = [ &, resultIndex,
-                                       keysParam, countParam, offsetsParam, lengthsParam,
-                                       locationsParam, valuesAddrParam, realLengthsParam, resultsParam]() {
-            taskResults[resultIndex].result = BatchGet({attr.mTenantId, attr.affinity, attr.strategy},
-                                                       keysParam, countParam, offsetsParam,
-                                                       lengthsParam, locationsParam, valuesAddrParam,
-                                                       realLengthsParam, resultsParam);
+        std::function<void()> func = [&, resultIndex, keysParam, countParam, offsetsParam, lengthsParam, locationsParam,
+                                      valuesAddrParam, realLengthsParam, resultsParam]() {
+            taskResults[resultIndex].result = BatchGet({attr.mTenantId, attr.affinity, attr.strategy}, keysParam,
+                                                       countParam, offsetsParam, lengthsParam, locationsParam,
+                                                       valuesAddrParam, realLengthsParam, resultsParam);
             if (__sync_sub_and_fetch(&taskNum, 1) == 0) {
                 // 最后一个任务唤醒主线程.
                 sem_post(&sem);
@@ -1423,7 +1427,7 @@ BResult MirrorClient::GetImpl(MirrorGet &param, uint64_t &realLen)
     }
 
     GetRequest req;
-    req.comm = { MESSAGE_MAGIC, ptId, ptEntry.version, mLocalNid.VNodeId(), getpid() };
+    req.comm = {MESSAGE_MAGIC, ptId, ptEntry.version, mLocalNid.VNodeId(), getpid()};
     CopyKey(req.key, param.key, KEY_MAX_SIZE);
     req.ptId = ptId;
     req.offset = param.offset;
@@ -1442,7 +1446,7 @@ BResult MirrorClient::GetImpl(MirrorGet &param, uint64_t &realLen)
 BResult MirrorClient::BatchGetKeyDiskAddrImpl(MirrorBatchGetKeyAddr &param)
 {
     size_t reqLen = sizeof(BatchParseKeyAddrRequest) + param.count * sizeof(BatchKeyInfo);
-    BatchParseKeyAddrRequest* req = reinterpret_cast<BatchParseKeyAddrRequest*>(malloc(reqLen));
+    BatchParseKeyAddrRequest *req = reinterpret_cast<BatchParseKeyAddrRequest *>(malloc(reqLen));
     if (UNLIKELY(req == nullptr)) {
         CLIENT_LOG_WARN("Alloc batch get key disk addr request memory failed.");
         return BIO_ALLOC_FAIL;
@@ -1498,7 +1502,7 @@ BResult MirrorClient::BatchGetImpl(MirrorBatchGet &param)
         }
     };
     for (uint32_t i = 0; i < param.count; i++) {
-        uint16_t ptId =  ParseLocation(param.locations[i]);
+        uint16_t ptId = ParseLocation(param.locations[i]);
         CmPtInfo ptEntry;
         ret = GetPtEntry(ptId, ptEntry);
         if (ret != BIO_OK) {
@@ -1508,9 +1512,7 @@ BResult MirrorClient::BatchGetImpl(MirrorBatchGet &param)
         bool isGetLocal = IsExistLocalCopy(ptEntry);
         nodes[i] = isGetLocal ? mLocalNid.VNodeId() : ptEntry.masterNodeId;
         if (planSend.find(nodes[i]) == planSend.end()) {
-
-            planSend.emplace(std::pair<uint16_t, BatchGetPlan>(nodes[i],
-                                                               {1, 0, 0, nullptr}));
+            planSend.emplace(std::pair<uint16_t, BatchGetPlan>(nodes[i], {1, 0, 0, nullptr}));
         } else {
             planSend.find(nodes[i])->second.count++;
         }
@@ -1519,7 +1521,7 @@ BResult MirrorClient::BatchGetImpl(MirrorBatchGet &param)
     auto it = planSend.begin();
     for (uint16_t i = 0; i < planSend.size(); i++) {
         size_t reqLen = sizeof(BatchGetRequest) + it->second.count * sizeof(GetKeyInfo);
-        it->second.req = reinterpret_cast<BatchGetRequest*>(malloc(reqLen));
+        it->second.req = reinterpret_cast<BatchGetRequest *>(malloc(reqLen));
         if (UNLIKELY(it->second.req == nullptr)) {
             CLIENT_LOG_WARN("Alloc batch get request memory failed.");
             releaseRequests();
@@ -1558,7 +1560,7 @@ BResult MirrorClient::BatchGetImpl(MirrorBatchGet &param)
             }
             param.valuesAddr[i] = address;
         }
-        auto& plan = planSend[nodes[i]];
+        auto &plan = planSend[nodes[i]];
         FillBatchGetBufferInfo(plan.req->keysInfo[plan.index], address, param.lengths[i]);
         CopyKey(plan.req->keysInfo[plan.index].key, param.keys[i], KEY_MAX_SIZE);
         plan.req->keysInfo[plan.index].offset = param.offsets[i];
@@ -1674,7 +1676,7 @@ BResult MirrorClient::DeleteKeyImpl(const char *key, const ObjLocation &location
     }
 
     DeleteRequest req{};
-    req.comm = { MESSAGE_MAGIC, ptId, ptEntry.version, mLocalNid.VNodeId(), getpid() };
+    req.comm = {MESSAGE_MAGIC, ptId, ptEntry.version, mLocalNid.VNodeId(), getpid()};
     CopyKey(req.key, key, KEY_MAX_SIZE);
     ret = SendDeleteRequest(ptEntry, req);
     if (UNLIKELY(ret != BIO_OK)) {
@@ -1712,7 +1714,7 @@ BResult MirrorClient::LoadImpl(LoadPara &para, const ObjLocation &location, cons
     }
 
     LoadRequest req;
-    req.comm = { MESSAGE_MAGIC, ptId, ptEntry.version, mLocalNid.VNodeId(), getpid() };
+    req.comm = {MESSAGE_MAGIC, ptId, ptEntry.version, mLocalNid.VNodeId(), getpid()};
     CopyKey(req.key, para.key, KEY_MAX_SIZE);
     req.offset = para.offset;
     req.length = para.length;
@@ -1742,7 +1744,7 @@ BResult MirrorClient::ListAll(const char *prefix, std::unordered_map<std::string
 BResult MirrorClient::ListAllImpl(const char *prefix, std::unordered_map<std::string, ObjStat> &objs)
 {
     ListRequest req;
-    req.comm = { MESSAGE_MAGIC, 0, 0, mLocalNid.VNodeId(), getpid() };
+    req.comm = {MESSAGE_MAGIC, 0, 0, mLocalNid.VNodeId(), getpid()};
     CopyKey(req.prefix, prefix, KEY_MAX_SIZE);
     return SendListRequest(req, objs);
 }
@@ -1763,13 +1765,14 @@ BResult MirrorClient::StatObject(const char *key, const ObjLocation &location, O
     return ret;
 }
 
-BResult MirrorClient::BatchStat(const char **keys, ObjLocation *locations, uint32_t count, BatchObjStat *stats)
+BResult MirrorClient::BatchStat(const char **keys, ObjLocation *locations, uint32_t count, BatchObjStat *stats,
+                                char *const *sessions)
 {
     if (UNLIKELY(mMode != STANDALONE)) {
         CLIENT_LOG_WARN("Batch stat only supports standalone deployment.");
         return BIO_INVALID_PARAM;
     }
-    return agent::BioClientAgent::Instance()->BatchStatLocalSync(keys, locations, count, stats);
+    return agent::BioClientAgent::Instance()->BatchStatLocalSync(keys, locations, count, stats, sessions);
 }
 
 BResult MirrorClient::StatObjectImpl(const char *key, const ObjLocation &location, ObjStat &stat)
@@ -1783,7 +1786,7 @@ BResult MirrorClient::StatObjectImpl(const char *key, const ObjLocation &locatio
     }
 
     StatRequest req{};
-    req.comm = { MESSAGE_MAGIC, ptId, ptEntry.version, mLocalNid.VNodeId(), getpid() };
+    req.comm = {MESSAGE_MAGIC, ptId, ptEntry.version, mLocalNid.VNodeId(), getpid()};
     CopyKey(req.key, key, KEY_MAX_SIZE);
     ret = SendStatRequest(ptEntry, req, stat);
     if (UNLIKELY(ret != BIO_OK)) {
@@ -1902,8 +1905,7 @@ BResult MirrorClient::SendBatchExistRequest(std::unordered_map<uint16_t, BatchEx
     }
 
     auto cbCtx = std::make_shared<BatchExistCallbackContext>(quota);
-    auto cbFunc = [cbCtx, &keysInfo](void *, void *resp,
-            uint32_t len, int32_t result) {
+    auto cbFunc = [cbCtx, &keysInfo](void *, void *resp, uint32_t len, int32_t result) {
         bool needPost = false;
         {
             std::lock_guard<std::mutex> lock(cbCtx->mutex);
@@ -1979,7 +1981,7 @@ BResult MirrorClient::BatchExistImpl(const char *key[], ObjLocation location[], 
     std::vector<BatchExistSendKeyInfo> keysInfo;
     keysInfo.reserve(count);
     for (uint32_t i = 0; i < count; i++) {
-        uint16_t ptId =  ParseLocation(location[i]);
+        uint16_t ptId = ParseLocation(location[i]);
         CmPtInfo ptEntry;
         ret = GetPtEntry(ptId, ptEntry);
         if (ret != BIO_OK) {
@@ -1989,7 +1991,7 @@ BResult MirrorClient::BatchExistImpl(const char *key[], ObjLocation location[], 
         keysInfo.emplace_back(ptEntry);
         for (auto copy : ptEntry.copys) {
             if (planSend.find(copy.nodeId) == planSend.end()) {
-                planSend.insert(std::pair<uint16_t, BatchExistPlan>(copy.nodeId, { 1, ptEntry.version, 0, 0, nullptr}));
+                planSend.insert(std::pair<uint16_t, BatchExistPlan>(copy.nodeId, {1, ptEntry.version, 0, 0, nullptr}));
             } else {
                 planSend.find(copy.nodeId)->second.count++;
             }
@@ -1999,7 +2001,7 @@ BResult MirrorClient::BatchExistImpl(const char *key[], ObjLocation location[], 
     auto it = planSend.begin();
     for (size_t i = 0; i < planSend.size(); i++) {
         size_t reqLen = sizeof(BatchExistRequest) + it->second.count * sizeof(BatchExistKeyInfo);
-        it->second.req = reinterpret_cast<BatchExistRequest*>(malloc(reqLen));
+        it->second.req = reinterpret_cast<BatchExistRequest *>(malloc(reqLen));
         if (UNLIKELY(it->second.req == nullptr)) {
             CLIENT_LOG_WARN("Alloc batch get request memory failed.");
             auto callbackIt = planSend.begin();
@@ -2016,7 +2018,7 @@ BResult MirrorClient::BatchExistImpl(const char *key[], ObjLocation location[], 
 
     for (uint16_t i = 0; i < keysInfo.size(); i++) {
         for (auto copy : keysInfo[i].ptEntry.copys) {
-            auto& plan = planSend[copy.nodeId];
+            auto &plan = planSend[copy.nodeId];
             CopyKey(plan.req->keys[plan.index].key, key[i], KEY_MAX_SIZE);
             plan.req->keys[plan.index].index = i;
             plan.req->keys[plan.index].ptVec = ParseLocation(location[i]);
@@ -2026,7 +2028,7 @@ BResult MirrorClient::BatchExistImpl(const char *key[], ObjLocation location[], 
 
     ret = SendBatchExistRequest(planSend, keysInfo);
     if (UNLIKELY(ret != BIO_OK)) {
-        CLIENT_LOG_WARN("Send batch exist request failed, ret:" << ret <<".");
+        CLIENT_LOG_WARN("Send batch exist request failed, ret:" << ret << ".");
     } else {
         for (uint16_t i = 0; i < keysInfo.size(); i++) {
             result[i] = keysInfo[i].result;
@@ -2085,7 +2087,7 @@ BResult MirrorClient::AddDisk(const char *diskPath)
 BResult MirrorClient::AddDiskImpl(const char *diskPath)
 {
     AddDiskRequest req{};
-    req.comm = { MESSAGE_MAGIC, 0, 0, mLocalNid.VNodeId(), getpid() };
+    req.comm = {MESSAGE_MAGIC, 0, 0, mLocalNid.VNodeId(), getpid()};
     auto pathLen = strlen(diskPath);
     BResult ret = memcpy_s(req.diskPath, FILE_PATH_MAX_LEN, diskPath, pathLen);
     if (ret != BIO_OK) {
@@ -2125,19 +2127,19 @@ BResult MirrorClient::AllocSpaceImpl(uint16_t ptId, CmPtInfo &ptEntry, MirrorPut
     if (UNLIKELY(ret != BIO_OK)) {
         mBioQos->GetQuotaPtr()->ReturnQuota(&ptEntry, CacheSlotSize(static_cast<uint32_t>(param.length)));
         CLIENT_LOG_WARN("Alloc put offset failed, ret:" << ret << ", ptId:" << ptId << ", ptv:" << ptEntry.version
-            << ", length:" << param.length << ".");
+                                                        << ", length:" << param.length << ".");
         return ret;
     }
 
     // 2. 申请写资源
     GetSliceResponse *rsp = nullptr;
     BIO_TRACE_START(SDK_TRACE_PUT_PREPARE_GET_SLICE);
-    ret = agent::BioClientAgent::Instance()->PrepareResource(ptEntry, param.flowId, param.flowOffset,
-        param.flowIndex, param.length, &rsp);
+    ret = agent::BioClientAgent::Instance()->PrepareResource(ptEntry, param.flowId, param.flowOffset, param.flowIndex,
+                                                             param.length, &rsp);
     BIO_TRACE_END(SDK_TRACE_PUT_PREPARE_GET_SLICE, BIO_OK);
     if (UNLIKELY(ret != BIO_OK)) {
-        CLIENT_LOG_WARN("Alloc put space failed, ret:" << ret << ", flowId:" << param.flowId << ", flowOffset:" <<
-            param.flowOffset << ", length:" << param.length << ".");
+        CLIENT_LOG_WARN("Alloc put space failed, ret:" << ret << ", flowId:" << param.flowId << ", flowOffset:"
+                                                       << param.flowOffset << ", length:" << param.length << ".");
         if (mMode != STANDALONE) {
             Delete(ptId, param.flowId); // 申请失败删除该Flow, 不允许在该Flow上申请资源.
         }
@@ -2175,8 +2177,8 @@ BResult MirrorClient::AllocSpaceImpl(uint16_t ptId, CmPtInfo &ptEntry, MirrorPut
         if (IsDirectMode(mMode)) {
             spaceInfo.address[idx].address = rsp->addr[idx].chunkId + rsp->addr[idx].chunkOffset;
         } else {
-            uint8_t *realAddr = net::BioClientNet::Instance()->GetShmAddress(rsp->addrOffset[idx],
-                rsp->addr[idx].chunkLen);
+            uint8_t *realAddr =
+                net::BioClientNet::Instance()->GetShmAddress(rsp->addrOffset[idx], rsp->addr[idx].chunkLen);
             if (realAddr == nullptr) {
                 CLIENT_LOG_WARN("Invalid response addr offset or chunk len.");
                 delete[] static_cast<uint8_t *>(static_cast<void *>(rsp));
@@ -2212,8 +2214,7 @@ BResult MirrorClient::AllocSpace(MirrorClient::MirrorPut &param, CacheSpaceDesc 
         // 2. Apply for write cache quota.
         static std::atomic<uint64_t> ref(1);
         std::string innerKey = "BioAllocSpace" + std::to_string(ref++);
-        QosApplyParam applyParam{qosStartTimeSec, innerKey.c_str(),
-            CacheSlotSize(static_cast<uint32_t>(param.length))};
+        QosApplyParam applyParam{qosStartTimeSec, innerKey.c_str(), CacheSlotSize(static_cast<uint32_t>(param.length))};
         ret = mBioQos->Apply(QOS_CONCURRENCY | QOS_QUOTA, QUOTA_WRITE, applyParam, &ptEntry);
         if (LIKELY(ret == BIO_OK)) {
             // 3. Alloc write cache space.
@@ -2230,7 +2231,7 @@ BResult MirrorClient::AllocSpace(MirrorClient::MirrorPut &param, CacheSpaceDesc 
 }
 
 BResult MirrorClient::AllocPutOffset(uint16_t ptId, uint64_t ptv, uint64_t len, uint64_t &flowId, uint64_t &offset,
-    uint64_t &index)
+                                     uint64_t &index)
 {
     // 1. 查找到该PT对应的FLOW.
     FlowInstancePtr flowInst = Query(ptId);
@@ -2273,12 +2274,13 @@ BResult MirrorClient::AllocPutOffset(uint16_t ptId, uint64_t ptv, uint64_t len, 
 }
 
 void MirrorClient::ConstructPutReq(PutRequest *req, CmPtInfo &ptEntry, MirrorPut &param, uint64_t flowId,
-    uint64_t flowOffset, uint64_t flowIndex, GetSliceResponse *rsp)
+                                   uint64_t flowOffset, uint64_t flowIndex, GetSliceResponse *rsp)
 {
-    req->comm = { MESSAGE_MAGIC, ptEntry.ptId, ptEntry.version, mLocalNid.VNodeId(), getpid() };
+    req->comm = {MESSAGE_MAGIC, ptEntry.ptId, ptEntry.version, mLocalNid.VNodeId(), getpid()};
     req->tenantId = param.attr.mTenantId;
     req->affinity = param.attr.affinity;
     req->strategy = param.attr.strategy;
+    req->session = param.session;
     CopyKey(req->key, param.key, KEY_MAX_SIZE);
     req->length = param.length;
     req->flowId = flowId;
@@ -2303,12 +2305,13 @@ void MirrorClient::ConstructPutReq(PutRequest *req, CmPtInfo &ptEntry, MirrorPut
 }
 
 void MirrorClient::ConstructPutReq(PutRequest *req, CmPtInfo &ptEntry, MirrorPut &param, uint64_t flowId,
-    uint64_t flowOffset, uint64_t flowIndex, NetMrInfo &mr)
+                                   uint64_t flowOffset, uint64_t flowIndex, NetMrInfo &mr)
 {
-    req->comm = { MESSAGE_MAGIC, ptEntry.ptId, ptEntry.version, mLocalNid.VNodeId(), getpid() };
+    req->comm = {MESSAGE_MAGIC, ptEntry.ptId, ptEntry.version, mLocalNid.VNodeId(), getpid()};
     req->tenantId = param.attr.mTenantId;
     req->affinity = param.attr.affinity;
     req->strategy = param.attr.strategy;
+    req->session = param.session;
     CopyKey(req->key, param.key, KEY_MAX_SIZE);
     req->length = param.length;
     req->flowId = flowId;
@@ -2328,7 +2331,7 @@ void MirrorClient::ConstructPutReq(PutRequest *req, CmPtInfo &ptEntry, MirrorPut
 }
 
 BResult MirrorClient::DataCopy(const char *from, uint32_t fromLen, SliceAddrDesc *addr, uint64_t *offset,
-    uint32_t addrNum)
+                               uint32_t addrNum)
 {
     // The descriptor exposes only payload bytes, including the final fragment.
     uint64_t totalLen = 0;
@@ -2381,11 +2384,12 @@ BResult MirrorClient::PrepareFromServer(CmPtInfo &ptEntry, MirrorPut &param, Put
     GetSliceResponse *rsp = nullptr;
     BIO_TRACE_START(SDK_TRACE_PUT_PREPARE_GET_SLICE);
     auto ret = agent::BioClientAgent::Instance()->PrepareResource(ptEntry, param.flowId, param.flowOffset,
-        param.flowIndex, param.length, &rsp);
+                                                                  param.flowIndex, param.length, &rsp);
     BIO_TRACE_END(SDK_TRACE_PUT_PREPARE_GET_SLICE, BIO_OK);
     if (UNLIKELY(ret != BIO_OK)) {
-        CLIENT_LOG_WARN("Prepare resource failed, ret:" << ret << ", key:" << param.key << ", flowId:" <<
-            param.flowId << ", flowOffset:" << param.flowOffset << ", length:" << param.length << ".");
+        CLIENT_LOG_WARN("Prepare resource failed, ret:" << ret << ", key:" << param.key << ", flowId:" << param.flowId
+                                                        << ", flowOffset:" << param.flowOffset
+                                                        << ", length:" << param.length << ".");
         return ret;
     }
     if (rsp == nullptr) {
@@ -2404,8 +2408,9 @@ BResult MirrorClient::PrepareFromServer(CmPtInfo &ptEntry, MirrorPut &param, Put
     ret = DataCopy(param.value, param.length, rsp->addr, rsp->addrOffset, rsp->addrNum);
     BIO_TRACE_END(SDK_TRACE_PUT_PREPARE_COPY_DATA, ret);
     if (UNLIKELY(ret != BIO_OK)) {
-        CLIENT_LOG_WARN("Copy data failed, ret:" << ret << ", key:" << param.key << ", flowId:" << param.flowId <<
-            ", flowOffset:" << param.flowOffset << ", length:" << param.length << ".");
+        CLIENT_LOG_WARN("Copy data failed, ret:" << ret << ", key:" << param.key << ", flowId:" << param.flowId
+                                                 << ", flowOffset:" << param.flowOffset << ", length:" << param.length
+                                                 << ".");
         delete[] static_cast<uint8_t *>(static_cast<void *>(rsp));
         return ret;
     }
@@ -2438,17 +2443,16 @@ BResult MirrorClient::PrepareFromClient(CmPtInfo &ptEntry, MirrorPut &param, Put
 
         ret = memcpy_s(reinterpret_cast<char *>(address), mDataMsgMemBlockSize, param.value, param.length);
         if (UNLIKELY(ret != BIO_OK)) {
-            CLIENT_LOG_WARN("Copy data failed, ret:" << ret << ", key:" << param.key << ", flowId:" << param.flowId <<
-                                                      ", flowOffset:" << param.flowOffset << ", length:" << param.length
-                                                      << ", blockSize:" <<
-                                                      mDataMsgMemBlockSize);
+            CLIENT_LOG_WARN("Copy data failed, ret:" << ret << ", key:" << param.key << ", flowId:" << param.flowId
+                                                     << ", flowOffset:" << param.flowOffset << ", length:"
+                                                     << param.length << ", blockSize:" << mDataMsgMemBlockSize);
             mDataMsgMemPool->ReleaseOne(address);
             return BIO_ALLOC_FAIL;
         }
         isAlloc = true;
     }
 
-    uint8_t* tmp = nullptr;
+    uint8_t *tmp = nullptr;
     BIO_TP_START(SDK_MIRROR_CLIENT_PREPARE_FAIL, 0);
     tmp = new (std::nothrow) uint8_t[sizeof(PutRequest)];
     BIO_TP_END;
@@ -2494,7 +2498,8 @@ void MirrorClient::PutRemote(PutRequest *req, CmPtInfo &ptEntry, std::vector<uin
         uint16_t dstNid = ptEntry.copys[indexVec[i]].nodeId;
         BIO_TRACE_START(SDK_TRACE_PUT_REMOTE_SYNC);
         net::BioClientNet::Instance()->SendAsyncBuff(static_cast<BioNodeId>(dstNid), BIO_OP_SDK_PUT,
-            static_cast<void *>(req), sizeof(PutRequest) + req->sliceLen, callback);
+                                                     static_cast<void *>(req), sizeof(PutRequest) + req->sliceLen,
+                                                     callback);
         BIO_TRACE_END(SDK_TRACE_PUT_REMOTE_SYNC, BIO_OK);
     }
 }
@@ -2592,7 +2597,7 @@ BResult MirrorClient::SendPutRequestImpl(CmPtInfo &ptEntry, MirrorPut &param, Pu
 }
 
 BResult MirrorClient::SendAsyncPutRequestImpl(CmPtInfo &ptEntry, MirrorPut &param, PutRequest *req,
-    BioAsyncPutCallback asyncPutCallback, void* context)
+                                              BioAsyncPutCallback asyncPutCallback, void *context)
 {
     uint32_t quota = CalcPtQuota(ptEntry);
     auto releasePutBuffer = [this, req]() {
@@ -2623,8 +2628,8 @@ BResult MirrorClient::SendAsyncPutRequestImpl(CmPtInfo &ptEntry, MirrorPut &para
         return BIO_ALLOC_FAIL;
     }
 
-    auto cbFunc = [this, ptEntry, asyncPutCallback, context, ioStrategy, req](void *ctx,
-        void *resp, uint32_t len, int32_t result) {
+    auto cbFunc = [this, ptEntry, asyncPutCallback, context, ioStrategy, req](void *ctx, void *resp, uint32_t len,
+                                                                              int32_t result) {
         auto *cbCtx = (AsyncPutCbCtx *)ctx;
         if (UNLIKELY(result != BIO_OK)) {
             cbCtx->result = result;
@@ -2680,8 +2685,9 @@ BResult MirrorClient::SendPutRequest(CmPtInfo &ptEntry, MirrorPut &param)
     ret = Prepare(ptEntry, param, req);
     BIO_TRACE_END(SDK_TRACE_PUT_PREPARE, ret);
     if (UNLIKELY(ret != BIO_OK)) {
-        CLIENT_LOG_WARN("Prepare put resource failed, ret:" << ret << ", key:" << param.key << ", length:" <<
-            param.length << ", flowId:" << param.flowId << ", flowOffset:" << param.flowOffset << ".");
+        CLIENT_LOG_WARN("Prepare put resource failed, ret:" << ret << ", key:" << param.key << ", length:"
+                                                            << param.length << ", flowId:" << param.flowId
+                                                            << ", flowOffset:" << param.flowOffset << ".");
         return ret;
     }
     req->dataCrc = mEnableCrc ? BioCrcUtil::Crc32(param.value, param.length) : 0;
@@ -2694,15 +2700,16 @@ BResult MirrorClient::SendPutRequest(CmPtInfo &ptEntry, MirrorPut &param)
 }
 
 BResult MirrorClient::SendAsyncPutRequest(CmPtInfo &ptEntry, MirrorPut &param, BioAsyncPutCallback callback,
-    void* context)
+                                          void *context)
 {
     BIO_TRACE_START(SDK_TRACE_PUT_PREPARE);
     PutRequest *req = nullptr;
     BResult ret = Prepare(ptEntry, param, req);
     BIO_TRACE_END(SDK_TRACE_PUT_PREPARE, ret);
     if (UNLIKELY(ret != BIO_OK)) {
-        CLIENT_LOG_WARN("Prepare async put resource failed, ret:" << ret << ", key:" << param.key << ", length:" <<
-            param.length << ", flowId:" << param.flowId << ", flowOffset:" << param.flowOffset << ".");
+        CLIENT_LOG_WARN("Prepare async put resource failed, ret:" << ret << ", key:" << param.key << ", length:"
+                                                                  << param.length << ", flowId:" << param.flowId
+                                                                  << ", flowOffset:" << param.flowOffset << ".");
         return ret;
     }
     req->dataCrc = mEnableCrc ? BioCrcUtil::Crc32(param.value, param.length) : 0;
@@ -2718,8 +2725,8 @@ BResult MirrorClient::GetServerRemote(GetRequest &req, uint16_t dstNid, char *va
     uintptr_t address = 0;
     BResult ret = mDataMsgMemPool->AllocOne(address);
     if (UNLIKELY(ret != BIO_OK)) {
-        CLIENT_LOG_ERROR("Alloc data message mem failed, ret:" << ret << ", length:" << req.length << ", page size:" <<
-            net::BioClientNet::Instance()->GetDataPage() << ".");
+        CLIENT_LOG_ERROR("Alloc data message mem failed, ret:" << ret << ", length:" << req.length << ", page size:"
+                                                               << net::BioClientNet::Instance()->GetDataPage() << ".");
         return BIO_ALLOC_FAIL;
     }
     req.isMr = 1;
@@ -2729,10 +2736,11 @@ BResult MirrorClient::GetServerRemote(GetRequest &req, uint16_t dstNid, char *va
 
     GetResponse rsp;
     ret = net::BioClientNet::Instance()->SendSync<GetRequest, GetResponse>(static_cast<BioNodeId>(dstNid),
-        BIO_OP_SDK_GET, req, rsp);
+                                                                           BIO_OP_SDK_GET, req, rsp);
     if (UNLIKELY(ret != BIO_OK)) {
-        CLIENT_LOG_ERROR("Send sync get request failed, ret:" << ret << ", key:" << req.key << ", offset:" <<
-            req.offset << ", length:" << req.length << ", dstNid:" << dstNid << ".");
+        CLIENT_LOG_ERROR("Send sync get request failed, ret:" << ret << ", key:" << req.key << ", offset:" << req.offset
+                                                              << ", length:" << req.length << ", dstNid:" << dstNid
+                                                              << ".");
     } else {
         if (rsp.num > SLICE_ADDR_SIZE) {
             mDataMsgMemPool->ReleaseOne(address);
@@ -2740,8 +2748,8 @@ BResult MirrorClient::GetServerRemote(GetRequest &req, uint16_t dstNid, char *va
         }
         realLen = rsp.realLen;
         if (realLen > req.length) {
-            CLIENT_LOG_ERROR("Read length greater than value size, realLen:" << realLen <<
-                ", size:" << mDataMsgMemBlockSize);
+            CLIENT_LOG_ERROR("Read length greater than value size, realLen:" << realLen
+                                                                             << ", size:" << mDataMsgMemBlockSize);
             mDataMsgMemPool->ReleaseOne(address);
             return BIO_INNER_ERR;
         }
@@ -2754,8 +2762,8 @@ BResult MirrorClient::GetServerRemote(GetRequest &req, uint16_t dstNid, char *va
         } else if (req.enableCrc) {
             uint32_t currentCrc = BioCrcUtil::Crc32(value, realLen);
             if (currentCrc != rsp.dataCrc) {
-                CLIENT_LOG_ERROR("Client Get failed to verify the CRC, key:" << req.key << ", origin crc:" <<
-                    rsp.dataCrc << ", current crc:" << currentCrc);
+                CLIENT_LOG_ERROR("Client Get failed to verify the CRC, key:"
+                                 << req.key << ", origin crc:" << rsp.dataCrc << ", current crc:" << currentCrc);
                 ret = BIO_CRC_ERR;
             }
         }
@@ -2773,8 +2781,9 @@ BResult MirrorClient::GetServerRemote(GetRequest &req, uint16_t masterNid, char 
 
 BResult MirrorClient::GetFromServer(GetRequest &req, uint16_t serverNid, char *value, uint64_t &realLen)
 {
-    CLIENT_LOG_DEBUG("Get master start, serverNid:" << serverNid << ", localNid:" << mLocalNid.VNodeId() << ", key:" <<
-        req.key << ", offset:" << req.offset << ", length:" << req.length << ".");
+    CLIENT_LOG_DEBUG("Get master start, serverNid:" << serverNid << ", localNid:" << mLocalNid.VNodeId()
+                                                    << ", key:" << req.key << ", offset:" << req.offset
+                                                    << ", length:" << req.length << ".");
     BResult ret = BIO_INNER_ERR;
     BIO_TP_START(SDK_MIRROR_GET_RECV_FAIL, &ret, BIO_INNER_RETRY);
     if (serverNid == mLocalNid.VNodeId()) {
@@ -2797,8 +2806,7 @@ BResult MirrorClient::SendGetRequest(CmPtInfo &ptEntry, GetRequest &req, char *v
     return GetFromServer(req, serverNid, value, realLen);
 }
 
-BResult MirrorClient::SendBatchGetKeyDiskAddrRequest(BatchParseKeyAddrRequest *req, uint32_t reqLen,
-                                                     KeyAddrInfo* infos)
+BResult MirrorClient::SendBatchGetKeyDiskAddrRequest(BatchParseKeyAddrRequest *req, uint32_t reqLen, KeyAddrInfo *infos)
 {
     return agent::BioClientAgent::Instance()->BatchGetKeyDiskAddrLocal(req, reqLen, infos);
 }
@@ -2913,8 +2921,8 @@ BResult MirrorClient::GetShmDataCallBack(GetResponse *rsp, uint64_t &realLen, co
 
         ret = memcpy_s(static_cast<void *>(value + off), cpyLength, reinterpret_cast<void *>(addr), rsp->addrLen[idx]);
         if (UNLIKELY(ret != 0)) {
-            CLIENT_LOG_ERROR("Memory copy data to user failed, ret:" << ret << ", idx:" << idx << ", len:" <<
-                rsp->addrLen[idx] << ".");
+            CLIENT_LOG_ERROR("Memory copy data to user failed, ret:" << ret << ", idx:" << idx
+                                                                     << ", len:" << rsp->addrLen[idx] << ".");
             break;
         }
         off += rsp->addrLen[idx];
@@ -2927,7 +2935,7 @@ BResult MirrorClient::GetShmDataCallBack(GetResponse *rsp, uint64_t &realLen, co
             freeReq.addr[idx] = rsp->addrOffset[idx];
         }
         auto freeRet =
-                net::BioClientNet::Instance()->SendAsync<FreeMemRequest>(INVALID_NID, BIO_OP_SDK_FREE_MEM, freeReq);
+            net::BioClientNet::Instance()->SendAsync<FreeMemRequest>(INVALID_NID, BIO_OP_SDK_FREE_MEM, freeReq);
         if (freeRet != BIO_OK) {
             CLIENT_LOG_ERROR("Send async free request failed, ret:" << ret << ".");
         }
@@ -2935,8 +2943,8 @@ BResult MirrorClient::GetShmDataCallBack(GetResponse *rsp, uint64_t &realLen, co
     if (req.enableCrc && ret == BIO_OK) {
         uint32_t currentCrc = BioCrcUtil::Crc32(value, rsp->realLen);
         if (UNLIKELY(rsp->dataCrc != currentCrc)) {
-            CLIENT_LOG_ERROR("Client get failed to verify the CRC, << key:" << req.key << ", origin crc:" <<
-                rsp->dataCrc << ", current crc:"<< currentCrc);
+            CLIENT_LOG_ERROR("Client get failed to verify the CRC, << key:"
+                             << req.key << ", origin crc:" << rsp->dataCrc << ", current crc:" << currentCrc);
             ret = BIO_CRC_ERR;
         }
     }
@@ -2962,8 +2970,8 @@ BResult MirrorClient::GetRpcDataCallBack(GetResponse *rsp, const GetRequest &req
     } else if (req.enableCrc) {
         uint32_t currentCrc = BioCrcUtil::Crc32(value, realLen);
         if (currentCrc != rsp->dataCrc) {
-            CLIENT_LOG_ERROR("Client Get failed to verify the CRC, key:" << req.key << ", origin crc:" <<
-                rsp->dataCrc << ", current crc:" << currentCrc);
+            CLIENT_LOG_ERROR("Client Get failed to verify the CRC, key:" << req.key << ", origin crc:" << rsp->dataCrc
+                                                                         << ", current crc:" << currentCrc);
             ret = BIO_CRC_ERR;
         }
     }
@@ -2974,7 +2982,8 @@ BResult MirrorClient::GetRpcDataCallBack(GetResponse *rsp, const GetRequest &req
 BResult MirrorClient::GetFromServer(GetRequest &req, uint16_t serverNid, char *value, AsyncOpParam &opParam)
 {
     CLIENT_LOG_DEBUG("Async get master start, serverNid:" << serverNid << ", localNid:" << mLocalNid.VNodeId()
-        << ", key:" <<req.key << ", offset:" << req.offset << ", length:" << req.length << ".");
+                                                          << ", key:" << req.key << ", offset:" << req.offset
+                                                          << ", length:" << req.length << ".");
     ClientCallbackCtx cbCtx;
     cbCtx.result = BIO_OK;
     cbCtx.resp = nullptr;
@@ -2983,8 +2992,8 @@ BResult MirrorClient::GetFromServer(GetRequest &req, uint16_t serverNid, char *v
         NetMrInfo mrInfo;
         BResult ret = net::BioClientNet::Instance()->Alloc(req.length, mrInfo);
         if (UNLIKELY(ret != BIO_OK)) {
-            CLIENT_LOG_WARN("Alloc rdma page failed, ret:" << ret << ", length:" << req.length << ", page size:" <<
-                net::BioClientNet::Instance()->GetDataPage() << ".");
+            CLIENT_LOG_WARN("Alloc rdma page failed, ret:" << ret << ", length:" << req.length << ", page size:"
+                                                           << net::BioClientNet::Instance()->GetDataPage() << ".");
             return BIO_ALLOC_FAIL;
         }
         req.isMr = 1;
@@ -3036,7 +3045,7 @@ void MirrorClient::DeleteRemote(DeleteRequest &req, CmPtInfo &ptEntry, uint32_t 
 {
     uint16_t dstNid = ptEntry.copys[index].nodeId;
     net::BioClientNet::Instance()->SendAsync<DeleteRequest>(static_cast<BioNodeId>(dstNid), BIO_OP_SDK_DELETE, req,
-        callback);
+                                                            callback);
 }
 
 void MirrorClient::DeleteLocal(DeleteRequest &req, Callback &callback) const
@@ -3100,7 +3109,7 @@ BResult MirrorClient::SendDeleteRequest(CmPtInfo &ptEntry, DeleteRequest &req)
 BResult MirrorClient::StatRemote(uint16_t dstNid, StatRequest &req, ObjStat &objInfo)
 {
     return net::BioClientNet::Instance()->SendSync<StatRequest, ObjStat>(static_cast<BioNodeId>(dstNid),
-        BIO_OP_SDK_STAT, req, objInfo);
+                                                                         BIO_OP_SDK_STAT, req, objInfo);
 }
 
 BResult MirrorClient::StatLocal(StatRequest &req, ObjStat &objInfo) const
@@ -3168,7 +3177,7 @@ BResult MirrorClient::ListRemote(uint16_t nid, ListRequest &req, std::unordered_
     ListResponse rsp;
     BIO_TP_START(LISTALL_REMOTE_RSP_OVER_LIMIT, &rsp.num, 1500U);
     ret = net::BioClientNet::Instance()->SendSync<ListRequest, ListResponse>(static_cast<BioNodeId>(nid),
-        BIO_OP_SDK_LIST, req, rsp);
+                                                                             BIO_OP_SDK_LIST, req, rsp);
     BIO_TP_END;
     if (ret != BIO_OK) {
         mDataMsgMemPool->ReleaseOne(address);
@@ -3192,7 +3201,7 @@ BResult MirrorClient::ListRemote(uint16_t nid, ListRequest &req, std::unordered_
             CopyKey(stat.key, statInfo[i].key, KEY_MAX_SIZE);
             stat.size = statInfo[i].size;
             stat.time = statInfo[i].time;
-            objs.insert({ stat.key, stat });
+            objs.insert({stat.key, stat});
         }
     }
     mDataMsgMemPool->ReleaseOne(address);
@@ -3223,8 +3232,8 @@ BResult MirrorClient::SendListRequest(ListRequest &req, std::unordered_map<std::
         }
         BIO_TP_END;
         if (ret != BIO_OK) {
-            CLIENT_LOG_ERROR("Send list request failed, ret:" << ret << ", dstNid:" << dstNid << ", ptId:" <<
-                ptEntry.second.ptId << ".");
+            CLIENT_LOG_ERROR("Send list request failed, ret:" << ret << ", dstNid:" << dstNid
+                                                              << ", ptId:" << ptEntry.second.ptId << ".");
             objs.clear();
             break;
         } else if (objs.size() > NO_1000) {
@@ -3266,7 +3275,7 @@ BResult MirrorClient::LoadMaster(LoadRequest &req, uint16_t masterNid, const Bio
 }
 
 inline BResult MirrorClient::SendLoadRequest(CmPtInfo &ptEntry, LoadRequest &req, const Bio::LoadCallback &callback,
-    void *context)
+                                             void *context)
 {
     return LoadMaster(req, ptEntry.masterNodeId, callback, context);
 }
@@ -3312,7 +3321,7 @@ BResult MirrorClient::RebuildPtView()
 BResult MirrorClient::QueryCacheResourceImpl(std::vector<CacheResourcesDesc> &nodeDesc)
 {
     CacheResourceRequest req{};
-    req.comm = { MESSAGE_MAGIC, 0, 0, mLocalNid.VNodeId(), getpid() };
+    req.comm = {MESSAGE_MAGIC, 0, 0, mLocalNid.VNodeId(), getpid()};
 
     BResult ret = BIO_ERR;
     BIO_TP_START(SDK_MIRROR_CLIENT_QUERY_CACHE_RESOURCE_SEND_FAIL, &ret, BIO_INNER_ERR);
@@ -3327,7 +3336,7 @@ BResult MirrorClient::QueryCacheResourceImpl(std::vector<CacheResourcesDesc> &no
 BResult MirrorClient::QueryLocalCacheResourceImpl(CacheResourcesDesc &nodeDesc)
 {
     CacheResourceRequest req{};
-    req.comm = { MESSAGE_MAGIC, 0, 0, mLocalNid.VNodeId(), getpid() };
+    req.comm = {MESSAGE_MAGIC, 0, 0, mLocalNid.VNodeId(), getpid()};
     req.includeDiskInfo = true;
 
     std::vector<CacheResourcesDesc> localResources;
@@ -3350,7 +3359,7 @@ BResult MirrorClient::SendCacheResourceRequest(CacheResourceRequest &req, std::v
     std::vector<uint16_t> remoteId;
     mUpdateView(); // 更新视图
     auto nodeView = GetNodeView();
-    for (const auto& node: nodeView) {
+    for (const auto &node : nodeView) {
         if (node.second.status == CM_NODE_FAULT) {
             continue;
         }
@@ -3369,7 +3378,7 @@ BResult MirrorClient::SendCacheResourceRequest(CacheResourceRequest &req, std::v
 BResult MirrorClient::GetCacheHitRatioImpl(std::unordered_map<uint16_t, CacheHitDesc> &nodeDesc)
 {
     CacheHitRequest req;
-    req.comm = { MESSAGE_MAGIC, 0, 0, mLocalNid.VNodeId(), getpid() };
+    req.comm = {MESSAGE_MAGIC, 0, 0, mLocalNid.VNodeId(), getpid()};
 
     BResult ret = BIO_ERR;
     BIO_TP_START(SDK_MIRROR_CLIENT_QUERY_CACHE_HIT_SEND_FAIL, &ret, BIO_INNER_ERR);
@@ -3389,7 +3398,7 @@ BResult MirrorClient::SendCacheHitRequest(CacheHitRequest &req, std::unordered_m
 
     mUpdateView(); // 更新视图
     auto nodeView = GetNodeView();
-    for (const auto& node: nodeView) {
+    for (const auto &node : nodeView) {
         if (node.second.status == CM_NODE_FAULT) {
             continue;
         }

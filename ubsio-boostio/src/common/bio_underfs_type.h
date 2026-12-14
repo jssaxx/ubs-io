@@ -21,10 +21,11 @@ namespace ock {
 namespace bio {
 inline BioUnderFsType ParseUnderFsType(const std::string &name)
 {
-    static const std::unordered_map<std::string, BioUnderFsType> types = {
-        {"none", BIO_UNDERFS_NONE}, {"ceph", BIO_UNDERFS_CEPH}, {"hdfs", BIO_UNDERFS_HDFS},
-        {"local", BIO_UNDERFS_LOCAL}, {"shared", BIO_UNDERFS_SHARED}
-    };
+    static const std::unordered_map<std::string, BioUnderFsType> types = {{"none", BIO_UNDERFS_NONE},
+                                                                          {"ceph", BIO_UNDERFS_CEPH},
+                                                                          {"hdfs", BIO_UNDERFS_HDFS},
+                                                                          {"local", BIO_UNDERFS_LOCAL},
+                                                                          {"shared", BIO_UNDERFS_SHARED}};
     const auto type = types.find(name);
     return type == types.end() ? BIO_UNDERFS_BUTT : type->second;
 }
@@ -46,7 +47,7 @@ inline const char *UnderFsTypeName(BioUnderFsType type)
             return nullptr;
     }
 }
-}
-}
+} // namespace bio
+} // namespace ock
 
 #endif // BOOSTIO_BIO_UNDERFS_TYPE_H

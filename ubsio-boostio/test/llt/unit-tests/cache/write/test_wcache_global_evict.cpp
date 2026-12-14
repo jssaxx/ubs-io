@@ -10,6 +10,7 @@
  * See the Mulan PSL v2 for more details.
  */
 
+#include <gtest/gtest.h>
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -29,7 +30,6 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
-#include <gtest/gtest.h>
 
 #define private public
 #include "bio_server.h"
@@ -54,7 +54,7 @@ protected:
         auto &config = Config();
         originalConfig = config;
         config.hasDiskCache = true;
-        config.diskCaps = { 100 * TEST_SEGMENT, 100 * TEST_SEGMENT };
+        config.diskCaps = {100 * TEST_SEGMENT, 100 * TEST_SEGMENT};
         config.diskWriteRatio = 10;
         config.wcacheDiskEvictLevel = 0;
         config.memCap = 100 * TEST_SEGMENT;
@@ -63,9 +63,13 @@ protected:
         originalDiskAllocator = FlowManager::mDiskAllocator;
         originalMemAllocator = FlowManager::mMemAllocator;
         originalCacheType = FlowManager::mGetCacheType;
-        FlowManager::mDiskAllocator.free = [](uint32_t, uint64_t, uint64_t) {};
-        FlowManager::mMemAllocator.free = [](uint64_t) {};
-        FlowManager::mGetCacheType = [](uint64_t) { return FLOW_WCACHE; };
+        FlowManager::mDiskAllocator.free = [](uint32_t, uint64_t, uint64_t) {
+        };
+        FlowManager::mMemAllocator.free = [](uint64_t) {
+        };
+        FlowManager::mGetCacheType = [](uint64_t) {
+            return FLOW_WCACHE;
+        };
         originalUsed[0] = FlowManager::mUsedSize[FLOW_WCACHE][FLOW_MEMORY][0].exchange(0);
         originalUsed[1] = FlowManager::mUsedSize[FLOW_WCACHE][FLOW_DISK][0].exchange(0);
         originalUsed[2] = FlowManager::mUsedSize[FLOW_WCACHE][FLOW_DISK][1].exchange(0);
@@ -107,8 +111,8 @@ protected:
     {
         auto node = BioServer::Instance()->GetLocalNid().VNodeId();
         std::lock_guard<std::mutex> lock(BioServer::Instance()->mPtViewMutex);
-        BioServer::Instance()->mPtView[ptId] = CmPtInfo(version, ptId, CM_PT_NORMAL, node, diskId,
-            { {node, diskId, CM_COPY_RUNNING} });
+        BioServer::Instance()->mPtView[ptId] =
+            CmPtInfo(version, ptId, CM_PT_NORMAL, node, diskId, {{node, diskId, CM_COPY_RUNNING}});
     }
 
     std::string KeyFor(uint64_t id, uint32_t index) const
@@ -118,11 +122,12 @@ protected:
 
     // Real WCache/SliceRef/truncate paths, with synthetic metadata in RAM and no device I/O.
     uint64_t AddFlow(uint32_t slices, bool historical = false, uint16_t diskId = 0, uint64_t ptv = 1,
-        bool publish = true)
+                     bool publish = true)
     {
         uint16_t ptId = 7000 + ++nextId;
-        uint64_t id = (static_cast<uint64_t>(CacheFlowIdManager::GenerateCacheFlowIdPrefix(
-            ptId, ptv, WRITE_CACHE, 0)) << CACHE_FLOW_ID_PREFIX_SHIFT) | nextId;
+        uint64_t id = (static_cast<uint64_t>(CacheFlowIdManager::GenerateCacheFlowIdPrefix(ptId, ptv, WRITE_CACHE, 0))
+                       << CACHE_FLOW_ID_PREFIX_SHIFT) |
+                      nextId;
         auto flow = MakeRef<WCache>(1, id, ptId, ptv, diskId, false);
         flow->mHasDiskCache = manager.mHasDiskCache;
         flow->mIndex = slices;
@@ -165,12 +170,19 @@ protected:
         }
         FlowManager::mUsedSize[FLOW_WCACHE][flowType][diskId] += slices * TEST_SEGMENT;
         flow->RegOp([](uint16_t, uint16_t, bool &normal) { normal = true; },
-            [](uint16_t, bool &master) { master = true; return BIO_OK; },
-            [](uint16_t, uint64_t, uint64_t &offset) { offset = NO_MAX_VALUE64; return BIO_OK; },
-            [this, id](uint16_t pt, const Key &key, WCacheSliceRefPtr ref, const UbsIoMetaEventBatchPtr &) {
-                deletedFlows.push_back(id);
-                return manager.mCacheIndex->Delete(pt, key, ref);
-            }, [this](uint64_t, WCacheTierType) { ++retryCount; }, [](const UbsIoMetaEventBatchPtr &) {});
+                    [](uint16_t, bool &master) {
+                        master = true;
+                        return BIO_OK;
+                    },
+                    [](uint16_t, uint64_t, uint64_t &offset) {
+                        offset = NO_MAX_VALUE64;
+                        return BIO_OK;
+                    },
+                    [this, id](uint16_t pt, const Key &key, WCacheSliceRefPtr ref, const UbsIoMetaEventBatchPtr &) {
+                        deletedFlows.push_back(id);
+                        return manager.mCacheIndex->Delete(pt, key, ref);
+                    },
+                    [this](uint64_t, WCacheTierType) { ++retryCount; }, [](const UbsIoMetaEventBatchPtr &) {});
         if (historical) {
             flow->MarkReadOnly();
         }
@@ -274,25 +286,29 @@ protected:
         tier->mMetaFlow = MemoryFlow(flow->GetFlowId(), TEST_META_CAPACITY);
         tier->mDataFlow = MemoryFlow(flow->GetFlowId(), slots * TEST_SEGMENT);
         tier->mFlowTruncateCursor = MakeRef<WFlowTruncateCursor>();
-        flow->mScheduleEvictCallback = [](WCacheTierType) {};
+        flow->mScheduleEvictCallback = [](WCacheTierType) {
+        };
         flow->mPublishIndexCallback = [this](uint16_t pt, const Key &key, const WCacheSliceRefPtr &ref) {
             return manager.mCacheIndex->Insert(pt, key, ref);
         };
         return flow;
     }
 
-    BResult PutValue(const WCachePtr &flow, const char *key, uint64_t index, char value,
-        WCacheSliceRefPtr &ref, RealIoStrategy strategy = WRITE_MEM_BACK)
+    BResult PutValue(const WCachePtr &flow, const char *key, uint64_t index, char value, WCacheSliceRefPtr &ref,
+                     RealIoStrategy strategy = WRITE_MEM_BACK)
     {
         std::vector<char> data(TEST_SEGMENT, value);
         std::vector<FlowAddr> addrs{FlowAddr(reinterpret_cast<uint64_t>(data.data()), 0, TEST_SEGMENT)};
-        auto slice = MakeRef<WCacheSlice>(flow->GetFlowId(), index * TEST_SEGMENT, index,
-            TEST_SEGMENT, addrs, FLOW_MEMORY);
+        auto slice =
+            MakeRef<WCacheSlice>(flow->GetFlowId(), index * TEST_SEGMENT, index, TEST_SEGMENT, addrs, FLOW_MEMORY);
         CacheAttr attr(strategy, 0, LOCAL_AFFINITY, WRITE_BACK);
-        return flow->Put(const_cast<char *>(key), slice, [](const SlicePtr &from, const SlicePtr &to) {
-            CacheSliceOperator op;
-            return op.Copy(from, to);
-        }, ref, attr);
+        return flow->Put(
+            const_cast<char *>(key), slice,
+            [](const SlicePtr &from, const SlicePtr &to) {
+                CacheSliceOperator op;
+                return op.Copy(from, to);
+            },
+            ref, attr);
     }
 
     WFlowSliceMeta Meta(const WCachePtr &flow, WCacheTierType type, uint64_t index)
@@ -306,8 +322,8 @@ protected:
     }
 
     // Isolate the handover callback with actual metadata copies in RAM; no raw device access.
-    void PrepareHandover(const WCachePtr &flow, const WCacheSliceRefPtr &ref,
-        WCacheSlicePtr &memoryMeta, WCacheSlicePtr &diskMeta)
+    void PrepareHandover(const WCachePtr &flow, const WCacheSliceRefPtr &ref, WCacheSlicePtr &memoryMeta,
+                         WCacheSlicePtr &diskMeta)
     {
         auto index = ref->GetSlice()->GetIndexInFlow();
         EXPECT_EQ(flow->mCacheTiers[WCACHE_MEMORY]->GetMetaSlice(index, memoryMeta), BIO_OK);
@@ -317,13 +333,13 @@ protected:
         EXPECT_EQ(flow->mCacheTiers[WCACHE_MEMORY]->GetEvictSlice(), ref);
     }
 
-    void Handover(const WCachePtr &flow, const WCacheSliceRefPtr &ref,
-        const WCacheSlicePtr &memoryMeta, const WCacheSlicePtr &diskMeta)
+    void Handover(const WCachePtr &flow, const WCacheSliceRefPtr &ref, const WCacheSlicePtr &memoryMeta,
+                  const WCacheSlicePtr &diskMeta)
     {
         auto old = ref->GetSlice();
         std::vector<FlowAddr> addrs;
         auto disk = MakeRef<WCacheSlice>(old->GetFlowId(), old->GetOffsetInFlow(), old->GetIndexInFlow(),
-            old->GetLength(), addrs, FLOW_DISK);
+                                         old->GetLength(), addrs, FLOW_DISK);
         WCacheSliceRef::SetSliceCallback callback = [flow, ref, memoryMeta, diskMeta](const WCacheSlicePtr &oldSlice) {
             flow->CompleteMemToDisk(ref, oldSlice, memoryMeta, diskMeta);
         };
@@ -486,8 +502,8 @@ TEST_F(TestWCacheGlobalEvict, advanced_head_is_not_evicted_using_stale_selection
     auto flow = manager.mWCacheManager.at(id);
     uint64_t time = 0;
     uint64_t sequence = 0;
-    auto selected = manager.SelectEvictFlowLocked(Domain(WCACHE_DISK, 0),
-        BioServer::Instance()->GetPtView(&time), sequence);
+    auto selected =
+        manager.SelectEvictFlowLocked(Domain(WCACHE_DISK, 0), BioServer::Instance()->GetPtView(&time), sequence);
     ASSERT_EQ(selected, flow);
     auto tier = flow->mCacheTiers[WCACHE_DISK];
     auto head = tier->GetEvictSlice();
@@ -520,7 +536,9 @@ TEST_F(TestWCacheGlobalEvict, failed_head_is_retried_without_eviction_of_later_f
 {
     auto first = AddFlow(2, true);
     auto second = AddFlow(2, true);
-    manager.mWCacheManager.at(first)->mLocRole = [](uint16_t, bool &) { return BIO_ERR; };
+    manager.mWCacheManager.at(first)->mLocRole = [](uint16_t, bool &) {
+        return BIO_ERR;
+    };
     Run();
     EXPECT_EQ(Queued(first), 2U);
     EXPECT_EQ(Queued(second), 2U);
@@ -528,7 +546,10 @@ TEST_F(TestWCacheGlobalEvict, failed_head_is_retried_without_eviction_of_later_f
     EXPECT_FALSE(manager.mWCacheManager.at(first)->mEvictRef[WCACHE_DISK].load());
     EXPECT_EQ(manager.mWCacheManager.at(first)->GetFlyIo(), 0U);
     EXPECT_TRUE(manager.mWCacheManager.at(first)->IsEvictIoFinish());
-    manager.mWCacheManager.at(first)->mLocRole = [](uint16_t, bool &master) { master = true; return BIO_OK; };
+    manager.mWCacheManager.at(first)->mLocRole = [](uint16_t, bool &master) {
+        master = true;
+        return BIO_OK;
+    };
     Config().wcacheDiskEvictLevel = 3;
     Run();
     EXPECT_EQ(Queued(first), 1U);
@@ -614,8 +635,7 @@ TEST_F(TestWCacheGlobalEvict, eviction_round_does_not_reclassify_flows_from_pt_s
     EXPECT_TRUE(manager.mGlobalEvictQueues.at(Domain(WCACHE_DISK, 0)).inactiveFlows.empty());
 
     EXPECT_EQ(manager.MarkPtFlowsReadOnly(pt, 2, 0), 1U);
-    EXPECT_EQ(manager.mGlobalEvictQueues.at(Domain(WCACHE_DISK, 0)).inactiveFlows,
-        std::deque<uint64_t>({flow}));
+    EXPECT_EQ(manager.mGlobalEvictQueues.at(Domain(WCACHE_DISK, 0)).inactiveFlows, std::deque<uint64_t>({flow}));
     Run();
     EXPECT_EQ(manager.mWCacheManager.count(flow), 0U);
 }
@@ -627,8 +647,7 @@ TEST_F(TestWCacheGlobalEvict, disk_migration_registers_old_flow_once_and_preserv
     EXPECT_EQ(manager.MarkPtFlowsReadOnly(pt, 1, 0), 1U);
     SetPt(pt, 2, 1);
     EXPECT_EQ(manager.MarkPtFlowsReadOnly(pt, 1, 0), 0U);
-    EXPECT_EQ(manager.mGlobalEvictQueues.at(Domain(WCACHE_DISK, 0)).inactiveFlows,
-        std::deque<uint64_t>({old}));
+    EXPECT_EQ(manager.mGlobalEvictQueues.at(Domain(WCACHE_DISK, 0)).inactiveFlows, std::deque<uint64_t>({old}));
     Config().wcacheDiskEvictLevel = 1;
     Run();
     EXPECT_EQ(Queued(old), 1U);
@@ -652,8 +671,8 @@ TEST_F(TestWCacheGlobalEvict, fault_fences_admitted_batch_and_removes_history_qu
     auto healthy = AddFlow(1, true, 1);
     uint64_t time = 0;
     uint64_t sequence = 0;
-    auto task = manager.SelectEvictFlowLocked(Domain(WCACHE_DISK, 0),
-        BioServer::Instance()->GetPtView(&time), sequence);
+    auto task =
+        manager.SelectEvictFlowLocked(Domain(WCACHE_DISK, 0), BioServer::Instance()->GetPtView(&time), sequence);
     ASSERT_NE(task, nullptr);
     EXPECT_EQ(task->GetFlyIo(), 0U);
     EXPECT_FALSE(task->IsEvictIoFinish());
@@ -763,7 +782,7 @@ TEST_F(TestWCacheGlobalEvict, memory_downflow_failure_releases_batch_before_retr
 
 TEST_F(TestWCacheGlobalEvict, final_eviction_retries_pending_head_until_index_publication)
 {
-    for (bool hasDisk : { true, false }) {
+    for (bool hasDisk : {true, false}) {
         manager.mHasDiskCache = hasDisk;
         Config().hasDiskCache = hasDisk;
         auto type = hasDisk ? WCACHE_DISK : WCACHE_MEMORY;
@@ -836,7 +855,9 @@ TEST_F(TestWCacheGlobalEvict, memory_put_publishes_complete_data_before_queue_ad
         published = true;
         return ret;
     };
-    flow->mScheduleEvictCallback = [&](WCacheTierType) { EXPECT_TRUE(published); };
+    flow->mScheduleEvictCallback = [&](WCacheTierType) {
+        EXPECT_TRUE(published);
+    };
     WCacheSliceRefPtr ref;
     ASSERT_EQ(PutValue(flow, key, 0, 'A', ref), BIO_OK);
     EXPECT_EQ(ref->GetState(), SLICE_VALID);
@@ -871,7 +892,8 @@ TEST_F(TestWCacheGlobalEvict, duplicate_then_delete_and_rewrite_recovers_only_ne
     ASSERT_EQ(flow->Recover([&](uint16_t pt, const Key &recoveredKey, const WCacheSliceRefPtr &ref) {
         ++recovered;
         return recoveredIndex->Insert(pt, recoveredKey, ref);
-    }), BIO_OK);
+    }),
+              BIO_OK);
     ASSERT_EQ(recovered, 1U);
     auto recoveredRef = recoveredIndex->Aquire(flow->GetPtId(), key);
     ASSERT_NE(recoveredRef, nullptr);
@@ -1027,7 +1049,8 @@ TEST_F(TestWCacheGlobalEvict, recovery_does_not_advance_positions_or_expand_prea
         ASSERT_EQ(flow->Recover([&](uint16_t pt, const Key &key, const WCacheSliceRefPtr &ref) {
             ++records;
             return index->Insert(pt, key, ref);
-        }), BIO_OK);
+        }),
+                  BIO_OK);
         EXPECT_EQ(records, 1U);
         EXPECT_EQ(tier->mMetaFlow->mWrittenOffset.load(), written);
         EXPECT_EQ(tier->mMetaFlow->GetTotalLen(), TEST_META_CAPACITY);
@@ -1079,7 +1102,8 @@ TEST_F(TestWCacheGlobalEvict, recovery_skips_overflowing_record_ranges_without_a
     ASSERT_EQ(flow->Recover([&](uint16_t, const Key &, const WCacheSliceRefPtr &) {
         ++records;
         return BIO_OK;
-    }), BIO_OK);
+    }),
+              BIO_OK);
     EXPECT_EQ(records, 0U);
     EXPECT_EQ(tier->mDataFlow->GetTotalLen(), TEST_SEGMENT);
     WCacheSlicePtr metaSlice;
@@ -1111,18 +1135,25 @@ TEST_F(TestWCacheGlobalEvict, throwing_batch_returns_its_count_and_allows_retry)
 {
     auto id = AddFlow(1);
     auto flow = manager.mWCacheManager.at(id);
-    flow->mLocRole = [](uint16_t, bool &) -> BResult { throw std::bad_alloc(); };
+    flow->mLocRole = [](uint16_t, bool &) -> BResult {
+        throw std::bad_alloc();
+    };
     ASSERT_TRUE(flow->BeginEvictBatch(WCACHE_DISK));
     uint32_t count = 0;
     EXPECT_EQ(flow->EvictBatch(WCACHE_DISK, 32, count), BIO_ALLOC_FAIL);
     EXPECT_TRUE(flow->IsEvictIoFinish());
     EXPECT_EQ(flow->GetFlyIo(), 0U);
-    flow->mLocRole = [](uint16_t, bool &) -> BResult { throw std::runtime_error("eviction test failure"); };
+    flow->mLocRole = [](uint16_t, bool &) -> BResult {
+        throw std::runtime_error("eviction test failure");
+    };
     ASSERT_TRUE(flow->BeginEvictBatch(WCACHE_DISK));
     EXPECT_EQ(flow->EvictBatch(WCACHE_DISK, 32, count), BIO_INNER_ERR);
     EXPECT_TRUE(flow->IsEvictIoFinish());
     EXPECT_EQ(flow->GetFlyIo(), 0U);
-    flow->mLocRole = [](uint16_t, bool &master) { master = true; return BIO_OK; };
+    flow->mLocRole = [](uint16_t, bool &master) {
+        master = true;
+        return BIO_OK;
+    };
     Run();
     EXPECT_EQ(Queued(id), 0U);
     EXPECT_TRUE(flow->IsEvictIoFinish());
@@ -1155,8 +1186,7 @@ TEST_F(TestWCacheGlobalEvict, no_disk_history_uses_memory_watermark_without_forc
 
 TEST_F(TestWCacheGlobalEvict, underfs_suppresses_delete_events_and_preserves_recovery)
 {
-    auto &underFsType =
-        const_cast<BioConfig::UnderFsConfig &>(BioConfig::Instance()->GetUnderFsConfig()).underFsType;
+    auto &underFsType = const_cast<BioConfig::UnderFsConfig &>(BioConfig::Instance()->GetUnderFsConfig()).underFsType;
     const auto originalUnderFsType = underFsType;
     bool callbackInvoked = false;
     std::vector<UbsIoMetaEventType> reportedTypes;
@@ -1167,15 +1197,14 @@ TEST_F(TestWCacheGlobalEvict, underfs_suppresses_delete_events_and_preserves_rec
         }
     });
 
-    for (auto type :
-        { BIO_UNDERFS_NONE, BIO_UNDERFS_CEPH, BIO_UNDERFS_HDFS, BIO_UNDERFS_LOCAL, BIO_UNDERFS_SHARED }) {
+    for (auto type : {BIO_UNDERFS_NONE, BIO_UNDERFS_CEPH, BIO_UNDERFS_HDFS, BIO_UNDERFS_LOCAL, BIO_UNDERFS_SHARED}) {
         underFsType = type;
         const bool deleteEnabled = type == BIO_UNDERFS_NONE;
-        const std::vector<UbsIoMetaEventType> deleteTypes = deleteEnabled ?
-            std::vector<UbsIoMetaEventType>{ UBSIO_META_DELETE } : std::vector<UbsIoMetaEventType>{};
+        const std::vector<UbsIoMetaEventType> deleteTypes =
+            deleteEnabled ? std::vector<UbsIoMetaEventType>{UBSIO_META_DELETE} : std::vector<UbsIoMetaEventType>{};
         callbackInvoked = false;
         reportedTypes.clear();
-        manager.ReportRemovedKeys({ "test_meta_event_removed" });
+        manager.ReportRemovedKeys({"test_meta_event_removed"});
         EXPECT_EQ(callbackInvoked, deleteEnabled);
         EXPECT_EQ(reportedTypes, deleteTypes);
 
@@ -1307,7 +1336,9 @@ TEST_F(TestWCacheGlobalEvict, failed_payload_copy_advances_past_admitted_tombsto
     WCacheSliceRefPtr ref;
     CacheAttr attr(WRITE_MEM_BACK, 0, LOCAL_AFFINITY, WRITE_BACK);
     char key[] = "failed-slot";
-    auto failedRead = [](const SlicePtr &, const SlicePtr &) { return BIO_ERR; };
+    auto failedRead = [](const SlicePtr &, const SlicePtr &) {
+        return BIO_ERR;
+    };
     ASSERT_EQ(flow->Put(key, src, failedRead, ref, attr), BIO_ERR);
     ASSERT_NE(ref, nullptr);
     EXPECT_EQ(ref->GetState(), SLICE_INVALID);
@@ -1326,8 +1357,8 @@ TEST_F(TestWCacheGlobalEvict, mixed_unaligned_slots_flush_and_recover_preserve_l
     std::memset(diskBuf, 0xCD, 4 * TEST_SEGMENT);
 
     FlowInstance flowInst(flow->GetFlowId(), flow->GetPtv(), false);
-    const std::vector<uint32_t> lengths{ 1, 513, 1025 };
-    const std::vector<char> fills{ 'A', 'B', 'C' };
+    const std::vector<uint32_t> lengths{1, 513, 1025};
+    const std::vector<char> fills{'A', 'B', 'C'};
     std::vector<uint64_t> offsets;
     std::vector<WCacheSliceRefPtr> refs;
     auto copyReader = [](const SlicePtr &from, const SlicePtr &to) {
@@ -1343,7 +1374,7 @@ TEST_F(TestWCacheGlobalEvict, mixed_unaligned_slots_flush_and_recover_preserve_l
         offsets.push_back(offset);
 
         std::vector<char> payload(lengths[i], fills[i]);
-        std::vector<FlowAddr> srcAddrs{ FlowAddr(reinterpret_cast<uint64_t>(payload.data()), 0, lengths[i]) };
+        std::vector<FlowAddr> srcAddrs{FlowAddr(reinterpret_cast<uint64_t>(payload.data()), 0, lengths[i])};
         auto srcSlice = MakeRef<WCacheSlice>(flow->GetFlowId(), offset, index, lengths[i], srcAddrs, FLOW_MEMORY);
         WCacheSliceRefPtr ref;
         std::string key = "mixed-slot-" + std::to_string(i);
@@ -1351,7 +1382,7 @@ TEST_F(TestWCacheGlobalEvict, mixed_unaligned_slots_flush_and_recover_preserve_l
         ASSERT_EQ(flow->Put(const_cast<char *>(key.c_str()), srcSlice, copyReader, ref, attr), BIO_OK);
         refs.push_back(ref);
     }
-    EXPECT_EQ(offsets, (std::vector<uint64_t>{ 0U, 512U, 1536U }));
+    EXPECT_EQ(offsets, (std::vector<uint64_t>{0U, 512U, 1536U}));
     EXPECT_EQ(flow->GetOffset(), 3072U);
 
     // Flush all three mixed-length objects to the disk tier and verify slot padding and truncation.
@@ -1386,7 +1417,8 @@ TEST_F(TestWCacheGlobalEvict, mixed_unaligned_slots_flush_and_recover_preserve_l
     ASSERT_EQ(flow->Recover([&](uint16_t, const Key &key, const WCacheSliceRefPtr &ref) {
         recovered[key] = ref;
         return BIO_OK;
-    }), BIO_OK);
+    }),
+              BIO_OK);
     ASSERT_EQ(recovered.size(), 3U);
     EXPECT_EQ(recovered.count("bad-unaligned"), 0U);
     for (size_t i = 0; i < lengths.size(); ++i) {
@@ -1398,4 +1430,4 @@ TEST_F(TestWCacheGlobalEvict, mixed_unaligned_slots_flush_and_recover_preserve_l
         EXPECT_EQ(slice->GetLength(), lengths[i]);
     }
 }
-}
+} // namespace

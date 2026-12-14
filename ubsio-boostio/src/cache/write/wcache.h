@@ -20,17 +20,18 @@
 #include "cache_def.h"
 #include "cache_slice.h"
 #include "cache_slice_operator.h"
+#include "cm.h"
 #include "flow.h"
+#include "rcache_manager.h"
 #include "ufs_helper.h"
 #include "wcache_tier.h"
-#include "rcache_manager.h"
-#include "cm.h"
 
 namespace ock {
 namespace bio {
 class WCache;
 using WCachePtr = Ref<WCache>;
-enum class WCacheAccessState : uint8_t {
+enum class WCacheAccessState : uint8_t
+{
     READ_WRITE = 0,
     READ_ONLY,
 };
@@ -38,36 +39,42 @@ enum class WCacheAccessState : uint8_t {
 class WCache {
 public:
     WCache(uint64_t procId, uint64_t flowId, uint16_t ptId, uint64_t ptv, uint16_t diskId, bool isDegrade)
-        : mProcId(procId), mFlowId(flowId), mPtId(ptId), mPtv(ptv), mDiskId(diskId), mIsDegrade(isDegrade)
-    {}
+        : mProcId(procId),
+          mFlowId(flowId),
+          mPtId(ptId),
+          mPtv(ptv),
+          mDiskId(diskId),
+          mIsDegrade(isDegrade)
+    {
+    }
     ~WCache();
 
-    using RecordMetaDeleteEventCallback = std::function<BResult(uint16_t ptId, const Key &key,
-        WCacheSliceRefPtr sliceRef,
-        const UbsIoMetaEventBatchPtr &batch)>;
+    using RecordMetaDeleteEventCallback = std::function<BResult(
+        uint16_t ptId, const Key &key, WCacheSliceRefPtr sliceRef, const UbsIoMetaEventBatchPtr &batch)>;
     using RetryCallback = std::function<void(uint64_t flowId, WCacheTierType cacheTier)>;
     using ScheduleEvictCallback = std::function<void(WCacheTierType cacheTier)>;
     using SubmitMetaEventBatchCallback = std::function<void(const UbsIoMetaEventBatchPtr &batch)>;
     using PublishIndexCallback = std::function<BResult(uint16_t, const Key &, const WCacheSliceRefPtr &)>;
 
     BResult Init(const ExecutorServicePtr evictService[MAX_WCACHE_TIER], const RCacheManagerPtr rCacheManager,
-        bool isRecover);
+                 bool isRecover);
     void Exit();
 
     void RegOp(GetLocDiskStatus getLocDiskStatus, CheckLocRole locRole, const GetGlobEvictOffset evictOffset,
-        RecordMetaDeleteEventCallback recordMetaDeleteEventCallback, const RetryCallback retryCallback,
-        SubmitMetaEventBatchCallback submitMetaEventBatchCallback,
-        ScheduleEvictCallback scheduleEvictCallback = nullptr, PublishIndexCallback publishIndexCallback = nullptr);
+               RecordMetaDeleteEventCallback recordMetaDeleteEventCallback, const RetryCallback retryCallback,
+               SubmitMetaEventBatchCallback submitMetaEventBatchCallback,
+               ScheduleEvictCallback scheduleEvictCallback = nullptr,
+               PublishIndexCallback publishIndexCallback = nullptr);
 
     static void GetCacheResource(uint64_t &memCap, uint64_t &memUsed, uint64_t &diskCap, uint64_t &diskUsed);
 
     BResult GetWCacheSlice(const SliceKey &sliceKey, WCacheSlicePtr &slice);
 
     BResult Put(const Key &key, const WCacheSlicePtr &srcSlice, const SliceReader &sliceReader,
-        WCacheSliceRefPtr &destSliceRef, CacheAttr &attr);
+                WCacheSliceRefPtr &destSliceRef, CacheAttr &attr);
 
     BResult PutImpl(const Key &key, const WCacheSlicePtr &srcSlice, const SliceReader &sliceReader,
-        WCacheSliceRefPtr &destSliceRef, CacheAttr &attr);
+                    WCacheSliceRefPtr &destSliceRef, CacheAttr &attr);
 
     BResult Delete(const Key &key, const WCacheSliceRefPtr &sliceRef);
 
@@ -129,7 +136,7 @@ public:
     // The manager admits the batch under its map lock, before fault cleanup can fence this flow.
     bool BeginEvictBatch(WCacheTierType type);
     BResult EvictBatch(WCacheTierType type, uint32_t maxCount, uint32_t &evictedCount,
-        uint64_t maxSequence = NO_MAX_VALUE64);
+                       uint64_t maxSequence = NO_MAX_VALUE64);
     bool NeedEvict(WCacheTierType type);
     bool GetOldestEvictSequence(WCacheTierType type, uint64_t &sequence);
 
@@ -227,7 +234,7 @@ private:
     };
 
     void CompleteMemToDisk(const WCacheSliceRefPtr &sliceRef, const WCacheSlicePtr &oldSlice,
-        const WCacheSlicePtr &memoryMeta, const WCacheSlicePtr &diskMeta);
+                           const WCacheSlicePtr &memoryMeta, const WCacheSlicePtr &diskMeta);
     BResult PublishMemorySlice(const Key &key, const WCacheSliceRefPtr &sliceRef);
 
     // Legacy fault/retry paths may clear mEvictRef before this admitted batch exits.
@@ -243,22 +250,22 @@ private:
     };
 
     BResult EvictAllMemSliceToDisk(uint32_t maxCount = NO_MAX_VALUE32, uint32_t *evictedCount = nullptr,
-        uint64_t maxSequence = NO_MAX_VALUE64);
+                                   uint64_t maxSequence = NO_MAX_VALUE64);
     BResult EvictAllMemSliceWithoutDisk(uint32_t maxCount = NO_MAX_VALUE32, uint32_t *evictedCount = nullptr,
-        uint64_t maxSequence = NO_MAX_VALUE64);
+                                        uint64_t maxSequence = NO_MAX_VALUE64);
     BResult EvictAllDiskSliceToUnderFs(uint32_t maxCount = NO_MAX_VALUE32, uint32_t *evictedCount = nullptr,
-        uint64_t maxSequence = NO_MAX_VALUE64);
+                                       uint64_t maxSequence = NO_MAX_VALUE64);
 
     BResult EvictFromMemToDisk(WCacheSliceRefPtr sliceRef, bool isFront = false,
-        const UbsIoMetaEventBatchPtr &batch = nullptr);
+                               const UbsIoMetaEventBatchPtr &batch = nullptr);
     BResult EvictFromMemToDiscard(WCacheSliceRefPtr sliceRef, const UbsIoMetaEventBatchPtr &batch = nullptr);
     BResult EvictFromMemToUnderFs(WCacheSliceRefPtr sliceRef, const UbsIoMetaEventBatchPtr &batch = nullptr);
     BResult EvictFromDiskToUnderFs(WCacheSliceRefPtr sliceRef, bool isMaster, bool isFront = false,
-        const UbsIoMetaEventBatchPtr &batch = nullptr);
+                                   const UbsIoMetaEventBatchPtr &batch = nullptr);
 
     BResult EvictFromMemToDiskImpl(WCacheSliceRefPtr sliceRef, bool isFront);
     BResult EvictFromDiskToUnderFsImpl(WCacheSliceRefPtr sliceRef, bool isMaster, bool isFront,
-        const UbsIoMetaEventBatchPtr &batch = nullptr);
+                                       const UbsIoMetaEventBatchPtr &batch = nullptr);
 
     BResult EvictSlice(WCacheSliceRefPtr &sliceRef);
     void FreeRCacheResource(bool &isRCache, WCacheSlicePtr &slice);
@@ -286,7 +293,7 @@ private:
     BResult EvictMemoryTombstone(WCacheSliceRefPtr &sliceRef);
 
     BResult PutByPass(const Key &key, const WCacheSlicePtr &srcSlice, const SliceReader &sliceReader,
-        WCacheSliceRefPtr &destSliceRef, CacheAttr &attr);
+                      WCacheSliceRefPtr &destSliceRef, CacheAttr &attr);
 
     BResult StartEvictSlice(WCacheSliceRefPtr &destSliceRef, RealIoStrategy ioStrategy);
     bool IsOwnDiskNormal();
@@ -301,14 +308,14 @@ private:
     uint64_t mPtv;
     uint16_t mDiskId;
     bool mIsDegrade;
-    bool mIsMaster{ true };
-    std::atomic<bool> mIsNormal { true };
-    std::atomic<WCacheAccessState> mAccessState { WCacheAccessState::READ_WRITE };
-    std::atomic<bool> mStandaloneFault { false };
-    std::atomic<bool> mIsForced { false };
-    bool mUfsEnable{ false };
-    bool mHasDiskCache{ true };
-    bool mDirectUnderFs{ false };
+    bool mIsMaster{true};
+    std::atomic<bool> mIsNormal{true};
+    std::atomic<WCacheAccessState> mAccessState{WCacheAccessState::READ_WRITE};
+    std::atomic<bool> mStandaloneFault{false};
+    std::atomic<bool> mIsForced{false};
+    bool mUfsEnable{false};
+    bool mHasDiskCache{true};
+    bool mDirectUnderFs{false};
 
     RecordMetaDeleteEventCallback mRecordMetaDeleteEventCallback;
     RetryCallback mRetryCallback;
@@ -323,22 +330,21 @@ private:
     ExecutorServicePtr mEvictService[MAX_WCACHE_TIER];
     std::atomic<bool> mEvictRef[MAX_WCACHE_TIER]{};
 
-    GetLocDiskStatus mGetLocDiskStatus{ nullptr };
-    CheckLocRole mLocRole{ nullptr };
-    GetGlobEvictOffset mGlobEvictOffset{ nullptr };
+    GetLocDiskStatus mGetLocDiskStatus{nullptr};
+    CheckLocRole mLocRole{nullptr};
+    GetGlobEvictOffset mGlobEvictOffset{nullptr};
 
     RCacheManagerPtr mRCacheManager;
     UfsHelperPtr mUnderFs;
 
     // Put admission through publication and queue progress; background eviction does not change this count.
-    std::atomic<uint64_t> mOnFlyRef{ 0 };
+    std::atomic<uint64_t> mOnFlyRef{0};
     // Admitted global batches, including failure cleanup; queued retries hold no count.
     std::atomic<uint64_t> mEvictOnFlyRef[MAX_WCACHE_TIER]{};
 
     DEFINE_REF_COUNT_VARIABLE;
 };
-}
-}
-
+} // namespace bio
+} // namespace ock
 
 #endif // BOOSTIO_WCACHE_H

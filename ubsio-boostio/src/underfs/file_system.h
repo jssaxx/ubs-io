@@ -16,8 +16,28 @@
 #include <string>
 #include <unordered_map>
 
+#include "bio_c.h"
 #include "bio_err.h"
 #include "bio_ref.h"
+
+#ifndef UBSIO_KV_OBJECT_METADATA_DEFINED
+#define UBSIO_KV_OBJECT_METADATA_DEFINED
+typedef struct {
+    uint64_t size;
+    uint32_t sessionLen;
+    char sessionId[UBSIO_KV_MAX_SESSION_BYTES];
+    int32_t result;
+} UbsioKvObjectStat;
+
+typedef struct {
+    const char *key;
+    const void *value;
+    uint64_t size;
+    const char *sessionId;
+    uint32_t sessionLen;
+    int32_t result;
+} UbsioKvObjectPut;
+#endif
 
 namespace ock {
 namespace bio {
@@ -37,8 +57,7 @@ public:
 
     virtual BResult Get(const char *key, char *value, const size_t len, const uint64_t off) = 0;
 
-    virtual BResult GetWithRealLen(const char *key, char *value, const size_t len, const uint64_t off,
-        size_t &realLen)
+    virtual BResult GetWithRealLen(const char *key, char *value, const size_t len, const uint64_t off, size_t &realLen)
     {
         BResult ret = Get(key, value, len, off);
         realLen = ret == BIO_OK ? len : 0;
@@ -57,9 +76,27 @@ public:
 
     virtual BResult List(const char *prefix, std::unordered_map<std::string, ObjStat> &objStat) = 0;
 
+    virtual BResult PutWithSession(const UbsioKvObjectPut &request)
+    {
+        if (request.size > SIZE_MAX) {
+            return BIO_INVALID_PARAM;
+        }
+        return Put(request.key, static_cast<const char *>(request.value), static_cast<size_t>(request.size));
+    }
+
+    virtual BResult StatWithSession(const char *key, UbsioKvObjectStat &info)
+    {
+        ObjStat status{};
+        info = {};
+        const BResult ret = Stat(key, status);
+        info.result = ret;
+        info.size = status.size;
+        return ret;
+    }
+
 protected:
-    bool mInited{ false };
+    bool mInited{false};
 };
-}
-}
+} // namespace bio
+} // namespace ock
 #endif // BOOSTIO_FILESYSTEM_H

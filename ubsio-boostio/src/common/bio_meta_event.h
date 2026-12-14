@@ -20,7 +20,8 @@
 
 namespace ock {
 namespace bio {
-enum UbsIoMetaEventType : uint8_t {
+enum UbsIoMetaEventType : uint8_t
+{
     UBSIO_META_RECOVER = 0,
     UBSIO_META_DELETE = 1,
 };
@@ -31,7 +32,7 @@ struct UbsIoMetaEvent {
 };
 
 using UbsIoMetaEventCallback = std::function<void(const std::vector<UbsIoMetaEvent> &events)>;
-}
-}
+} // namespace bio
+} // namespace ock
 
 #endif // BOOSTIO_BIO_META_EVENT_H

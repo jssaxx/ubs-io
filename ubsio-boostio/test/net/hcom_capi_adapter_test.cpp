@@ -21,8 +21,8 @@ HcomApi &HcomApi::Instance()
     static HcomApi api;
     return api;
 }
-}
-}
+} // namespace bio
+} // namespace ock
 using namespace ock::bio;
 
 namespace {
@@ -42,7 +42,7 @@ void Require(bool condition, const char *message)
         std::_Exit(EXIT_FAILURE);
     }
 }
-}
+} // namespace
 
 int main()
 {
@@ -100,8 +100,8 @@ int main()
     }
     Require(references == 0 && contextFrees == 1, "release channels and cloned context");
 
-    api.ubs_hcom_channel_call = [](ubs_hcom_channel ch, ubs_hcom_channel_request req,
-        ubs_hcom_channel_response *rsp, ubs_hcom_channel_callback *cb) -> int {
+    api.ubs_hcom_channel_call = [](ubs_hcom_channel ch, ubs_hcom_channel_request req, ubs_hcom_channel_response *rsp,
+                                   ubs_hcom_channel_callback *cb) -> int {
         Require(ch == CHANNEL && req.key == 0, "call channel handle and default key");
         if (cb != nullptr) {
             pending = *cb; // completion happens after the caller's stack frame
@@ -128,20 +128,26 @@ int main()
     pending.cb(pending.arg, BORROWED_CONTEXT);
     Require(*token == 1 && token.use_count() == 1, "invoke and release deferred callback");
 
-    api.ubs_hcom_channel_call = [](ubs_hcom_channel, ubs_hcom_channel_request,
-        ubs_hcom_channel_response *, ubs_hcom_channel_callback *) { return TRANSPORT_TIMEOUT; };
+    api.ubs_hcom_channel_call = [](ubs_hcom_channel, ubs_hcom_channel_request, ubs_hcom_channel_response *,
+                                   ubs_hcom_channel_callback *) {
+        return TRANSPORT_TIMEOUT;
+    };
     {
-        NetCallback cb = [token](ServiceContext &) { Require(false, "unexpected callback after submission failure"); };
+        NetCallback cb = [token](ServiceContext &) {
+            Require(false, "unexpected callback after submission failure");
+        };
         Require(ch->Call(req, rsp, cb) == TRANSPORT_TIMEOUT, "propagate submission failure");
     }
     Require(token.use_count() == 1, "release callback after submission failure");
-    api.ubs_hcom_channel_call = [](ubs_hcom_channel, ubs_hcom_channel_request,
-        ubs_hcom_channel_response *, ubs_hcom_channel_callback *cb) -> int {
+    api.ubs_hcom_channel_call = [](ubs_hcom_channel, ubs_hcom_channel_request, ubs_hcom_channel_response *,
+                                   ubs_hcom_channel_callback *cb) -> int {
         cb->cb(cb->arg, BORROWED_CONTEXT);
         return BIO_OK;
     };
     {
-        NetCallback cb = [token](ServiceContext &) { ++*token; };
+        NetCallback cb = [token](ServiceContext &) {
+            ++*token;
+        };
         Require(ch->Call(req, rsp, cb) == BIO_OK, "submit immediate callback");
     }
     Require(*token == 2 && token.use_count() == 1, "invoke and release immediate callback");
@@ -149,9 +155,9 @@ int main()
     Require(weak.expired(), "release all callback captures");
 
     api.ubs_hcom_channel_reply = [](ubs_hcom_channel, ubs_hcom_channel_request request,
-        ubs_hcom_channel_reply_context ctx, ubs_hcom_channel_callback *cb) -> int {
+                                    ubs_hcom_channel_reply_context ctx, ubs_hcom_channel_callback *cb) -> int {
         Require(request.opcode == BUSINESS_ERROR && ctx.errorCode == BUSINESS_ERROR && cb == nullptr,
-            "reply preserves opcode and business error without callback");
+                "reply preserves opcode and business error without callback");
         return BIO_OK;
     };
     req.opcode = BUSINESS_ERROR;

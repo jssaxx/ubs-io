@@ -10,15 +10,15 @@
  * See the Mulan PSL v2 for more details.
  */
 
+#include "dl_biosdk_api.h"
+#include <dlfcn.h>
 #include <stdint.h>
 #include <cstdio>
-#include <string>
-#include <dlfcn.h>
-#include <iostream>
 #include <cstring>
-#include "ubsio_kvc_log.h"
+#include <iostream>
+#include <string>
 #include "ubsio_kvc_def.h"
-#include "dl_biosdk_api.h"
+#include "ubsio_kvc_log.h"
 
 namespace {
 constexpr int32_t KVC_NO_DEVICE_ID = -1;
@@ -29,20 +29,18 @@ uint32_t GetStandaloneDeviceId(int32_t devId)
     return devId == KVC_NO_DEVICE_ID ? DEFAULT_STANDALONE_DEVICE_ID : static_cast<uint32_t>(devId);
 }
 
-}
+} // namespace
 
 namespace ock {
 namespace ubsio {
 
 namespace {
-constexpr LogLevel BIO_TO_KVC_LOG_LEVEL[BIO_LOG_LEVEL_BUTT] = {
-    DEBUG_LEVEL, DEBUG_LEVEL, INFO_LEVEL, WARN_LEVEL, ERROR_LEVEL
-};
+constexpr LogLevel BIO_TO_KVC_LOG_LEVEL[BIO_LOG_LEVEL_BUTT] = {DEBUG_LEVEL, DEBUG_LEVEL, INFO_LEVEL, WARN_LEVEL,
+                                                               ERROR_LEVEL};
 
 inline bool IsBioLogLevelValid(int32_t level)
 {
-    return level >= static_cast<int32_t>(BIO_LOG_LEVEL_TRACE) &&
-        level < static_cast<int32_t>(BIO_LOG_LEVEL_BUTT);
+    return level >= static_cast<int32_t>(BIO_LOG_LEVEL_TRACE) && level < static_cast<int32_t>(BIO_LOG_LEVEL_BUTT);
 }
 
 void SetKvcLogLevel(LogLevel level)
@@ -70,7 +68,7 @@ void SyncKvcLogLevel()
     }
     SetKvcLogLevel(BIO_TO_KVC_LOG_LEVEL[static_cast<size_t>(levelIndex)]);
 }
-}
+} // namespace
 
 bool DlBioSdkApi::gLoaded = false;
 std::mutex DlBioSdkApi::gMutex;
@@ -128,9 +126,8 @@ int32_t DlBioSdkApi::LoadLibrary()
     DL_LOAD_SYM(pBioBatchGetFree, BioBatchFreeFunc, bioSdkHandle, "BioBatchGetFree");
     DL_LOAD_SYM(pBioDelete, BioDeleteFunc, bioSdkHandle, "BioDelete");
     DL_LOAD_SYM(pBioRegisterMetaEventCallback, BioRegisterMetaEventCallbackFunc, bioSdkHandle,
-        "BioRegisterMetaEventCallback");
-    DL_LOAD_SYM(pBioShowLocalCacheResource, BioShowLocalCacheResourceFunc, bioSdkHandle,
-        "BioShowLocalCacheResource");
+                "BioRegisterMetaEventCallback");
+    DL_LOAD_SYM(pBioShowLocalCacheResource, BioShowLocalCacheResourceFunc, bioSdkHandle, "BioShowLocalCacheResource");
     DL_LOAD_SYM(pBioScanKey, BioScanKeyFunc, bioSdkHandle, "BioScanKey");
     DL_LOAD_SYM(pBioFreeScanKeyResult, BioFreeScanKeyResultFunc, bioSdkHandle, "BioFreeScanKeyResult");
 
@@ -240,7 +237,7 @@ int32_t DlBioSdkApi::KvBioInit()
     uint64_t tenantId = 1;
     AffinityStrategy affinity = LOCAL_AFFINITY;
     WriteStrategy strategy = WRITE_BACK;
-    ret = CreateCache({ tenantId, affinity, strategy });
+    ret = CreateCache({tenantId, affinity, strategy});
     if (ret == RET_CACHE_EXISTS) {
         LOG_INFO("boostio cache already exist");
     } else if (ret != RET_CACHE_OK) {
@@ -254,5 +251,5 @@ int32_t DlBioSdkApi::KvBioInit()
     return 0;
 }
 
-}  // namespace ubsio
-}  // namespace ock
+} // namespace ubsio
+} // namespace ock

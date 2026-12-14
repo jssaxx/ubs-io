@@ -13,17 +13,17 @@
 #ifndef MIRROR_SERVER_H
 #define MIRROR_SERVER_H
 
-#include <utility>
 #include <sys/mman.h>
-#include "bio_ref.h"
-#include "bio_err.h"
-#include "net_engine.h"
-#include "net_common.h"
+#include <utility>
 #include "bio.h"
-#include "message.h"
+#include "bio_err.h"
+#include "bio_ref.h"
 #include "cache.h"
 #include "cache_slice_operator.h"
+#include "message.h"
 #include "message_op.h"
+#include "net_common.h"
+#include "net_engine.h"
 
 namespace ock {
 namespace bio {
@@ -35,15 +35,15 @@ struct MemFreeHolder {
     uint64_t clientId;
 };
 
-struct  MemFreeHolderHash {
-    size_t operator()(const MemFreeHolder& holder) const
+struct MemFreeHolderHash {
+    size_t operator()(const MemFreeHolder &holder) const
     {
         return std::hash<uint64_t>()(static_cast<uint64_t>(holder.nodeId)) ^ std::hash<uint64_t>()(holder.clientId);
     }
 };
 
 struct MemFreeHolderEqual {
-    bool operator()(const MemFreeHolder& holder1, const MemFreeHolder& holder2) const
+    bool operator()(const MemFreeHolder &holder1, const MemFreeHolder &holder2) const
     {
         return (holder1.nodeId == holder2.nodeId) && (holder1.clientId == holder2.clientId);
     }
@@ -56,7 +56,12 @@ struct DataMsgMemItem {
     uint8_t *address;
     DataMsgMemItem() : memFd(-1), offset(0), length(0), address(nullptr) {}
     DataMsgMemItem(int32_t fd, uint64_t off, uint64_t len, uint8_t *addr)
-        : memFd(fd), offset(off), length(len), address(addr) {}
+        : memFd(fd),
+          offset(off),
+          length(len),
+          address(addr)
+    {
+    }
 };
 
 class MirrorServer;
@@ -104,33 +109,39 @@ public:
     BResult GetConvergence(GetRequest &req, GetResponse &rsp);
     BResult BatchGetConvergence(BatchGetRequest &req, BatchGetResponse &rsp);
     BResult BatchGetConvergenceParallel(BatchGetRequest &req, BatchGetResponse &rsp);
-    BResult BatchStatConvergence(const char **keys, ObjLocation *locations, uint32_t count, BatchObjStat *stats);
+    BResult BatchStatConvergence(const char **keys, ObjLocation *locations, uint32_t count, BatchObjStat *stats,
+                                 char *const *sessions = nullptr);
     BResult BatchExistStandalone(const char **keys, ObjLocation *locations, uint32_t count, bool *results);
     BResult BatchExistConvergence(BatchExistRequest &req, BatchExistResponse &rsp);
     BResult ParseKeyAddr(const Key &key, uint16_t ptId, BatchKeyAddrInfo *info);
     BResult Get(GetRequest &req, GetResponse &rsp, ServiceContext &netCtx);
     BResult BatchSingleGet(GetKeyInfo &keyInfo, uint64_t &realLen, BatchGetRequest *req,
-        BdmCopyBatchContext *bdmBatch = nullptr, BResult *keyResult = nullptr);
+                           BdmCopyBatchContext *bdmBatch = nullptr, BResult *keyResult = nullptr);
     BResult PrepareBatchGetEntries(BatchGetRequest *req, std::vector<uint64_t> &realLengths,
-        std::vector<int32_t> &results, BdmCopyBatchContext &bdmBatch);
+                                   std::vector<int32_t> &results, BdmCopyBatchContext &bdmBatch);
     BResult PrepareStandaloneBatchGetEntries(BatchGetRequest &req, BdmCopyBatchContext &bdmBatch);
     BResult DispatchBatchGetEntries(BatchGetRequest *req, std::vector<uint64_t> &realLengths,
-        std::vector<int32_t> &results, BdmCopyBatchContext &bdmBatch);
+                                    std::vector<int32_t> &results, BdmCopyBatchContext &bdmBatch);
     BResult DispatchUnderFsBatchGetEntries(BatchGetRequest &req, const std::vector<uint32_t> &missIndices);
     void GetUnderFsBatchEntry(GetKeyInfo &keyInfo);
     void GetUnderFsBatchEntryWithScratch(GetKeyInfo &keyInfo, const std::function<void()> &complete);
     RCacheSlicePtr MakeUnderFsBatchGetSlice(const GetKeyInfo &keyInfo, uintptr_t address);
     BResult ReadUnderFsBatchEntry(GetKeyInfo &keyInfo, const RCacheSlicePtr &sliceP);
+    struct BatchStatContext {
+        std::vector<uint32_t> missIndices;
+        char *const *sessions;
+    };
     void PrepareBatchStatEntry(const char *key, const ObjLocation &location, BatchObjStat &stat, uint32_t index,
-        std::vector<uint32_t> &missIndices);
-    void FillBatchStatResult(const char *key, BResult result, const CacheObjStat &cacheStat, BatchObjStat &stat);
+                               BatchStatContext &context);
+    void FillBatchStatResult(const char *key, BResult result, const CacheObjStat &cacheStat, BatchObjStat &stat,
+                             char *session);
     BResult DispatchUnderFsBatchStatEntries(const char **keys, BatchObjStat *stats,
-        const std::vector<uint32_t> &missIndices);
-    void GetUnderFsBatchStatEntry(const char *key, BatchObjStat &stat);
+                                            const std::vector<uint32_t> &missIndices, char *const *sessions);
+    void GetUnderFsBatchStatEntry(const char *key, BatchObjStat &stat, char *session);
     void PrepareBatchExistEntries(const char **keys, ObjLocation *locations, uint32_t count, bool *results,
-        std::vector<uint32_t> &missIndices);
+                                  std::vector<uint32_t> &missIndices);
     BResult DispatchUnderFsBatchExistEntries(const char **keys, bool *results,
-        const std::vector<uint32_t> &missIndices);
+                                             const std::vector<uint32_t> &missIndices);
     BResult Delete(DeleteRequest &req);
     BResult AddDisk(AddDiskRequest &req);
     BResult AddDiskImpl(AddDiskRequest &req);
@@ -159,12 +170,12 @@ public:
 
     BResult ReaderRemote(const SlicePtr &from, const SlicePtr &to, PutRequest &req, ServiceContext &netCtx);
     BResult WriterParseMrInfo(const SlicePtr &from, const SlicePtr &to, std::vector<NetMrInfo> &rMrVec,
-        std::vector<NetMrInfo> &lMrVec, uint32_t rKey, bool &isAlloc);
+                              std::vector<NetMrInfo> &lMrVec, uint32_t rKey, bool &isAlloc);
     BResult WriterLocalDiffProcess(bool &isAlloc, std::vector<NetMrInfo> &lMrVec, GetResponse &rsp, GetRequest &req);
     BResult WriterRemote(bool isAlloc, std::vector<NetMrInfo> &lMrVec, std::vector<NetMrInfo> &rMrVec,
-        ServiceContext &netCtx, GetRequest &req);
-    BResult BatchSingleWriterRemote(bool isAlloc, std::vector<NetMrInfo> &lMrVec,
-                                    std::vector<NetMrInfo> &rMrVec, BatchGetRequest *req);
+                         ServiceContext &netCtx, GetRequest &req);
+    BResult BatchSingleWriterRemote(bool isAlloc, std::vector<NetMrInfo> &lMrVec, std::vector<NetMrInfo> &rMrVec,
+                                    BatchGetRequest *req);
     TraceDatabase GetTraceData();
 
     int32_t MirrorServerShmInit(ServiceContext &ctx, ShmInitRequest *req);
@@ -245,14 +256,14 @@ public:
         std::lock_guard<std::mutex> lock(mDataMsgMemLock);
         auto iter = mDataMsgMemMgr.find(holder);
         if (iter == mDataMsgMemMgr.end()) {
-            LOG_ERROR("Data message memory pool not found, holder:" << holder << ", offset:" << offset <<
-                                                                    ", length:" << length << ".");
+            LOG_ERROR("Data message memory pool not found, holder:" << holder << ", offset:" << offset
+                                                                    << ", length:" << length << ".");
             return 0;
         }
         if (UNLIKELY(length == 0 || offset > iter->second.length || length > iter->second.length - offset)) {
-            LOG_ERROR("Data message memory address invalid, holder:" << holder << ", offset:" << offset <<
-                                                                     ", length:" << length << ", pool length:" <<
-                                                                     iter->second.length << ".");
+            LOG_ERROR("Data message memory address invalid, holder:" << holder << ", offset:" << offset
+                                                                     << ", length:" << length
+                                                                     << ", pool length:" << iter->second.length << ".");
             return 0;
         }
         return reinterpret_cast<uint64_t>(reinterpret_cast<uintptr_t>(iter->second.address + offset));
@@ -267,9 +278,9 @@ private:
     BResult GetEvictOffset(GetEvictRequest &req, uint64_t &flowOffset);
     BResult ReaderLocal(const SlicePtr &from, const SlicePtr &to, PutRequest &req);
     BResult ReaderRemoteEquals(PutRequest &req, std::vector<NetMrInfo> &lMrVec, std::vector<NetMrInfo> &rMrVec,
-        ServiceContext &netCtx);
+                               ServiceContext &netCtx);
     BResult ReaderRemoteNotEquals(PutRequest &req, std::vector<NetMrInfo> &lMrVec, std::vector<NetMrInfo> &rMrVec,
-        ServiceContext &netCtx);
+                                  ServiceContext &netCtx);
 
     void InitGetResponse(GetResponse &rsp);
     BResult WriterLocalSameProcess(const SlicePtr &from, const SlicePtr &to, uint32_t rKey);
@@ -280,7 +291,7 @@ private:
     BResult InitializeBatchGetExecutors();
     BResult InitializeUnderFsExecutor();
 
-    uint64_t mflowNum { 0 };
+    uint64_t mflowNum{0};
     ReadWriteLock flowNumLock;
     bool mStarted = false;
     std::mutex mStartLock;
@@ -291,17 +302,17 @@ private:
     std::unordered_map<pid_t, DataMsgMemItem> mDataMsgMemMgr;
 
     ReadWriteLock mLock;
-    std::unordered_map<MemFreeHolder, std::vector<std::vector<NetMrInfo>>, MemFreeHolderHash,
-        MemFreeHolderEqual> mHolders;
+    std::unordered_map<MemFreeHolder, std::vector<std::vector<NetMrInfo>>, MemFreeHolderHash, MemFreeHolderEqual>
+        mHolders;
     ReadWriteLock mLockList;
-    std::unordered_map<MemFreeHolder, std::vector<std::vector<NetMrInfo>>, MemFreeHolderHash,
-        MemFreeHolderEqual> mHoldersList;
+    std::unordered_map<MemFreeHolder, std::vector<std::vector<NetMrInfo>>, MemFreeHolderHash, MemFreeHolderEqual>
+        mHoldersList;
 
-    ExecutorServicePtr mBatchGetExecutor{ nullptr };
-    ExecutorServicePtr mUnderFsExecutor{ nullptr };
+    ExecutorServicePtr mBatchGetExecutor{nullptr};
+    ExecutorServicePtr mUnderFsExecutor{nullptr};
     BioConfigPtr mBioConfig;
     DEFINE_REF_COUNT_VARIABLE
 };
-}
-}
+} // namespace bio
+} // namespace ock
 #endif

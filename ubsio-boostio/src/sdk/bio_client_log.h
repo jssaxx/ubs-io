@@ -13,19 +13,17 @@
 #ifndef BIO_CLIENT_LOG_H
 #define BIO_CLIENT_LOG_H
 
-#include <cstdio>
-#include <cstdint>
-#include <iostream>
-#include <sstream>
 #include <sys/time.h>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
 #include <iostream>
 #include <sstream>
 #include <string>
 #include <thread>
-#include <cstdlib>
+#include "bio_file_util.h"
 #include "bio_log.h"
 #include "bio_tracepoint_helper.h"
-#include "bio_file_util.h"
 
 namespace ock {
 namespace bio {
@@ -34,7 +32,8 @@ constexpr uint32_t SDK_LOG_DIR_MODE = S_IRWXU | S_IRGRP | S_IXGRP;
 
 class BioClientLog {
 public:
-    enum class Level {
+    enum class Level
+    {
         LOG_LEVEL_TRACE = 0,
         LOG_LEVEL_DEBUG = 1,
         LOG_LEVEL_INFO = 2,
@@ -92,7 +91,9 @@ public:
             }
         }
         if (mUseSpdlog) {
-            auto logFunc = [](int level, const char *message) { Logger::gInstance->Log(level, message); };
+            auto logFunc = [](int level, const char *message) {
+                Logger::gInstance->Log(level, message);
+            };
             func = logFunc;
         } else {
             func = nullptr;
@@ -117,13 +118,12 @@ public:
         if (func != nullptr) {
             func(level, oss.str().c_str());
         } else {
-            struct timeval tv {};
+            struct timeval tv {
+            };
             char strTime[24];
             const char *levelName = "unknown";
-            if (level >= static_cast<int>(Level::LOG_LEVEL_TRACE) &&
-                level < static_cast<int>(Level::LOG_LEVEL_BUTT)) {
-                levelName = spdlog::level::to_string_view(
-                    static_cast<spdlog::level::level_enum>(level)).data();
+            if (level >= static_cast<int>(Level::LOG_LEVEL_TRACE) && level < static_cast<int>(Level::LOG_LEVEL_BUTT)) {
+                levelName = spdlog::level::to_string_view(static_cast<spdlog::level::level_enum>(level)).data();
             }
             gettimeofday(&tv, nullptr);
             strftime(strTime, sizeof strTime, "%Y-%m-%d %H:%M:%S.", localtime(&tv.tv_sec));
@@ -143,7 +143,7 @@ public:
 
     static BioClientLog *Instance()
     {
-        static auto *instance = new (std::nothrow)BioClientLog();
+        static auto *instance = new (std::nothrow) BioClientLog();
         return instance;
     }
 
@@ -177,6 +177,6 @@ private:
 #define CLIENT_LOG_WARN_LIMIT(args) BIO_LOG_LIMIT_IF(true, CLIENT_LOG_WARN(args))
 #define CLIENT_LOG_WARN_LIMIT_IF(condition, args) BIO_LOG_LIMIT_IF(condition, CLIENT_LOG_WARN(args))
 #define CLIENT_LOG_ERROR_LIMIT_IF(condition, args) BIO_LOG_LIMIT_IF(condition, CLIENT_LOG_ERROR(args))
-}
-}
+} // namespace bio
+} // namespace ock
 #endif

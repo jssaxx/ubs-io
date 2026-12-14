@@ -73,7 +73,7 @@ int ObserveTemporaryCleanup(const char *path) noexcept
     ++unlinkAttempts;
     return static_cast<int>(syscall(SYS_unlinkat, AT_FDCWD, path, 0));
 }
-}
+} // namespace local_system_test
 
 using namespace ock::bio;
 using namespace local_system_test;
@@ -204,9 +204,7 @@ TEST_F(TestLocalEviction, stop_waits_for_synchronous_file_access_before_releasin
     MOCKER(pread).stubs().will(invoke(BlockingRead));
     char value[5]{};
     BResult result = BIO_ERR;
-    std::thread caller([&]() {
-        result = system.Get("key", value, sizeof(value), 0);
-    });
+    std::thread caller([&]() { result = system.Get("key", value, sizeof(value), 0); });
     {
         std::unique_lock<std::mutex> lock(gate.mutex);
         EXPECT_TRUE(gate.wakeup.wait_for(lock, std::chrono::seconds(5), [&]() { return gate.entered; }));
@@ -447,7 +445,10 @@ TEST_F(TestLocalEviction, open_reader_keeps_the_selected_file_contents)
     ASSERT_GE(fd, 0);
     struct CloseReader {
         int fd;
-        ~CloseReader() { close(fd); }
+        ~CloseReader()
+        {
+            close(fd);
+        }
     } reader{fd};
     SetEvictionTarget(1);
     ASSERT_EQ(system.CheckAndEvict(), BIO_OK);
@@ -591,7 +592,8 @@ TEST_F(TestLocalEviction, aligned_512_byte_io_preserves_value_offsets_and_recove
     EXPECT_EQ(Usage().reservedBytes, 0U);
     std::string path;
     ASSERT_EQ(system.BuildFilePath("aligned", path), BIO_OK);
-    struct stat status{};
+    struct stat status {
+    };
     ASSERT_EQ(stat(path.c_str(), &status), 0);
     EXPECT_EQ(status.st_size, FileBytes("aligned", expected.size()));
     ASSERT_EQ(system.Get("aligned", data, 512, 512), BIO_OK);
@@ -800,4 +802,4 @@ TEST_F(TestLocalEviction, hash_failure_preserves_files_and_capacity_accounting)
     EXPECT_EQ(value, 'a');
 }
 
-}
+} // namespace

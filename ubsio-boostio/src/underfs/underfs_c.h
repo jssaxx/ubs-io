@@ -26,12 +26,12 @@ typedef struct {
     const char *cluster;
     const char *user;
     const char *poolName;
-}CephConfig;
+} CephConfig;
 
 typedef struct {
     const char *nameNode;
     const char *workingPath;
-}HdfsConfig;
+} HdfsConfig;
 
 typedef struct {
     const char *rootPath;
@@ -39,16 +39,17 @@ typedef struct {
     uint32_t deviceCount;
     const char *evictionPolicy;
     uint32_t checkIntervalSeconds;
-}LocalConfig;
+} LocalConfig;
 
 typedef struct {
     const char *underFsType;
     CephConfig cephConfig;
     HdfsConfig hdfsConfig;
     LocalConfig localConfig;
-}UnderFsConfigInfo;
+} UnderFsConfigInfo;
 
-typedef enum {
+typedef enum
+{
     UFS_LOCAL_META_DELETE = 1,
 } UfsLocalMetaEventType;
 
@@ -67,6 +68,10 @@ typedef void (*UfsLocalMetaEventCallback)(void *context, UfsLocalMetaEventType t
 int32_t UfsInit();
 
 void UfsStop();
+
+int32_t UfsPutWithSession(const UbsioKvObjectPut *request);
+
+int32_t UfsStatWithSession(const char *key, UbsioKvObjectStat *info);
 
 int32_t UfsPut(const char *key, char *value, size_t len, size_t capacity);
 
@@ -91,7 +96,6 @@ int32_t UfsResolveFilePath(const char *key, uint32_t slot, char *path, size_t ca
 int32_t UfsScanLocalKeys(UfsLocalKeyInfo **items, uint64_t *count);
 
 int32_t UfsGetStorageMetrics(UfsStorageMetrics *metrics);
-
 
 #ifdef __cplusplus
 }

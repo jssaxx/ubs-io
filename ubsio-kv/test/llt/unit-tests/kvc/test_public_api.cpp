@@ -300,7 +300,7 @@ TEST_F(KvTest, PublicApiMapsBioFailures)
     EXPECT_FALSE(UbsioKvCacheExist("key", 0));
     EXPECT_EQ(UbsioKvCacheGetLength("key", &length, 0), UBSIO_KVC_ERR);
 }
-}
+} // namespace
 
 extern "C" void FakeBioSetUnderFsType(BioUnderFsType type);
 
@@ -319,4 +319,25 @@ TEST_F(KvTest, InitInfoReportsLocalNdsAndSlot)
     EXPECT_EQ(info.underFsType, UBSIO_UNDERFS_LOCAL);
     EXPECT_EQ(info.slot, slot);
     EXPECT_EQ(info.ndsEnable, 1U);
+}
+
+TEST_F(KvTest, PutValidatesSessionOnlyForSharedUnderFs)
+{
+    StartOperationExecutor();
+    ASSERT_EQ(DlBioSdkApi::KvBioInit(), UBSIO_KVC_OK);
+    const char *key = "key";
+    char value[] = "v";
+    void *buffer = value;
+    size_t length = 1;
+    int result = UBSIO_KVC_ERR;
+    const std::string longSession(UBSIO_KV_MAX_SESSION_BYTES + 1, 's');
+    const char *session = longSession.c_str();
+
+    FakeBioSetUnderFsType(BIO_UNDERFS_LOCAL);
+    EXPECT_EQ(UbsioKvCachePut(key, buffer, length, 0, session), UBSIO_KVC_OK);
+    EXPECT_EQ(UbsioKvCacheBatchPut(&key, 1, &buffer, &length, &result, 0, &session), UBSIO_KVC_OK);
+    EXPECT_EQ(result, UBSIO_KVC_OK);
+    FakeBioSetUnderFsType(BIO_UNDERFS_SHARED);
+    EXPECT_EQ(UbsioKvCachePut(key, buffer, length, 0, session), UBSIO_KVC_INVALID_PARAM);
+    EXPECT_EQ(UbsioKvCacheBatchPut(&key, 1, &buffer, &length, &result, 0, &session), UBSIO_KVC_INVALID_PARAM);
 }

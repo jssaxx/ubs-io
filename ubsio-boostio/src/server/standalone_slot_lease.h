@@ -53,15 +53,15 @@ private:
     void ResetLocalState();
 
 private:
-    int32_t mFd{ -1 };
-    uint32_t mSlotIndex{ UINT32_MAX };
-    int32_t mPid{ -1 };
-    uint64_t mPidStartTime{ 0 };
-    bool mInitializer{ false };
+    int32_t mFd{-1};
+    uint32_t mSlotIndex{UINT32_MAX};
+    int32_t mPid{-1};
+    uint64_t mPidStartTime{0};
+    bool mInitializer{false};
     std::string mShmName;
 };
 
-}
-}
+} // namespace bio
+} // namespace ock
 
 #endif // STANDALONE_SLOT_LEASE_H

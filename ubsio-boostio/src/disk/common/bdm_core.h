@@ -22,7 +22,7 @@ extern "C" {
 #define BDM_MAX_NUM (1024UL)
 #define BDM_NAME_LEN (128UL)
 #define BDM_SN_LEN (32UL)
-#define BDM_MIN_CHUNK_LENGTH (1048576UL) /* 1M */
+#define BDM_MIN_CHUNK_LENGTH (1048576UL)  /* 1M */
 #define BDM_MAX_CHUNK_LENGTH (16777216UL) /* 16M */
 #define BDM_ALIGN_SIZE (2097152UL)
 #define BDM_RESTORE_META_SIZE (2097152UL)
@@ -49,7 +49,8 @@ typedef struct {
     uint64_t maxChunkSize;
 } BdmCreatePara;
 
-typedef enum {
+typedef enum
+{
     BDM_CODE_OK = 0,
     BDM_CODE_ERR = -1,
     BDM_CODE_ERR_IO = 5,
@@ -64,19 +65,22 @@ typedef enum {
     BDM_CODE_METADATA_MISMATCH = -102,
 } BdmRetCode;
 
-typedef enum {
+typedef enum
+{
     BDM_DISK_STATE_NORMAL = 0,
     BDM_DISK_STATE_FAULT = 1,
     BDM_DISK_STATE_BUTT
 } BdmDiskState;
 
-typedef enum {
+typedef enum
+{
     BDM_IO_ENGINE_SYNC = 0,
     BDM_IO_ENGINE_IO_URING = 1,
     BDM_IO_ENGINE_BUTT
 } BdmIoEngine;
 
-typedef enum {
+typedef enum
+{
     BDM_URING_SQPOLL_AUTO = 0,
     BDM_URING_SQPOLL_REQUIRED = 1,
     BDM_URING_SQPOLL_DISABLED = 2,
@@ -146,7 +150,7 @@ int32_t BdmGetCapacity(uint32_t bdmId, uint64_t *totalCapacity, uint64_t *usedCa
 int32_t BdmResetScanPool(uint32_t bdmId);
 
 int32_t BdmGetNextUsedChunkId(uint32_t bdmId, uint64_t *chunkId, uint64_t *chunkSize, uint64_t *bucketId,
-    uint64_t *bucketOffset);
+                              uint64_t *bucketOffset);
 
 int32_t BdmInit(void);
 
@@ -167,15 +171,14 @@ int32_t BdmStart(DiskDevices *diskList, uint64_t chunkSize);
 int32_t BdmStartVirtual(DiskDevices *diskList, uint64_t chunkSize, uint32_t slotIndex, uint32_t slotCount);
 
 int32_t BdmCalculateVirtualRegion(uint64_t capacity, uint64_t chunkSize, uint32_t slotIndex, uint32_t slotCount,
-    uint64_t *regionOffset, uint64_t *regionLength);
+                                  uint64_t *regionOffset, uint64_t *regionLength);
 
 int32_t BdmUpdate(char *diskPath, uint64_t chunkSize, uint64_t diskCap);
 
 int32_t BdmAttachDisk(char *diskPath, uint64_t chunkSize, uint64_t diskCap, uint32_t *diskId,
-    uint64_t *virtualCapacity);
+                      uint64_t *virtualCapacity);
 
-int32_t BdmAttachDiskAt(char *diskPath, uint64_t chunkSize, uint64_t diskCap, uint32_t diskId,
-    uint64_t *diskCapacity);
+int32_t BdmAttachDiskAt(char *diskPath, uint64_t chunkSize, uint64_t diskCap, uint32_t diskId, uint64_t *diskCapacity);
 
 uint32_t BdmGetDiskCount(void);
 

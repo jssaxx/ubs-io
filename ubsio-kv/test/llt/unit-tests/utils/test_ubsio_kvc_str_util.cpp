@@ -81,4 +81,4 @@ TEST_F(KvTest, StringUtilitiesCoverValidAndInvalidInputs)
     StrUtil::Replace(text, "missing", "replacement");
     EXPECT_EQ(text, "unchanged");
 }
-}
+} // namespace

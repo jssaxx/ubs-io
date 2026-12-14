@@ -16,7 +16,7 @@
 
 using namespace ock::bio;
 
-static std::atomic<bool> gDaemonRunning = { false };
+static std::atomic<bool> gDaemonRunning = {false};
 
 static void HandleSigterm(int signum)
 {
@@ -42,7 +42,8 @@ int main(int argc, char *argv[])
         return -1;
     }
 
-    struct sigaction termSa {};
+    struct sigaction termSa {
+    };
     termSa.sa_handler = &HandleSigterm;
     sigaction(SIGTERM, &termSa, nullptr);
 

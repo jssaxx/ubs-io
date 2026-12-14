@@ -15,8 +15,8 @@
 
 #include <cstdint>
 #include <map>
-#include "cache_slice.h"
 #include "bio_ref.h"
+#include "cache_slice.h"
 #include "flow.h"
 #include "flow_instance.h"
 
@@ -71,7 +71,7 @@ private:
     FlowPtr mDataFlow = nullptr;
     FlowInstancePtr mDataFlowInstance = nullptr;
     uint64_t mDataTruncOffset = 0;
-    std::atomic<uint64_t> mindexInFlow{ 0 };
+    std::atomic<uint64_t> mindexInFlow{0};
 
     void SkipAbandonedSlots();
     // Zero denotes a live reservation. An abandoned entry stores its exclusive end.
@@ -82,7 +82,7 @@ private:
 };
 
 using RCacheFlowPtr = Ref<RCacheFlow>;
-}
-}
+} // namespace bio
+} // namespace ock
 
 #endif // BOOSTIO_RCACHE_FLOW_H

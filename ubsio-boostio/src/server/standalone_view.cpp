@@ -10,6 +10,7 @@
  * See the Mulan PSL v2 for more details.
  */
 
+#include "standalone_view.h"
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
@@ -21,7 +22,6 @@
 #include <vector>
 #include "bdm_core.h"
 #include "bio_log.h"
-#include "standalone_view.h"
 
 namespace ock {
 namespace bio {
@@ -50,8 +50,7 @@ std::string FormatPtView(const StandaloneView::PtView &ptView)
                 oss << ",";
             }
             const CmPtCopy &copy = pt.copys[index];
-            oss << "{\"nodeId\":" << copy.nodeId << ",\"diskId\":" << copy.diskId << ",\"state\":"
-                << copy.state << "}";
+            oss << "{\"nodeId\":" << copy.nodeId << ",\"diskId\":" << copy.diskId << ",\"state\":" << copy.state << "}";
         }
         oss << "]}}";
     }
@@ -65,7 +64,7 @@ CmDiskStatus ToCmDiskStatus(uint16_t diskId)
 }
 
 BResult BuildPtDiskMap(const std::vector<int64_t> &diskCaps, const std::vector<CmDiskInfo> &disks, uint32_t ptNum,
-    bool hasDiskCache, std::vector<uint16_t> &diskByPt)
+                       bool hasDiskCache, std::vector<uint16_t> &diskByPt)
 {
     diskByPt.clear();
     diskByPt.reserve(ptNum);
@@ -75,8 +74,8 @@ BResult BuildPtDiskMap(const std::vector<int64_t> &diskCaps, const std::vector<C
     }
 
     if (diskCaps.size() < disks.size()) {
-        LOG_ERROR("Standalone disk capacity config is incomplete, diskNum:" << disks.size() <<
-            ", diskCapNum:" << diskCaps.size() << ".");
+        LOG_ERROR("Standalone disk capacity config is incomplete, diskNum:" << disks.size() << ", diskCapNum:"
+                                                                            << diskCaps.size() << ".");
         return BIO_INVALID_PARAM;
     }
 
@@ -89,8 +88,8 @@ BResult BuildPtDiskMap(const std::vector<int64_t> &diskCaps, const std::vector<C
         }
         uint16_t diskId = disk.diskId;
         if (diskId >= diskCaps.size()) {
-            LOG_ERROR("Standalone normal disk id exceeds capacity config, diskId:" << diskId << ", diskCapNum:" <<
-                diskCaps.size() << ".");
+            LOG_ERROR("Standalone normal disk id exceeds capacity config, diskId:" << diskId << ", diskCapNum:"
+                                                                                   << diskCaps.size() << ".");
             return BIO_INVALID_PARAM;
         }
         if (diskCaps[diskId] <= 0) {
@@ -118,8 +117,8 @@ BResult BuildPtDiskMap(const std::vector<int64_t> &diskCaps, const std::vector<C
         }
     }
     if (diskByPt.size() != ptNum) {
-        LOG_ERROR("Standalone pt disk map size mismatch, ptNum:" << ptNum << ", diskMapSize:" << diskByPt.size() <<
-            ".");
+        LOG_ERROR("Standalone pt disk map size mismatch, ptNum:" << ptNum << ", diskMapSize:" << diskByPt.size()
+                                                                 << ".");
         return BIO_ERR;
     }
 
@@ -127,13 +126,13 @@ BResult BuildPtDiskMap(const std::vector<int64_t> &diskCaps, const std::vector<C
 }
 
 BResult ComputePtTargetDistribution(const std::vector<uint16_t> &diskIds, const std::vector<int64_t> &diskCaps,
-    uint32_t ptNum, std::map<uint16_t, uint32_t> &targetPtCount)
+                                    uint32_t ptNum, std::map<uint16_t, uint32_t> &targetPtCount)
 {
     long double totalCapacity = 0;
     for (uint16_t diskId : diskIds) {
         if (diskId >= diskCaps.size() || diskCaps[diskId] <= 0) {
-            LOG_ERROR("Invalid standalone disk capacity, diskId:" << diskId << ", diskCapNum:" <<
-                diskCaps.size() << ".");
+            LOG_ERROR("Invalid standalone disk capacity, diskId:" << diskId << ", diskCapNum:" << diskCaps.size()
+                                                                  << ".");
             return BIO_INVALID_PARAM;
         }
         totalCapacity += static_cast<long double>(diskCaps[diskId]);
@@ -148,19 +147,19 @@ BResult ComputePtTargetDistribution(const std::vector<uint16_t> &diskIds, const 
         assignedPtNum += target;
         remainders.emplace_back(ideal - target, diskId);
     }
-    std::sort(remainders.begin(), remainders.end(), [](const std::pair<long double, uint16_t> &left,
-        const std::pair<long double, uint16_t> &right) {
-        if (left.first != right.first) {
-            return left.first > right.first;
-        }
-        return left.second < right.second;
-    });
+    std::sort(remainders.begin(), remainders.end(),
+              [](const std::pair<long double, uint16_t> &left, const std::pair<long double, uint16_t> &right) {
+                  if (left.first != right.first) {
+                      return left.first > right.first;
+                  }
+                  return left.second < right.second;
+              });
     for (uint32_t index = 0; assignedPtNum < ptNum; ++index, ++assignedPtNum) {
         ++targetPtCount[remainders[index].second];
     }
     return BIO_OK;
 }
-}
+} // namespace
 
 BResult StandaloneView::Build(const BioConfigPtr &config, CmNodeId &localNid, NodeView &nodeView, PtView &ptView)
 {
@@ -190,7 +189,7 @@ BResult StandaloneView::Build(const BioConfigPtr &config, CmNodeId &localNid, No
     for (uint16_t diskId = 0; diskId < diskNum; ++diskId) {
         CmDiskStatus diskStatus = hasDiskCache ? ToCmDiskStatus(diskId) : CM_DISK_NORMAL;
         hasNormalDisk = hasNormalDisk || diskStatus == CM_DISK_NORMAL;
-        disks.push_back({ diskId, diskStatus });
+        disks.push_back({diskId, diskStatus});
     }
     if (!hasNormalDisk) {
         LOG_ERROR("Standalone mode requires at least one normal cache disk.");
@@ -218,12 +217,12 @@ BResult StandaloneView::Build(const BioConfigPtr &config, CmNodeId &localNid, No
         CmDiskStatus diskStatus = disks[diskId].diskStatus;
         CmCopyState copyState = diskStatus == CM_DISK_NORMAL ? CM_COPY_RUNNING : CM_COPY_DOWN;
         CmPtState ptState = diskStatus == CM_DISK_NORMAL ? CM_PT_NORMAL : CM_PT_FAULT;
-        std::vector<CmPtCopy> copys = { { STANDALONE_NODE_ID, diskId, copyState } };
+        std::vector<CmPtCopy> copys = {{STANDALONE_NODE_ID, diskId, copyState}};
         ptView.emplace(ptId, CmPtInfo(STANDALONE_PT_VERSION, ptId, ptState, STANDALONE_NODE_ID, diskId, copys));
     }
 
-    LOG_INFO("Standalone view build success, nodeId:" << localNid.VNodeId() << ", ptNum:" << ptView.size() <<
-        ", diskNum:" << diskNum << ".");
+    LOG_INFO("Standalone view build success, nodeId:" << localNid.VNodeId() << ", ptNum:" << ptView.size()
+                                                      << ", diskNum:" << diskNum << ".");
     return BIO_OK;
 }
 
@@ -303,8 +302,8 @@ int32_t StandaloneView::ReportDiskFault(uint16_t diskId)
             return BIO_OK;
         }
         if (diskId >= mDiskStates.size()) {
-            LOG_ERROR("Report invalid standalone fault disk, diskId:" << diskId << ", diskNum:" <<
-                mDiskStates.size() << ".");
+            LOG_ERROR("Report invalid standalone fault disk, diskId:" << diskId << ", diskNum:" << mDiskStates.size()
+                                                                      << ".");
             return BIO_INVALID_PARAM;
         }
         if (mDiskStates[diskId] != DiskState::NORMAL) {
@@ -351,8 +350,8 @@ void StandaloneView::FaultWorker()
                 // A rolled back add disk untracks the new disk while this worker
                 // runs, and a retry can re-add the same id as a healthy disk, so
                 // an id collected before the rollback must not be written back.
-                LOG_INFO("Standalone fault disk is no longer pending, diskId:" << diskId << ", diskNum:" <<
-                    mDiskStates.size() << ".");
+                LOG_INFO("Standalone fault disk is no longer pending, diskId:" << diskId << ", diskNum:"
+                                                                               << mDiskStates.size() << ".");
                 continue;
             }
             if (ret == BIO_OK) {
@@ -385,8 +384,8 @@ BResult StandaloneView::CheckDiskRecoverable(uint16_t diskId) const
 {
     std::lock_guard<std::mutex> lock(mFaultMutex);
     if (diskId >= mDiskStates.size()) {
-        LOG_ERROR("Check recoverable disk with invalid id, diskId:" << diskId << ", diskNum:" <<
-            mDiskStates.size() << ".");
+        LOG_ERROR("Check recoverable disk with invalid id, diskId:" << diskId << ", diskNum:" << mDiskStates.size()
+                                                                    << ".");
         return BIO_INVALID_PARAM;
     }
     if (mDiskStates[diskId] == DiskState::FAULT_PENDING) {
@@ -400,8 +399,8 @@ BResult StandaloneView::MarkDiskRecovered(uint16_t diskId)
 {
     std::lock_guard<std::mutex> lock(mFaultMutex);
     if (diskId >= mDiskStates.size()) {
-        LOG_ERROR("Recover standalone disk with invalid id, diskId:" << diskId << ", diskNum:" <<
-            mDiskStates.size() << ".");
+        LOG_ERROR("Recover standalone disk with invalid id, diskId:" << diskId << ", diskNum:" << mDiskStates.size()
+                                                                     << ".");
         return BIO_INVALID_PARAM;
     }
     if (mDiskStates[diskId] == DiskState::FAULT_PENDING) {
@@ -417,8 +416,8 @@ BResult StandaloneView::TrackDisk(uint16_t diskId)
 {
     std::lock_guard<std::mutex> lock(mFaultMutex);
     if (diskId != mDiskStates.size()) {
-        LOG_ERROR("Register standalone disk with non-contiguous id, diskId:" << diskId << ", diskNum:" <<
-            mDiskStates.size() << ".");
+        LOG_ERROR("Register standalone disk with non-contiguous id, diskId:" << diskId << ", diskNum:"
+                                                                             << mDiskStates.size() << ".");
         return BIO_INVALID_PARAM;
     }
     mDiskStates.emplace_back(DiskState::NORMAL);
@@ -429,8 +428,8 @@ BResult StandaloneView::UntrackDisk(uint16_t diskId)
 {
     std::lock_guard<std::mutex> lock(mFaultMutex);
     if (diskId + 1 != mDiskStates.size()) {
-        LOG_ERROR("Unregister standalone disk with non-last id, diskId:" << diskId << ", diskNum:" <<
-            mDiskStates.size() << ".");
+        LOG_ERROR("Unregister standalone disk with non-last id, diskId:" << diskId << ", diskNum:" << mDiskStates.size()
+                                                                         << ".");
         return BIO_INVALID_PARAM;
     }
     mDiskStates.pop_back();
@@ -438,8 +437,8 @@ BResult StandaloneView::UntrackDisk(uint16_t diskId)
 }
 
 BResult StandaloneView::FailoverDisk(uint16_t failedDiskId, const std::vector<int64_t> &currentDiskCaps,
-    const CmNodeId &localNid, NodeView &nodeView, PtView &ptView,
-    std::vector<std::pair<uint16_t, uint64_t>> &changedPts)
+                                     const CmNodeId &localNid, NodeView &nodeView, PtView &ptView,
+                                     std::vector<std::pair<uint16_t, uint64_t>> &changedPts)
 {
     changedPts.clear();
     auto nodeIter = nodeView.find(localNid);
@@ -465,14 +464,14 @@ BResult StandaloneView::FailoverDisk(uint16_t failedDiskId, const std::vector<in
     }
     std::map<uint16_t, uint32_t> targetPtCount;
     if (!healthyDisks.empty()) {
-        BResult ret = ComputePtTargetDistribution(healthyDisks, currentDiskCaps,
-            static_cast<uint32_t>(ptView.size()), targetPtCount);
+        BResult ret = ComputePtTargetDistribution(healthyDisks, currentDiskCaps, static_cast<uint32_t>(ptView.size()),
+                                                  targetPtCount);
         if (UNLIKELY(ret != BIO_OK)) {
             return ret;
         }
     }
-    LOG_INFO("Standalone pt view before disk fault rebuild, diskId:" << failedDiskId << ", ptView:" <<
-        FormatPtView(ptView) << ".");
+    LOG_INFO("Standalone pt view before disk fault rebuild, diskId:" << failedDiskId
+                                                                     << ", ptView:" << FormatPtView(ptView) << ".");
 
     std::map<uint16_t, uint32_t> assignedPtCount;
     for (uint16_t diskId : healthyDisks) {
@@ -498,7 +497,7 @@ BResult StandaloneView::FailoverDisk(uint16_t failedDiskId, const std::vector<in
         if (healthyDisks.empty()) {
             pt.state = CM_PT_FAULT;
             pt.copys.clear();
-            pt.copys.push_back({ localNid.VNodeId(), failedDiskId, CM_COPY_DOWN });
+            pt.copys.push_back({localNid.VNodeId(), failedDiskId, CM_COPY_DOWN});
             continue;
         }
 
@@ -514,8 +513,8 @@ BResult StandaloneView::FailoverDisk(uint16_t failedDiskId, const std::vector<in
             }
         }
         if (UNLIKELY(maxDeficit == 0)) {
-            LOG_ERROR("Standalone disk fault cannot reach capacity target, failedDiskId:" << failedDiskId <<
-                ", ptId:" << pt.ptId << ".");
+            LOG_ERROR("Standalone disk fault cannot reach capacity target, failedDiskId:" << failedDiskId << ", ptId:"
+                                                                                          << pt.ptId << ".");
             return BIO_ERR;
         }
         ++assignedPtCount[targetDiskId];
@@ -523,19 +522,19 @@ BResult StandaloneView::FailoverDisk(uint16_t failedDiskId, const std::vector<in
         pt.masterNodeId = localNid.VNodeId();
         pt.masterDiskId = targetDiskId;
         pt.copys.clear();
-        pt.copys.push_back({ localNid.VNodeId(), targetDiskId, CM_COPY_RUNNING });
+        pt.copys.push_back({localNid.VNodeId(), targetDiskId, CM_COPY_RUNNING});
     }
 
-    LOG_INFO("Standalone pt view after disk fault rebuild, diskId:" << failedDiskId << ", ptView:" <<
-        FormatPtView(ptView) << ".");
-    LOG_INFO("Rebuild standalone view for disk fault, diskId:" << failedDiskId << ", changedPtCount:" <<
-        changedPtCount << ", healthyDiskCount:" << healthyDisks.size() << ".");
+    LOG_INFO("Standalone pt view after disk fault rebuild, diskId:" << failedDiskId
+                                                                    << ", ptView:" << FormatPtView(ptView) << ".");
+    LOG_INFO("Rebuild standalone view for disk fault, diskId:" << failedDiskId << ", changedPtCount:" << changedPtCount
+                                                               << ", healthyDiskCount:" << healthyDisks.size() << ".");
     return BIO_OK;
 }
 
-BResult StandaloneView::AddDisk(uint16_t diskId, int64_t diskCapacity,
-    const std::vector<int64_t> &currentDiskCaps, const CmNodeId &localNid, NodeView &nodeView, PtView &ptView,
-    std::vector<CmPtInfo> &changedPts)
+BResult StandaloneView::AddDisk(uint16_t diskId, int64_t diskCapacity, const std::vector<int64_t> &currentDiskCaps,
+                                const CmNodeId &localNid, NodeView &nodeView, PtView &ptView,
+                                std::vector<CmPtInfo> &changedPts)
 {
     changedPts.clear();
     auto nodeIter = nodeView.find(localNid);
@@ -551,12 +550,12 @@ BResult StandaloneView::AddDisk(uint16_t diskId, int64_t diskCapacity,
 
     std::vector<int64_t> diskCaps = currentDiskCaps;
     if (diskId != diskCaps.size()) {
-        LOG_ERROR("Standalone add disk id is not contiguous, diskId:" << diskId << ", diskCapNum:" <<
-            diskCaps.size() << ".");
+        LOG_ERROR("Standalone add disk id is not contiguous, diskId:" << diskId << ", diskCapNum:" << diskCaps.size()
+                                                                      << ".");
         return BIO_INVALID_PARAM;
     }
     diskCaps.emplace_back(diskCapacity);
-    nodeIter->second.disks.push_back({ diskId, CM_DISK_NORMAL });
+    nodeIter->second.disks.push_back({diskId, CM_DISK_NORMAL});
 
     std::vector<uint16_t> normalDisks;
     for (const auto &disk : nodeIter->second.disks) {
@@ -565,7 +564,8 @@ BResult StandaloneView::AddDisk(uint16_t diskId, int64_t diskCapacity,
         }
     }
     std::map<uint16_t, uint32_t> targetPtCount;
-    BResult ret = ComputePtTargetDistribution(normalDisks, diskCaps, static_cast<uint32_t>(ptView.size()), targetPtCount);
+    BResult ret =
+        ComputePtTargetDistribution(normalDisks, diskCaps, static_cast<uint32_t>(ptView.size()), targetPtCount);
     if (ret != BIO_OK) {
         return ret;
     }
@@ -595,13 +595,13 @@ BResult StandaloneView::AddDisk(uint16_t diskId, int64_t diskCapacity,
         }
     }
     if (changedPtIds.size() != needMove) {
-        LOG_ERROR("Standalone add disk cannot reach target, diskId:" << diskId << ", target:" << needMove <<
-            ", changed:" << changedPtIds.size() << ".");
+        LOG_ERROR("Standalone add disk cannot reach target, diskId:" << diskId << ", target:" << needMove
+                                                                     << ", changed:" << changedPtIds.size() << ".");
         return BIO_ERR;
     }
 
-    LOG_INFO("Standalone pt view before add disk rebuild, diskId:" << diskId << ", ptView:" <<
-        FormatPtView(ptView) << ".");
+    LOG_INFO("Standalone pt view before add disk rebuild, diskId:" << diskId << ", ptView:" << FormatPtView(ptView)
+                                                                   << ".");
     for (uint16_t ptId : changedPtIds) {
         CmPtInfo &pt = ptView[ptId];
         changedPts.push_back(pt);
@@ -610,17 +610,18 @@ BResult StandaloneView::AddDisk(uint16_t diskId, int64_t diskCapacity,
         pt.masterNodeId = localNid.VNodeId();
         pt.masterDiskId = diskId;
         pt.copys.clear();
-        pt.copys.push_back({ localNid.VNodeId(), diskId, CM_COPY_RUNNING });
+        pt.copys.push_back({localNid.VNodeId(), diskId, CM_COPY_RUNNING});
     }
-    LOG_INFO("Standalone pt view after add disk rebuild, diskId:" << diskId << ", ptView:" <<
-        FormatPtView(ptView) << ".");
-    LOG_INFO("Rebuild standalone view for add disk, diskId:" << diskId << ", changedPtCount:" <<
-        changedPtIds.size() << ", targetPtCount:" << needMove << ".");
+    LOG_INFO("Standalone pt view after add disk rebuild, diskId:" << diskId << ", ptView:" << FormatPtView(ptView)
+                                                                  << ".");
+    LOG_INFO("Rebuild standalone view for add disk, diskId:" << diskId << ", changedPtCount:" << changedPtIds.size()
+                                                             << ", targetPtCount:" << needMove << ".");
     return BIO_OK;
 }
 
 BResult StandaloneView::RejoinDisk(uint16_t diskId, const std::vector<int64_t> &currentDiskCaps,
-    const CmNodeId &localNid, NodeView &nodeView, PtView &ptView, std::vector<CmPtInfo> &changedPts)
+                                   const CmNodeId &localNid, NodeView &nodeView, PtView &ptView,
+                                   std::vector<CmPtInfo> &changedPts)
 {
     changedPts.clear();
     auto nodeIter = nodeView.find(localNid);
@@ -629,8 +630,8 @@ BResult StandaloneView::RejoinDisk(uint16_t diskId, const std::vector<int64_t> &
         return BIO_INVALID_PARAM;
     }
     if (diskId >= currentDiskCaps.size() || currentDiskCaps[diskId] <= 0) {
-        LOG_ERROR("Invalid standalone rejoin disk capacity, diskId:" << diskId << ", diskCapNum:" <<
-            currentDiskCaps.size() << ".");
+        LOG_ERROR("Invalid standalone rejoin disk capacity, diskId:" << diskId << ", diskCapNum:"
+                                                                     << currentDiskCaps.size() << ".");
         return BIO_INVALID_PARAM;
     }
 
@@ -644,8 +645,8 @@ BResult StandaloneView::RejoinDisk(uint16_t diskId, const std::vector<int64_t> &
             return BIO_EXISTS;
         }
         if (disk.diskStatus != CM_DISK_FAULT) {
-            LOG_ERROR("Standalone rejoin disk with invalid status, diskId:" << diskId << ", status:" <<
-                disk.diskStatus << ".");
+            LOG_ERROR("Standalone rejoin disk with invalid status, diskId:" << diskId << ", status:" << disk.diskStatus
+                                                                            << ".");
             return BIO_INVALID_PARAM;
         }
         disk.diskStatus = CM_DISK_NORMAL;
@@ -678,8 +679,8 @@ BResult StandaloneView::RejoinDisk(uint16_t diskId, const std::vector<int64_t> &
     }
 
     std::map<uint16_t, uint32_t> targetPtCount;
-    BResult ret = ComputePtTargetDistribution(normalDisks, currentDiskCaps, static_cast<uint32_t>(ptView.size()),
-        targetPtCount);
+    BResult ret =
+        ComputePtTargetDistribution(normalDisks, currentDiskCaps, static_cast<uint32_t>(ptView.size()), targetPtCount);
     if (ret != BIO_OK) {
         return ret;
     }
@@ -732,13 +733,13 @@ BResult StandaloneView::RejoinDisk(uint16_t diskId, const std::vector<int64_t> &
         }
     }
     if (changedPtIds.size() != needMove) {
-        LOG_ERROR("Standalone rejoin disk cannot reach target, diskId:" << diskId << ", target:" << needMove <<
-            ", changed:" << changedPtIds.size() << ".");
+        LOG_ERROR("Standalone rejoin disk cannot reach target, diskId:" << diskId << ", target:" << needMove
+                                                                        << ", changed:" << changedPtIds.size() << ".");
         return BIO_ERR;
     }
 
-    LOG_INFO("Standalone pt view before rejoin disk rebuild, diskId:" << diskId << ", ptView:" <<
-        FormatPtView(ptView) << ".");
+    LOG_INFO("Standalone pt view before rejoin disk rebuild, diskId:" << diskId << ", ptView:" << FormatPtView(ptView)
+                                                                      << ".");
     for (uint16_t ptId : changedPtIds) {
         CmPtInfo &pt = ptView[ptId];
         changedPts.push_back(pt);
@@ -747,13 +748,14 @@ BResult StandaloneView::RejoinDisk(uint16_t diskId, const std::vector<int64_t> &
         pt.masterNodeId = localNid.VNodeId();
         pt.masterDiskId = diskId;
         pt.copys.clear();
-        pt.copys.push_back({ localNid.VNodeId(), diskId, CM_COPY_RUNNING });
+        pt.copys.push_back({localNid.VNodeId(), diskId, CM_COPY_RUNNING});
     }
-    LOG_INFO("Standalone pt view after rejoin disk rebuild, diskId:" << diskId << ", ptView:" <<
-        FormatPtView(ptView) << ".");
-    LOG_INFO("Rebuild standalone view for rejoin disk, diskId:" << diskId << ", changedPtCount:" <<
-        changedPtIds.size() << ", currentPtCount:" << currentPtCount << ", targetPtCount:" << needMove << ".");
+    LOG_INFO("Standalone pt view after rejoin disk rebuild, diskId:" << diskId << ", ptView:" << FormatPtView(ptView)
+                                                                     << ".");
+    LOG_INFO("Rebuild standalone view for rejoin disk, diskId:" << diskId << ", changedPtCount:" << changedPtIds.size()
+                                                                << ", currentPtCount:" << currentPtCount
+                                                                << ", targetPtCount:" << needMove << ".");
     return BIO_OK;
 }
-}
-}
+} // namespace bio
+} // namespace ock

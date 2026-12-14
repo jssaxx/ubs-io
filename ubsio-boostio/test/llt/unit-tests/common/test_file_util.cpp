@@ -11,9 +11,9 @@
  */
 
 #include <fcntl.h>
-#include <string>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <string>
 
 #include "bio_file_util.h"
 #include "gtest/gtest.h"
@@ -70,7 +70,7 @@ public:
     std::string childPartition;
     std::string mountInfo;
 };
-}
+} // namespace
 
 TEST(TestFileUtil, path_helpers_validate_and_join_paths)
 {
@@ -102,7 +102,8 @@ TEST(TestFileUtil, prepare_directory_creates_and_canonicalizes_path)
     EXPECT_TRUE(prepared);
     if (prepared) {
         EXPECT_EQ(directory.front(), '/');
-        struct stat pathStat {};
+        struct stat pathStat {
+        };
         EXPECT_EQ(stat(directory.c_str(), &pathStat), 0);
         EXPECT_TRUE(S_ISDIR(pathStat.st_mode));
     }
@@ -145,9 +146,8 @@ TEST(TestFileUtil, disk_containing_partition_is_rejected)
 TEST(TestFileUtil, mounted_device_is_rejected)
 {
     TempDiskState state("mounted");
-    ASSERT_TRUE(state.CreateFile(state.mountInfo,
-        "29 23 8:0 / /cache rw,relatime - ext4 /dev/sda rw\n"
-        "30 23 8:16 / /data rw,relatime - ext4 /dev/sdb rw\n"));
+    ASSERT_TRUE(state.CreateFile(state.mountInfo, "29 23 8:0 / /cache rw,relatime - ext4 /dev/sda rw\n"
+                                                  "30 23 8:16 / /data rw,relatime - ext4 /dev/sdb rw\n"));
     std::string reason;
 
     EXPECT_FALSE(FileUtil::CheckNotMounted(state.mountInfo, "8:0", reason));
@@ -265,10 +265,10 @@ TEST(TestFileUtil, file_mutations_sync_and_report_failures)
     EXPECT_TRUE(FileUtil::RemoveFile(state.childPartition));
     EXPECT_FALSE(FileUtil::RemoveFile(state.childPartition));
 
-    EXPECT_FALSE(FileUtil::WriteFile(state.root, { "invalid" }));
-    ASSERT_TRUE(FileUtil::WriteFile(state.mountInfo, { "first", "second" }));
+    EXPECT_FALSE(FileUtil::WriteFile(state.root, {"invalid"}));
+    ASSERT_TRUE(FileUtil::WriteFile(state.mountInfo, {"first", "second"}));
     std::vector<std::string> lines;
     ASSERT_TRUE(FileUtil::ReadFile(state.mountInfo, lines));
-    EXPECT_EQ(lines, (std::vector<std::string>{ "first", "second" }));
+    EXPECT_EQ(lines, (std::vector<std::string>{"first", "second"}));
     EXPECT_FALSE(FileUtil::ReadFile(absent, lines));
 }

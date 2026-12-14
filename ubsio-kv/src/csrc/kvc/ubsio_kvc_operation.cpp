@@ -10,15 +10,15 @@
  * See the Mulan PSL v2 for more details.
  */
 
+#include "ubsio_kvc_operation.h"
 #include <vector>
+#include "dl_acl_api.h"
+#include "dl_biosdk_api.h"
+#include "kv_operation.h"
 #include "ubsio_kvc_err.h"
 #include "ubsio_kvc_log.h"
-#include "dl_biosdk_api.h"
-#include "dl_acl_api.h"
 #include "ubsio_kvc_stream_manager.h"
 #include "ubsio_nds_manager.h"
-#include "kv_operation.h"
-#include "ubsio_kvc_operation.h"
 
 namespace ock {
 namespace ubsio {
@@ -41,7 +41,7 @@ int32_t KvcOperationInit(int32_t devId)
             return UBSIO_KVC_ERR;
         }
     }
-    
+
     // 2. dlopen and init boostio
     int ret = DlBioSdkApi::LoadLibrary();
     if (UNLIKELY(ret != UBSIO_KVC_OK)) {
@@ -76,9 +76,9 @@ void KvcExit(void)
     DlBioSdkApi::CleanupLibrary();
 }
 
-int32_t KvcPutData(const std::string &key, void *value, size_t len, uint32_t flags)
+int32_t KvcPutData(const std::string &key, void *value, size_t len, uint32_t flags, const char *session)
 {
-    return g_kvOperation->KvPutData(key, value, len);
+    return g_kvOperation->KvPutData(key, value, len, session);
 }
 
 int32_t KvcGetData(const std::string &key, void *value, size_t len, uint32_t flags)
@@ -101,13 +101,10 @@ int32_t KvcGetKeyLength(const std::string &key, uint32_t &length, uint32_t flags
     return g_kvOperation->KvGetLengthKey(key, length);
 }
 
-int32_t KvcBatchPutData(const std::vector<std::string> &key,
-                        std::vector<void *> &value,
-                        std::vector<size_t> &lengths,
-                        std::vector<int> &results,
-                        uint32_t flags)
+int32_t KvcBatchPutData(const std::vector<std::string> &key, std::vector<void *> &value, std::vector<size_t> &lengths,
+                        std::vector<int> &results, uint32_t flags, const char *const *sessions)
 {
-    return g_kvOperation->BatchKvPutData(key, value, lengths, results);
+    return g_kvOperation->BatchKvPutData(key, value, lengths, results, sessions);
 }
 
 int32_t KvcBatchExistKey(const std::vector<std::string> &key, bool *results, uint32_t flags)
@@ -115,20 +112,13 @@ int32_t KvcBatchExistKey(const std::vector<std::string> &key, bool *results, uin
     return g_kvOperation->BatchKvExistKey(key, results);
 }
 
-int32_t KvcBatchGetData(const std::vector<std::string> &key,
-                        void **bufs,
-                        std::vector<size_t> &lengths,
-                        std::vector<int> &results,
-                        uint32_t flags)
+int32_t KvcBatchGetData(const std::vector<std::string> &key, void **bufs, std::vector<size_t> &lengths,
+                        std::vector<int> &results, uint32_t flags)
 {
     return g_kvOperation->BatchKvGetData(key, bufs, lengths, results);
 }
 
-int32_t KvcBatchGetData(const char **keys,
-                        uint32_t keysCount,
-                        void **bufs,
-                        size_t *lengths,
-                        int *results,
+int32_t KvcBatchGetData(const char **keys, uint32_t keysCount, void **bufs, size_t *lengths, int *results,
                         uint32_t flags)
 {
     (void)flags;
@@ -140,17 +130,15 @@ int32_t KvcBatchDeleteKey(const std::vector<std::string> &key, std::vector<int> 
     return g_kvOperation->BatchKvDeleteKey(key, results);
 }
 
-int32_t KvcBatchGetLengthKey(const std::vector<std::string> &key,
-                             std::vector<uint32_t> &lengths,
-                             std::vector<int> &results,
-                             uint32_t flags)
+int32_t KvcBatchGetLengthKey(const std::vector<std::string> &key, std::vector<uint32_t> &lengths,
+                             std::vector<int> &results, uint32_t flags)
 {
     return g_kvOperation->BatchGetLengthKey(key, lengths, results);
 }
 
 int32_t KvcBatchFreeGetAddress(void **bufs, uint32_t keys_count)
 {
-    return DlBioSdkApi::BatchGetFree(tenantId, reinterpret_cast<uintptr_t*>(bufs), keys_count);
+    return DlBioSdkApi::BatchGetFree(tenantId, reinterpret_cast<uintptr_t *>(bufs), keys_count);
 }
 
 } // namespace ubsio

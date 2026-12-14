@@ -67,6 +67,12 @@
 
 # API参考<a name="ZH-CN_TOPIC_0000002552740629"></a>
 
+## Session 使用约束
+
+- standalone 的 `shared` 后端将 Session 随 value 持久化到共享文件尾部，可配置 BDM 盘。其他后端忽略写入参数，查询时返回空 Session。
+- Session ID 以 `\0` 结尾，内容最多 128 字节，不能包含内嵌 `\0`。
+- 无需写入或查询 Session 时，C++ 调用可省略对应参数，C 调用传 `NULL`。
+
 ## BioInitialize<a name="ZH-CN_TOPIC_0000002521860640"></a>
 
 **函数定义<a name="section4292195611128"></a>**
@@ -578,7 +584,11 @@ CResult BioCalcLocation\(uint64\_t tenantId, uint64\_t objectId, ObjLocation \*l
 
 **实现方法<a name="section11350171616279"></a>**
 
-CResult BioPut\(uint64\_t tenantId, const char \*key, const char \*value, uint64\_t length, ObjLocation location\)
+CResult BioPut\(uint64\_t tenantId, const char \*key, const char \*value, uint64\_t length, ObjLocation location, const char \*session\)
+
+`session` 为可选入参，`NULL` 或空串表示不指定 Session。
+
+写入成功表示缓存提交成功，不保证文件已持久化。
 
 **参数说明<a name="section13350116182717"></a>**
 
@@ -1252,7 +1262,11 @@ void BioFreeListResources\(ObjStat \*\*objs, uint64\_t objNum\)
 
 **实现方法<a name="section11350171616279"></a>**
 
-CResult BioStat\(uint64\_t tenantId, const char \*key, ObjLocation location, ObjStat \*stat\)
+CResult BioStat\(uint64\_t tenantId, const char \*key, ObjLocation location, ObjStat \*stat, char \*session\)
+
+`session` 为可选输出，指向调用方提供的至少 129 字节（`UBSIO_KV_SESSION_BUFFER_SIZE`）缓冲区；`NULL` 表示不查询 Session。
+
+提供 `session` 缓冲区时，查询成功后返回以 `\0` 结尾的 Session ID，对象没有 Session 时返回空串。standalone 的 `shared` 后端查询 Session 时，`stat` 返回 value 大小，`time=0`。其他后端执行普通 Stat。
 
 **参数说明<a name="section13350116182717"></a>**
 
@@ -1356,6 +1370,23 @@ CResult BioStat\(uint64\_t tenantId, const char \*key, ObjLocation location, Obj
 </tr>
 </tbody>
 </table>
+
+## BioBatchStat
+
+批量查询对象大小及可选 Session ID，仅支持 standalone 模式。
+
+```c
+CResult BioBatchStat(uint64_t tenantId, const char **keys, ObjLocation *locations, uint32_t count,
+                     BatchObjStat *stats, char *const *sessions);
+```
+
+- `tenantId`：租户 ID。
+- `keys`、`locations`：与 `count` 等长的 key 和位置数组。
+- `count`：查询数量，范围为 `1-16384`。
+- `stats`：与 `count` 等长的输出数组，每项返回 key、size 和 result。
+- `sessions`：可选输出数组，与 `count` 等长；每项指向调用方提供的至少 129 字节（`UBSIO_KV_SESSION_BUFFER_SIZE`）缓冲区。`NULL` 表示不查询 Session。
+
+Session 输出规则同 BioStat。返回 `RET_CACHE_OK` 表示批量请求处理成功，仍需检查 `stats[i].result`。
 
 ## BioNotifyUpgradePrepare<a name="ZH-CN_TOPIC_0000002552860619"></a>
 

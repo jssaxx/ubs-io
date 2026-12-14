@@ -14,8 +14,8 @@
 #define UBSIO_KVC_DEF_H
 
 #include <dlfcn.h>
-#include "ubsio_kvc_log.h"
 #include "ubsio_kvc_err.h"
+#include "ubsio_kvc_log.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -23,14 +23,14 @@ extern "C" {
 
 #define UBSIO_API __attribute__((visibility("default")))
 
-#define DL_LOAD_SYM(TARGET_FUNC_VAR, TARGET_FUNC_TYPE, FILE_HANDLE, SYMBOL_NAME)           \
-    do {                                                                                   \
-        TARGET_FUNC_VAR = (TARGET_FUNC_TYPE)dlsym(FILE_HANDLE, SYMBOL_NAME);               \
-        if ((TARGET_FUNC_VAR) == nullptr) {                                                \
-            LOG_ERROR("Failed to call dlsym to load SYMBOL_NAME, error" << dlerror());     \
-            dlclose(FILE_HANDLE);                                                          \
-            return UBSIO_KVC_ERR;                                                                \
-        }                                                                                  \
+#define DL_LOAD_SYM(TARGET_FUNC_VAR, TARGET_FUNC_TYPE, FILE_HANDLE, SYMBOL_NAME)       \
+    do {                                                                               \
+        TARGET_FUNC_VAR = (TARGET_FUNC_TYPE)dlsym(FILE_HANDLE, SYMBOL_NAME);           \
+        if ((TARGET_FUNC_VAR) == nullptr) {                                            \
+            LOG_ERROR("Failed to call dlsym to load SYMBOL_NAME, error" << dlerror()); \
+            dlclose(FILE_HANDLE);                                                      \
+            return UBSIO_KVC_ERR;                                                      \
+        }                                                                              \
     } while (0)
 
 #ifdef __cplusplus

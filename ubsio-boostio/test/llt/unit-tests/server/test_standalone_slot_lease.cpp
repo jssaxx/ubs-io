@@ -76,7 +76,7 @@ struct LeaseWorkerContext {
 const std::string &GetLeaseShmName()
 {
     static const std::string shmName = "/ubsio_standalone_slot_lease_test_" + std::to_string(getpid()) + "_" +
-        std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());
+                                       std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());
     StandaloneSlotLease::SetShmNameForTest(shmName);
     return shmName;
 }
@@ -98,8 +98,7 @@ bool WaitForProcessState(pid_t pid, char expectedState)
         std::string line;
         if (statFile.is_open() && std::getline(statFile, line)) {
             auto commandEnd = line.rfind(')');
-            if (commandEnd != std::string::npos &&
-                commandEnd + PROC_STAT_STATE_OFFSET_FROM_COMM_END < line.size() &&
+            if (commandEnd != std::string::npos && commandEnd + PROC_STAT_STATE_OFFSET_FROM_COMM_END < line.size() &&
                 line[commandEnd + PROC_STAT_STATE_OFFSET_FROM_COMM_END] == expectedState) {
                 return true;
             }
@@ -125,8 +124,8 @@ void *WaitForPipeClose(void *argument)
 
 std::vector<LeaseChildResult> RunLeaseProcesses(uint32_t processCount, uint32_t slotCount)
 {
-    int32_t resultPipe[2] = { -1, -1 };
-    int32_t releasePipe[2] = { -1, -1 };
+    int32_t resultPipe[2] = {-1, -1};
+    int32_t releasePipe[2] = {-1, -1};
     EXPECT_EQ(pipe(resultPipe), 0);
     EXPECT_EQ(pipe(releasePipe), 0);
     std::vector<pid_t> children;
@@ -137,7 +136,7 @@ std::vector<LeaseChildResult> RunLeaseProcesses(uint32_t processCount, uint32_t 
             (void)close(resultPipe[0]);
             (void)close(releasePipe[1]);
             StandaloneSlotLease lease;
-            LeaseChildResult result = { index, BIO_ERR, UINT32_MAX };
+            LeaseChildResult result = {index, BIO_ERR, UINT32_MAX};
             result.result = lease.Acquire(slotCount, result.slotIndex);
             if (result.result == BIO_OK) {
                 result.result = lease.PublishReady();
@@ -178,7 +177,7 @@ std::vector<LeaseChildResult> RunLeaseProcesses(uint32_t processCount, uint32_t 
     return results;
 }
 
-}
+} // namespace
 
 TEST(TestStandaloneSlotLease, single_lazy_process_does_not_wait_for_slot_count)
 {
@@ -226,7 +225,7 @@ TEST(TestStandaloneSlotLease, first_process_resets_unexpected_sized_storage)
         EXPECT_EQ(result.result, BIO_OK);
         slots.insert(result.slotIndex);
     }
-    EXPECT_EQ(slots, (std::set<uint32_t>{ 0, 1, 2, 3 }));
+    EXPECT_EQ(slots, (std::set<uint32_t>{0, 1, 2, 3}));
     CleanupLeaseShm();
 }
 
@@ -240,7 +239,7 @@ TEST(TestStandaloneSlotLease, concurrent_processes_claim_unique_slots)
         EXPECT_EQ(result.result, BIO_OK);
         slots.insert(result.slotIndex);
     }
-    EXPECT_EQ(slots, (std::set<uint32_t>{ 0, 1, 2, 3 }));
+    EXPECT_EQ(slots, (std::set<uint32_t>{0, 1, 2, 3}));
     CleanupLeaseShm();
 }
 
@@ -263,7 +262,7 @@ TEST(TestStandaloneSlotLease, reports_not_ready_when_all_slots_are_owned)
 TEST(TestStandaloneSlotLease, reclaims_slot_after_owner_process_dies)
 {
     CleanupLeaseShm();
-    int32_t readyPipe[2] = { -1, -1 };
+    int32_t readyPipe[2] = {-1, -1};
     ASSERT_EQ(pipe(readyPipe), 0);
     pid_t child = fork();
     ASSERT_GE(child, 0);
@@ -298,7 +297,7 @@ TEST(TestStandaloneSlotLease, reclaims_slot_after_owner_process_dies)
 TEST(TestStandaloneSlotLease, reclaims_slot_from_zombie_owner)
 {
     CleanupLeaseShm();
-    int32_t readyPipe[2] = { -1, -1 };
+    int32_t readyPipe[2] = {-1, -1};
     ASSERT_EQ(pipe(readyPipe), 0);
     pid_t child = fork();
     ASSERT_GE(child, 0);
@@ -334,8 +333,8 @@ TEST(TestStandaloneSlotLease, reclaims_slot_from_zombie_owner)
 TEST(TestStandaloneSlotLease, keeps_slot_while_other_threads_remain_alive)
 {
     CleanupLeaseShm();
-    int32_t readyPipe[2] = { -1, -1 };
-    int32_t releasePipe[2] = { -1, -1 };
+    int32_t readyPipe[2] = {-1, -1};
+    int32_t releasePipe[2] = {-1, -1};
     ASSERT_EQ(pipe(readyPipe), 0);
     ASSERT_EQ(pipe(releasePipe), 0);
     pid_t child = fork();
@@ -350,7 +349,7 @@ TEST(TestStandaloneSlotLease, keeps_slot_while_other_threads_remain_alive)
             ret = lease->PublishReady();
         }
         pthread_t worker = {};
-        auto *workerContext = new LeaseWorkerContext{ releasePipe[0], lease };
+        auto *workerContext = new LeaseWorkerContext{releasePipe[0], lease};
         bool workerStarted = ret == BIO_OK && pthread_create(&worker, nullptr, WaitForPipeClose, workerContext) == 0;
         if (ret == BIO_OK && !workerStarted) {
             ret = BIO_ERR;
@@ -398,7 +397,7 @@ TEST(TestStandaloneSlotLease, keeps_slot_while_other_threads_remain_alive)
 TEST(TestStandaloneSlotLease, returns_not_ready_when_initializer_dies)
 {
     CleanupLeaseShm();
-    int32_t readyPipe[2] = { -1, -1 };
+    int32_t readyPipe[2] = {-1, -1};
     ASSERT_EQ(pipe(readyPipe), 0);
     pid_t child = fork();
     ASSERT_GE(child, 0);
@@ -454,7 +453,7 @@ TEST(TestStandaloneSlotLease, cleans_up_failed_initialization_without_live_owner
         EXPECT_EQ(result.result, BIO_OK);
         slots.insert(result.slotIndex);
     }
-    EXPECT_EQ(slots, (std::set<uint32_t>{ 0, 1, 2, 3 }));
+    EXPECT_EQ(slots, (std::set<uint32_t>{0, 1, 2, 3}));
     int32_t staleFd = shm_open(shmName.c_str(), O_RDWR, 0);
     EXPECT_EQ(staleFd, -1);
     if (staleFd >= 0) {
@@ -492,7 +491,7 @@ TEST(TestStandaloneSlotLease, waiting_process_does_not_retry_failed_generation)
     StandaloneSlotLease initializer;
     uint32_t slot = UINT32_MAX;
     ASSERT_EQ(initializer.Acquire(2, slot), BIO_OK);
-    int32_t readyPipe[2] = { -1, -1 };
+    int32_t readyPipe[2] = {-1, -1};
     ASSERT_EQ(pipe(readyPipe), 0);
     pid_t child = fork();
     ASSERT_GE(child, 0);

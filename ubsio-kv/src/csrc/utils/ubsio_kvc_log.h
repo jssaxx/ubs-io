@@ -13,21 +13,22 @@
 #ifndef UBSIO_KVC_LOG_H
 #define UBSIO_KVC_LOG_H
 
+#include <sys/time.h>
 #include <syscall.h>
 #include <unistd.h>
 #include <cstdint>
-#include <cstring>
-#include <iostream>
 #include <cstdlib>
-#include <sys/time.h>
-#include <sstream>
+#include <cstring>
 #include <ctime>
 #include <iomanip>
+#include <iostream>
+#include <sstream>
 
 namespace ock {
 namespace ubsio {
 
-enum LogLevel : int {
+enum LogLevel : int
+{
     DEBUG_LEVEL = 0,
     INFO_LEVEL,
     WARN_LEVEL,
@@ -88,12 +89,14 @@ public:
             return;
         }
 
-        struct timeval tv{};
+        struct timeval tv {
+        };
         char strTime[24];
 
         gettimeofday(&tv, nullptr);
         time_t timeStamp = tv.tv_sec;
-        struct tm localTime{};
+        struct tm localTime {
+        };
         if (strftime(strTime, sizeof strTime, "%Y-%m-%d %H:%M:%S.", localtime_r(&timeStamp, &localTime)) != 0) {
             std::cout << strTime << std::setw(MICROSECOND_WIDTH) << std::setfill('0') << tv.tv_usec << " "
                       << LogLevelDesc(level) << PID_TID << oss.str() << std::endl;
@@ -153,18 +156,18 @@ private:
 
 #define UBSIO_KVC_LOG_FILENAME (strrchr(__FILE__, '/') ? strrchr(__FILE__, '/') + 1 : __FILE__)
 #define UBSIO_KVC_LOG_FORMAT "[UBSIO_KVC " << UBSIO_KVC_LOG_FILENAME << ":" << __LINE__ << " " << __FUNCTION__ << "] "
-#define UBSIO_KVC_LOG_INTERNAL(level, msg)                            \
-    do {                                                        \
-        std::ostringstream oss;                                 \
-        oss << UBSIO_KVC_LOG_FORMAT << msg;                           \
-        ock::ubsio::UbsioLog::Instance().Log(level, oss);     \
+#define UBSIO_KVC_LOG_INTERNAL(level, msg)                \
+    do {                                                  \
+        std::ostringstream oss;                           \
+        oss << UBSIO_KVC_LOG_FORMAT << msg;               \
+        ock::ubsio::UbsioLog::Instance().Log(level, oss); \
     } while (0)
 
-#define UBSIO_KVC_LOG_ERROR_WITH_ERRCODE(ARGS, ERRCODE)                           \
-    do {                                                                    \
-        std::ostringstream oss;                                             \
-        oss << UBSIO_KVC_LOG_FORMAT << ARGS << ", error code " << ERRCODE;        \
-        ock::ubsio::UbsioLog::Instance().Log(ERROR_LEVEL, oss);           \
+#define UBSIO_KVC_LOG_ERROR_WITH_ERRCODE(ARGS, ERRCODE)                    \
+    do {                                                                   \
+        std::ostringstream oss;                                            \
+        oss << UBSIO_KVC_LOG_FORMAT << ARGS << ", error code " << ERRCODE; \
+        ock::ubsio::UbsioLog::Instance().Log(ERROR_LEVEL, oss);            \
     } while (0)
 
 #define LOG_ERROR(msg) UBSIO_KVC_LOG_INTERNAL(ERROR_LEVEL, msg)
@@ -173,36 +176,36 @@ private:
 #define LOG_DEBUG(msg) UBSIO_KVC_LOG_INTERNAL(DEBUG_LEVEL, msg)
 
 // if ARGS is false, print error
-#define UBSIO_KVC_ASSERT_RETURN(ARGS, RET)             \
+#define UBSIO_KVC_ASSERT_RETURN(ARGS, RET)       \
     do {                                         \
         if (__builtin_expect(!(ARGS), 0) != 0) { \
-            LOG_ERROR("Assert " #ARGS);       \
+            LOG_ERROR("Assert " #ARGS);          \
             return RET;                          \
         }                                        \
     } while (0)
 
-#define UBSIO_KVC_ASSERT_RET_VOID(ARGS)                \
+#define UBSIO_KVC_ASSERT_RET_VOID(ARGS)          \
     do {                                         \
         if (__builtin_expect(!(ARGS), 0) != 0) { \
-            LOG_ERROR("Assert " #ARGS);       \
+            LOG_ERROR("Assert " #ARGS);          \
             return;                              \
         }                                        \
     } while (0)
 
-#define UBSIO_KVC_ASSERT(ARGS)                         \
+#define UBSIO_KVC_ASSERT(ARGS)                   \
     do {                                         \
         if (__builtin_expect(!(ARGS), 0) != 0) { \
-            LOG_ERROR("Assert " #ARGS);       \
+            LOG_ERROR("Assert " #ARGS);          \
         }                                        \
     } while (0)
 
 #define UBSIO_KVC_RETURN_ERROR(result, msg)                     \
-    do {                                                  \
-        auto innerResult = (result);                      \
-        if (UNLIKELY(innerResult != 0)) {                 \
+    do {                                                        \
+        auto innerResult = (result);                            \
+        if (UNLIKELY(innerResult != 0)) {                       \
             UBSIO_KVC_LOG_ERROR_WITH_ERRCODE(msg, innerResult); \
-            return innerResult;                           \
-        }                                                 \
+            return innerResult;                                 \
+        }                                                       \
     } while (0)
 
 inline void SafeCloseFd(int32_t &fd)

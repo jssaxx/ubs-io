@@ -42,7 +42,7 @@ int ResultLocked(BioStubState &state, const char *name)
     auto found = state.results.find(name);
     return found == state.results.end() ? RET_CACHE_OK : found->second;
 }
-}
+} // namespace
 
 extern "C" void FakeBioReset()
 {
@@ -136,7 +136,7 @@ extern "C" CResult BioGetConfigInfo(BioConfigInfo *info)
     result.fields = info->fields;
     if ((result.fields & BIO_CONFIG_NDS_ENABLED) != 0) {
         result.ndsEnabled = state.mode == STANDALONE && state.underFsType == BIO_UNDERFS_LOCAL &&
-            ResultLocked(state, "ubsio.nds.enabled") != 0;
+                            ResultLocked(state, "ubsio.nds.enabled") != 0;
         if (result.ndsEnabled) {
             result.localFileSlot = static_cast<uint8_t>(ResultLocked(state, "localFileSlot"));
         }
@@ -197,8 +197,8 @@ extern "C" CResult BioCalcLocation(uint64_t, uint64_t objectId, ObjLocation *loc
     return static_cast<CResult>(result);
 }
 
-extern "C" CResult BioGet(uint64_t, const char *, uint64_t, uint64_t length, ObjLocation,
-                           char *value, uint64_t *realLength)
+extern "C" CResult BioGet(uint64_t, const char *, uint64_t, uint64_t length, ObjLocation, char *value,
+                          uint64_t *realLength)
 {
     auto &state = State();
     std::lock_guard<std::mutex> lock(state.mutex);
@@ -214,14 +214,14 @@ extern "C" CResult BioGet(uint64_t, const char *, uint64_t, uint64_t length, Obj
     return static_cast<CResult>(result);
 }
 
-extern "C" CResult BioPut(uint64_t, const char *, const char *, uint64_t, ObjLocation)
+extern "C" CResult BioPut(uint64_t, const char *, const char *, uint64_t, ObjLocation, const char *)
 {
     auto &state = State();
     std::lock_guard<std::mutex> lock(state.mutex);
     return static_cast<CResult>(ResultLocked(state, "BioPut"));
 }
 
-extern "C" CResult BioStat(uint64_t, const char *, ObjLocation, ObjStat *stat)
+extern "C" CResult BioStat(uint64_t, const char *, ObjLocation, ObjStat *stat, char *)
 {
     auto &state = State();
     std::lock_guard<std::mutex> lock(state.mutex);
@@ -232,7 +232,8 @@ extern "C" CResult BioStat(uint64_t, const char *, ObjLocation, ObjStat *stat)
     return static_cast<CResult>(result);
 }
 
-extern "C" CResult BioBatchStat(uint64_t, const char **keys, ObjLocation *, uint32_t count, BatchObjStat *stats)
+extern "C" CResult BioBatchStat(uint64_t, const char **keys, ObjLocation *, uint32_t count, BatchObjStat *stats,
+                                char *const *)
 {
     auto &state = State();
     std::lock_guard<std::mutex> lock(state.mutex);
@@ -248,9 +249,8 @@ extern "C" CResult BioBatchStat(uint64_t, const char **keys, ObjLocation *, uint
     return RET_CACHE_OK;
 }
 
-extern "C" CResult BioBatchGet(uint64_t, const char **, const uint32_t count, uint64_t *,
-                                uint64_t *lengths, ObjLocation *, uintptr_t *valueAddrs,
-                                uint64_t *realLengths, int32_t *results)
+extern "C" CResult BioBatchGet(uint64_t, const char **, const uint32_t count, uint64_t *, uint64_t *lengths,
+                               ObjLocation *, uintptr_t *valueAddrs, uint64_t *realLengths, int32_t *results)
 {
     auto &state = State();
     std::lock_guard<std::mutex> lock(state.mutex);
@@ -277,7 +277,7 @@ extern "C" CResult BioBatchGet(uint64_t, const char **, const uint32_t count, ui
     return RET_CACHE_OK;
 }
 
-extern "C" CResult BioBatchExist(uint64_t, const char *[], ObjLocation [], uint32_t count, bool result[])
+extern "C" CResult BioBatchExist(uint64_t, const char *[], ObjLocation[], uint32_t count, bool result[])
 {
     auto &state = State();
     std::lock_guard<std::mutex> lock(state.mutex);

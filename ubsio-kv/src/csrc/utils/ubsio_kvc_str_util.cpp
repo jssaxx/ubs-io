@@ -15,11 +15,11 @@
 namespace ock {
 namespace ubsio {
 
-bool StrUtil::StrToFloat(const std::string& src, float& value)
+bool StrUtil::StrToFloat(const std::string &src, float &value)
 {
     constexpr float epsilon = 0.000001;
 
-    char* remain = nullptr;
+    char *remain = nullptr;
     errno = 0;
     value = std::strtof(src.c_str(), &remain);
     if (remain == nullptr || strlen(remain) > 0 ||
@@ -31,7 +31,7 @@ bool StrUtil::StrToFloat(const std::string& src, float& value)
     return true;
 }
 
-void StrUtil::Split(const std::string& src, const std::string& sep, std::vector<std::string>& out)
+void StrUtil::Split(const std::string &src, const std::string &sep, std::vector<std::string> &out)
 {
     std::string::size_type pos1 = 0;
     std::string::size_type pos2 = src.find(sep);
@@ -50,7 +50,7 @@ void StrUtil::Split(const std::string& src, const std::string& sep, std::vector<
     }
 }
 
-void StrUtil::Split(const std::string& src, const std::string& sep, std::set<std::string>& out)
+void StrUtil::Split(const std::string &src, const std::string &sep, std::set<std::string> &out)
 {
     std::string::size_type pos1 = 0;
     std::string::size_type pos2 = src.find(sep);

@@ -17,7 +17,7 @@
 ## 修改文件清单
 
 ```
-mooncake-store/include/dl_ubsio_api.h         (+158 行, 新增)
+mooncake-store/include/dl_ubsio_api.h         (+159 行, 新增)
 mooncake-store/include/gpu_staging_utils.h    (+16 行,  修改)
 mooncake-store/include/storage_backend.h      (+85/-1,  修改)
 mooncake-store/src/CMakeLists.txt             (+1 行,   修改)

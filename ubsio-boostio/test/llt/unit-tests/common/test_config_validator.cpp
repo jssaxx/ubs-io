@@ -12,9 +12,9 @@
 
 #include <climits>
 #include <string>
-#include "gtest/gtest.h"
-#include "bio_file_util.h"
 #include "bio_config_validator.h"
+#include "bio_file_util.h"
+#include "gtest/gtest.h"
 
 using namespace ock::bio;
 
@@ -27,7 +27,7 @@ public:
         return true;
     }
 };
-}
+} // namespace
 
 TEST(TestConfigValidator, BaseAndStringValidators)
 {

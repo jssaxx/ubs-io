@@ -10,6 +10,8 @@
  * See the Mulan PSL v2 for more details.
  */
 
+#include "ubsio_kvc.h"
+#include <ubsio_kvc_err.h>
 #include <algorithm>
 #include <cstdint>
 #include <cstdio>
@@ -18,13 +20,11 @@
 #include <new>
 #include <string_view>
 #include <vector>
-#include "ubsio_kvc_log.h"
-#include <ubsio_kvc_err.h>
 #include "dl_biosdk_api.h"
-#include "ubsio_kvc_operation.h"
 #include "ubsio_kvc_instance.h"
+#include "ubsio_kvc_log.h"
+#include "ubsio_kvc_operation.h"
 #include "ubsio_nds_manager.h"
-#include "ubsio_kvc.h"
 
 using namespace ock::ubsio;
 
@@ -86,7 +86,7 @@ bool PrepareBatchStatLocations(const char **keys, uint32_t keysCount, std::vecto
     }
     return true;
 }
-}
+} // namespace
 
 UBSIO_API int32_t UbsioKvCacheInit(int32_t devId)
 {
@@ -210,8 +210,8 @@ UBSIO_API void UbsioKvCacheFreeScanKeyResult(const UbsioKvKeyInfo **items)
     DlBioSdkApi::FreeScanKeyResult(items);
 }
 
-UBSIO_API void UbsioKvCacheExit(void) 
-{ 
+UBSIO_API void UbsioKvCacheExit(void)
+{
     KvcExit();
 }
 
@@ -245,7 +245,15 @@ UBSIO_API int32_t UbsioKvCacheUnregisterMem(void *addr, size_t length)
     return LocalFileRegistrationResult(nds::NdsManager::Instance().UnRegisterMemory(addr, length));
 }
 
-UBSIO_API int32_t UbsioKvCachePut(const char *key, void *buf, size_t length, uint32_t flags)
+static bool IgnoresSession()
+{
+    BioConfigInfo config{};
+    config.structSize = sizeof(config);
+    config.fields = BIO_CONFIG_UNDERFS_TYPE;
+    return DlBioSdkApi::GetConfigInfo(&config) == RET_CACHE_OK && config.underFsType != BIO_UNDERFS_SHARED;
+}
+
+UBSIO_API int32_t UbsioKvCachePut(const char *key, void *buf, size_t length, uint32_t flags, const char *session)
 {
     if (UNLIKELY(key == nullptr || buf == nullptr || length == 0)) {
         LOG_ERROR("Invalid parameter, length:" << length);
@@ -255,196 +263,199 @@ UBSIO_API int32_t UbsioKvCachePut(const char *key, void *buf, size_t length, uin
         LOG_ERROR("Invalid parameter");
         return UBSIO_KVC_INVALID_PARAM;
     }
-    return KvcPutData(key, buf, length, flags);
+    if (session != nullptr && IgnoresSession()) {
+        session = nullptr;
+    }
+    if (session != nullptr && strnlen(session, UBSIO_KV_SESSION_BUFFER_SIZE) > UBSIO_KV_MAX_SESSION_BYTES) {
+        LOG_ERROR("Session exceeds maximum length:" << UBSIO_KV_MAX_SESSION_BYTES << ".");
+        return UBSIO_KVC_INVALID_PARAM;
+    }
+    return KvcPutData(key, buf, length, flags, session);
 }
 
-UBSIO_API int32_t UbsioKvCacheBatchPut(const char **keys, 
-                                        uint32_t keysCount, 
-                                        void **bufs, 
-                                        size_t *lengths, 
-                                        int *results, 
-                                        uint32_t flags) 
- { 
-    if (keys == nullptr || bufs == nullptr || lengths == nullptr || results == nullptr) { 
-        LOG_ERROR("Invalid params, keysCount: " << keysCount); 
-        return UBSIO_KVC_INVALID_PARAM; 
-    } 
-    if (keysCount > MAX_BATCH_OP_COUNT || keysCount < 1) { 
-        LOG_ERROR("Invalid params, keysCount: " << keysCount); 
-        return UBSIO_KVC_INVALID_PARAM; 
-    } 
-    std::vector<std::string> key_vector; 
-    std::vector<void *> bufs_vector; 
-    std::vector<int> batchResult(keysCount, UBSIO_KVC_ERR); 
-    std::vector<size_t> lengths_vector; 
-    bufs_vector.reserve(keysCount); 
-    key_vector.reserve(keysCount); 
-    lengths_vector.reserve(keysCount); 
- 
-    for (size_t i = 0; i < keysCount; i++) { 
-        if (keys[i] == nullptr) { 
-            LOG_ERROR("Get invalid key nullptr on idx [" << i << "]"); 
-            return UBSIO_KVC_INVALID_PARAM; 
-        } 
-        if (strlen(keys[i]) > MAX_KEY_LENGTH || strlen(keys[i]) < 1) { 
-            LOG_ERROR("Get invalid key length [" << i << "]"); 
-            return UBSIO_KVC_INVALID_PARAM; 
-        } 
-        if (bufs == nullptr || bufs[i] == nullptr || lengths == nullptr || lengths[i] == 0) { 
-            LOG_ERROR("Get invalid bufs address [" << i << "]"); 
-            return UBSIO_KVC_INVALID_PARAM; 
-        } 
-        key_vector.emplace_back(keys[i]); 
-        bufs_vector.emplace_back(bufs[i]); 
-        lengths_vector.emplace_back(lengths[i]); 
-    } 
- 
-    auto ret = KvcBatchPutData(key_vector, bufs_vector, lengths_vector, batchResult, flags); 
-    if (ret != UBSIO_KVC_OK) { 
-        LOG_ERROR("batch put failed, keysCount: " << keysCount); 
-        return UBSIO_KVC_ERR; 
-    } 
-    for (uint32_t i = 0; i < keysCount; ++i) { 
-        results[i] = batchResult[i]; 
-    } 
-    return UBSIO_KVC_OK; 
+UBSIO_API int32_t UbsioKvCacheBatchPut(const char **keys, uint32_t keysCount, void **bufs, size_t *lengths,
+                                       int *results, uint32_t flags, const char *const *sessions)
+{
+    if (keys == nullptr || bufs == nullptr || lengths == nullptr || results == nullptr) {
+        LOG_ERROR("Invalid params, keysCount: " << keysCount);
+        return UBSIO_KVC_INVALID_PARAM;
+    }
+    if (keysCount > MAX_BATCH_OP_COUNT || keysCount < 1) {
+        LOG_ERROR("Invalid params, keysCount: " << keysCount);
+        return UBSIO_KVC_INVALID_PARAM;
+    }
+    std::vector<std::string> key_vector;
+    std::vector<void *> bufs_vector;
+    if (sessions != nullptr && IgnoresSession()) {
+        sessions = nullptr;
+    }
+    std::vector<int> batchResult(keysCount, UBSIO_KVC_ERR);
+    std::vector<size_t> lengths_vector;
+    bufs_vector.reserve(keysCount);
+    key_vector.reserve(keysCount);
+    lengths_vector.reserve(keysCount);
+
+    for (size_t i = 0; i < keysCount; i++) {
+        if (keys[i] == nullptr) {
+            LOG_ERROR("Get invalid key nullptr on idx [" << i << "]");
+            return UBSIO_KVC_INVALID_PARAM;
+        }
+        if (strlen(keys[i]) > MAX_KEY_LENGTH || strlen(keys[i]) < 1) {
+            LOG_ERROR("Get invalid key length [" << i << "]");
+            return UBSIO_KVC_INVALID_PARAM;
+        }
+        if (bufs == nullptr || bufs[i] == nullptr || lengths == nullptr || lengths[i] == 0) {
+            LOG_ERROR("Get invalid bufs address [" << i << "]");
+            return UBSIO_KVC_INVALID_PARAM;
+        }
+        if (sessions != nullptr && sessions[i] != nullptr &&
+            strnlen(sessions[i], UBSIO_KV_SESSION_BUFFER_SIZE) > UBSIO_KV_MAX_SESSION_BYTES) {
+            LOG_ERROR("Session exceeds maximum length, item:" << i << ".");
+            return UBSIO_KVC_INVALID_PARAM;
+        }
+        key_vector.emplace_back(keys[i]);
+        bufs_vector.emplace_back(bufs[i]);
+        lengths_vector.emplace_back(lengths[i]);
+    }
+
+    auto ret = KvcBatchPutData(key_vector, bufs_vector, lengths_vector, batchResult, flags, sessions);
+    if (ret != UBSIO_KVC_OK) {
+        LOG_ERROR("batch put failed, keysCount: " << keysCount);
+        return UBSIO_KVC_ERR;
+    }
+    for (uint32_t i = 0; i < keysCount; ++i) {
+        results[i] = batchResult[i];
+    }
+    return UBSIO_KVC_OK;
 }
 
-UBSIO_API int32_t UbsioKvCacheGet(const char *key, void *buf, size_t length, uint32_t flags) 
-{ 
-    if (key == nullptr || buf == nullptr || length == 0) { 
-        LOG_ERROR("Invalid params"); 
-        return UBSIO_KVC_INVALID_PARAM; 
-    } 
-    if (strlen(key) > MAX_KEY_LENGTH || strlen(key) < 1) { 
-        LOG_ERROR("Invalid params"); 
-        return UBSIO_KVC_INVALID_PARAM; 
-    } 
-    return KvcGetData(key, buf, length, flags); 
+UBSIO_API int32_t UbsioKvCacheGet(const char *key, void *buf, size_t length, uint32_t flags)
+{
+    if (key == nullptr || buf == nullptr || length == 0) {
+        LOG_ERROR("Invalid params");
+        return UBSIO_KVC_INVALID_PARAM;
+    }
+    if (strlen(key) > MAX_KEY_LENGTH || strlen(key) < 1) {
+        LOG_ERROR("Invalid params");
+        return UBSIO_KVC_INVALID_PARAM;
+    }
+    return KvcGetData(key, buf, length, flags);
 }
 
-UBSIO_API bool UbsioKvCacheExist(const char *key, uint32_t flags) 
-{ 
-    if (key == nullptr || strlen(key) > MAX_KEY_LENGTH || strlen(key) < 1) { 
-        LOG_ERROR("Invalid params"); 
-        return false; 
-    } 
-    return KvcExistKey(key, flags); 
+UBSIO_API bool UbsioKvCacheExist(const char *key, uint32_t flags)
+{
+    if (key == nullptr || strlen(key) > MAX_KEY_LENGTH || strlen(key) < 1) {
+        LOG_ERROR("Invalid params");
+        return false;
+    }
+    return KvcExistKey(key, flags);
 }
 
-UBSIO_API int32_t UbsioKvCacheDelete(const char *key, uint32_t flags) 
-{ 
-    if (key == nullptr || strlen(key) > MAX_KEY_LENGTH || strlen(key) < 1) { 
+UBSIO_API int32_t UbsioKvCacheDelete(const char *key, uint32_t flags)
+{
+    if (key == nullptr || strlen(key) > MAX_KEY_LENGTH || strlen(key) < 1) {
         LOG_ERROR("Invalid parameter");
-        return UBSIO_KVC_INVALID_PARAM; 
-    } 
-    return KvcDeleteKey(key, flags); 
+        return UBSIO_KVC_INVALID_PARAM;
+    }
+    return KvcDeleteKey(key, flags);
 }
 
-UBSIO_API int32_t UbsioKvCacheBatchDelete(const char **keys, uint32_t keysCount, int32_t *results, uint32_t flags) 
-{ 
-    if (keys == nullptr || results == nullptr) { 
+UBSIO_API int32_t UbsioKvCacheBatchDelete(const char **keys, uint32_t keysCount, int32_t *results, uint32_t flags)
+{
+    if (keys == nullptr || results == nullptr) {
         LOG_ERROR("Invalid parameter");
-        return UBSIO_KVC_INVALID_PARAM; 
-    } 
-    if (keysCount > MAX_BATCH_OP_COUNT || keysCount < 1) { 
+        return UBSIO_KVC_INVALID_PARAM;
+    }
+    if (keysCount > MAX_BATCH_OP_COUNT || keysCount < 1) {
         LOG_ERROR("Invalid parameter");
-        return UBSIO_KVC_INVALID_PARAM; 
-    } 
-    std::vector<std::string> key_vector; 
-    std::vector<int> delete_results_vector(keysCount, UBSIO_KVC_ERR); 
-    key_vector.reserve(keysCount); 
+        return UBSIO_KVC_INVALID_PARAM;
+    }
+    std::vector<std::string> key_vector;
+    std::vector<int> delete_results_vector(keysCount, UBSIO_KVC_ERR);
+    key_vector.reserve(keysCount);
 
-    for (size_t i = 0; i < keysCount; i++) { 
-        if (keys[i] == nullptr) { 
-            LOG_ERROR("Get invalid key nullptr on idx [" << i << "]"); 
-            return UBSIO_KVC_INVALID_PARAM; 
-        } 
-        if (strlen(keys[i]) > MAX_KEY_LENGTH || strlen(keys[i]) < 1) { 
-            LOG_ERROR("Get invalid key length [" << i << "]"); 
-            return UBSIO_KVC_INVALID_PARAM; 
-        } 
-        key_vector.emplace_back(keys[i]); 
-    } 
+    for (size_t i = 0; i < keysCount; i++) {
+        if (keys[i] == nullptr) {
+            LOG_ERROR("Get invalid key nullptr on idx [" << i << "]");
+            return UBSIO_KVC_INVALID_PARAM;
+        }
+        if (strlen(keys[i]) > MAX_KEY_LENGTH || strlen(keys[i]) < 1) {
+            LOG_ERROR("Get invalid key length [" << i << "]");
+            return UBSIO_KVC_INVALID_PARAM;
+        }
+        key_vector.emplace_back(keys[i]);
+    }
 
-    auto ret = KvcBatchDeleteKey(key_vector, delete_results_vector, flags); 
-    if (ret != UBSIO_KVC_OK) { 
-        LOG_ERROR("Kvc batch delete failed"); 
-        return UBSIO_KVC_ERR; 
-    } 
-    for (uint32_t i = 0; i < keysCount; ++i) { 
-        results[i] = delete_results_vector[i]; 
-    } 
-    return UBSIO_KVC_OK; 
+    auto ret = KvcBatchDeleteKey(key_vector, delete_results_vector, flags);
+    if (ret != UBSIO_KVC_OK) {
+        LOG_ERROR("Kvc batch delete failed");
+        return UBSIO_KVC_ERR;
+    }
+    for (uint32_t i = 0; i < keysCount; ++i) {
+        results[i] = delete_results_vector[i];
+    }
+    return UBSIO_KVC_OK;
 }
 
-UBSIO_API int32_t UbsioKvCacheGetLength(const char *key, size_t *length, uint32_t flags) 
-{ 
-    if (key == nullptr || length == nullptr || strlen(key) > MAX_KEY_LENGTH || strlen(key) < 1) { 
-        LOG_ERROR("Invalid params"); 
-        return UBSIO_KVC_INVALID_PARAM; 
-    } 
-    uint32_t size = 0; 
-    auto ret = KvcGetKeyLength(key, size, flags); 
-    if (ret != UBSIO_KVC_OK) { 
-        LOG_ERROR("KvcGetKeyLength failed"); 
-        return ret; 
-    } 
-    *length = static_cast<size_t>(size); 
-    return UBSIO_KVC_OK; 
+UBSIO_API int32_t UbsioKvCacheGetLength(const char *key, size_t *length, uint32_t flags)
+{
+    if (key == nullptr || length == nullptr || strlen(key) > MAX_KEY_LENGTH || strlen(key) < 1) {
+        LOG_ERROR("Invalid params");
+        return UBSIO_KVC_INVALID_PARAM;
+    }
+    uint32_t size = 0;
+    auto ret = KvcGetKeyLength(key, size, flags);
+    if (ret != UBSIO_KVC_OK) {
+        LOG_ERROR("KvcGetKeyLength failed");
+        return ret;
+    }
+    *length = static_cast<size_t>(size);
+    return UBSIO_KVC_OK;
 }
 
-UBSIO_API int32_t UbsioKvCacheBatchGetLength(const char **keys, 
-                                            uint32_t keysCount, 
-                                            size_t *lengths, 
-                                            int32_t *results, 
-                                            uint32_t flags) 
-{ 
-    if (keys == nullptr || lengths == nullptr || results == nullptr) { 
-        LOG_ERROR("Invalid params, keysCount: " << keysCount); 
-        return UBSIO_KVC_INVALID_PARAM; 
-    } 
-    if (keysCount > MAX_BATCH_OP_COUNT || keysCount < 1) { 
-        LOG_ERROR("Invalid params, keysCount: " << keysCount); 
-        return UBSIO_KVC_INVALID_PARAM; 
-    } 
-    std::vector<std::string> key_vector; 
-    std::vector<int> length_results_vector(keysCount, UBSIO_KVC_ERR); 
-    std::vector<uint32_t> get_lengths; 
-    key_vector.reserve(keysCount); 
-    get_lengths.reserve(keysCount); 
+UBSIO_API int32_t UbsioKvCacheBatchGetLength(const char **keys, uint32_t keysCount, size_t *lengths, int32_t *results,
+                                             uint32_t flags)
+{
+    if (keys == nullptr || lengths == nullptr || results == nullptr) {
+        LOG_ERROR("Invalid params, keysCount: " << keysCount);
+        return UBSIO_KVC_INVALID_PARAM;
+    }
+    if (keysCount > MAX_BATCH_OP_COUNT || keysCount < 1) {
+        LOG_ERROR("Invalid params, keysCount: " << keysCount);
+        return UBSIO_KVC_INVALID_PARAM;
+    }
+    std::vector<std::string> key_vector;
+    std::vector<int> length_results_vector(keysCount, UBSIO_KVC_ERR);
+    std::vector<uint32_t> get_lengths;
+    key_vector.reserve(keysCount);
+    get_lengths.reserve(keysCount);
 
+    for (size_t i = 0; i < keysCount; i++) {
+        if (keys[i] == nullptr) {
+            LOG_ERROR("Get invalid key nullptr on idx [" << i << "]");
+            return UBSIO_KVC_INVALID_PARAM;
+        }
+        if (strlen(keys[i]) > MAX_KEY_LENGTH || strlen(keys[i]) < 1) {
+            LOG_ERROR("Get invalid key length [" << i << "]");
+            return UBSIO_KVC_INVALID_PARAM;
+        }
+        key_vector.emplace_back(keys[i]);
+    }
 
-    for (size_t i = 0; i < keysCount; i++) { 
-        if (keys[i] == nullptr) { 
-            LOG_ERROR("Get invalid key nullptr on idx [" << i << "]"); 
-            return UBSIO_KVC_INVALID_PARAM; 
-        } 
-        if (strlen(keys[i]) > MAX_KEY_LENGTH || strlen(keys[i]) < 1) { 
-            LOG_ERROR("Get invalid key length [" << i << "]"); 
-            return UBSIO_KVC_INVALID_PARAM; 
-        } 
-        key_vector.emplace_back(keys[i]); 
-    } 
-
-    auto ret = KvcBatchGetLengthKey(key_vector, get_lengths, length_results_vector, flags); 
-    if (ret != UBSIO_KVC_OK) { 
-        LOG_ERROR("Kvc batch get length failed"); 
-        return UBSIO_KVC_ERR; 
-    } 
-    for (uint32_t i = 0; i < keysCount; ++i) { 
-        lengths[i] = static_cast<size_t>(get_lengths[i]); 
-        results[i] = length_results_vector[i]; 
-    } 
-    return UBSIO_KVC_OK; 
+    auto ret = KvcBatchGetLengthKey(key_vector, get_lengths, length_results_vector, flags);
+    if (ret != UBSIO_KVC_OK) {
+        LOG_ERROR("Kvc batch get length failed");
+        return UBSIO_KVC_ERR;
+    }
+    for (uint32_t i = 0; i < keysCount; ++i) {
+        lengths[i] = static_cast<size_t>(get_lengths[i]);
+        results[i] = length_results_vector[i];
+    }
+    return UBSIO_KVC_OK;
 }
 
-UBSIO_API int32_t UbsioKvCacheBatchGet(const char **keys,
-                                       uint32_t keysCount,
-                                       void **bufs,
-                                       size_t *lengths,
-                                       int *results,
-                                       uint32_t flags)
+UBSIO_API int32_t UbsioKvCacheBatchGet(const char **keys, uint32_t keysCount, void **bufs, size_t *lengths,
+                                       int *results, uint32_t flags)
 {
     if (UNLIKELY(keys == nullptr || bufs == nullptr || lengths == nullptr || results == nullptr)) {
         LOG_ERROR("Invalid params, keysCount:" << keysCount << ".");
@@ -474,18 +485,30 @@ UBSIO_API int32_t UbsioKvCacheBatchGet(const char **keys,
     return UBSIO_KVC_OK;
 }
 
-UBSIO_API int32_t UbsioKvCacheBatchStat(const char **keys, uint32_t keysCount, UbsioKvBatchStat *stats,
-    uint32_t flags)
+UBSIO_API int32_t UbsioKvCacheBatchStat(const char **keys, uint32_t keysCount, UbsioKvBatchStat *stats, uint32_t flags,
+                                        char *const *sessions)
 {
     if (UNLIKELY(!IsBatchStatRequestValid(keys, keysCount, stats, flags))) {
         return UBSIO_KVC_INVALID_PARAM;
     }
 
+    if (sessions != nullptr) {
+        for (uint32_t index = 0; index < keysCount; ++index) {
+            if (sessions[index] == nullptr) {
+                LOG_ERROR("Invalid Session output buffer, item:" << index << ".");
+                return UBSIO_KVC_INVALID_PARAM;
+            }
+            sessions[index][0] = '\0';
+        }
+        if (IgnoresSession()) {
+            sessions = nullptr;
+        }
+    }
     static thread_local std::vector<ObjLocation> locations;
     if (UNLIKELY(!PrepareBatchStatLocations(keys, keysCount, locations))) {
         return UBSIO_KVC_BIO_ERR;
     }
-    auto ret = DlBioSdkApi::BatchStat(DEFAULT_TENANT_ID, keys, locations.data(), keysCount, stats);
+    auto ret = DlBioSdkApi::BatchStat(DEFAULT_TENANT_ID, keys, locations.data(), keysCount, stats, sessions);
     if (UNLIKELY(ret != RET_CACHE_OK)) {
         LOG_ERROR("Bio batch stat failed, ret:" << ret << ", keys count:" << keysCount << ".");
         return UBSIO_KVC_BIO_ERR;
@@ -494,11 +517,11 @@ UBSIO_API int32_t UbsioKvCacheBatchStat(const char **keys, uint32_t keysCount, U
 }
 
 UBSIO_API int32_t UbsioKvCacheBatchGetDirect(const char *const *keys, uint32_t keysCount, const uint8_t *ownerSlots,
-                                 void *const *const *buffers, const size_t *const *lengths,
-                                 const uint32_t *iovCounts, int *results)
+                                             void *const *const *buffers, const size_t *const *lengths,
+                                             const uint32_t *iovCounts, int *results)
 {
-    if (!keys || !ownerSlots || !buffers || !lengths || !iovCounts || !results ||
-        keysCount == 0 || keysCount > MAX_BATCH_OP_COUNT) {
+    if (!keys || !ownerSlots || !buffers || !lengths || !iovCounts || !results || keysCount == 0 ||
+        keysCount > MAX_BATCH_OP_COUNT) {
         return UBSIO_KVC_INVALID_PARAM;
     }
     return KvcInstance::ReadLocalFiles(keys, keysCount, ownerSlots, buffers, lengths, iovCounts, results);

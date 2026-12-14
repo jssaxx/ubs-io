@@ -10,8 +10,10 @@
  * See the Mulan PSL v2 for more details.
  */
 
+#include "kv_operation.h"
 #include <fcntl.h>
 #include <sys/mman.h>
+#include <cerrno>
 #include <cstring>
 #include <functional>
 #include <memory>
@@ -19,10 +21,9 @@
 #include <string_view>
 #include <vector>
 #include "bio_c.h"
-#include "ubsio_kvc_log.h"
-#include "ubsio_kvc_err.h"
 #include "dl_biosdk_api.h"
-#include "kv_operation.h"
+#include "ubsio_kvc_err.h"
+#include "ubsio_kvc_log.h"
 
 namespace ock {
 namespace ubsio {
@@ -32,12 +33,36 @@ std::mutex KvOperation::gLock;
 constexpr uint32_t BATCH_LIMIT = 1000;
 
 namespace {
+bool WaitPutBatch(sem_t &sem)
+{
+    int waitRet;
+    do {
+        waitRet = sem_wait(&sem);
+    } while (waitRet != 0 && errno == EINTR);
+    if (sem_destroy(&sem) != 0 || waitRet != 0) {
+        LOG_ERROR("Wait for admitted batch Put operations failed.");
+        return false;
+    }
+    return true;
+}
+
+int32_t CancelPutBatch(sem_t &sem, std::atomic<uint32_t> &remaining, uint32_t cancelled)
+{
+    if (remaining.fetch_sub(cancelled) == cancelled && sem_post(&sem) != 0) {
+        LOG_ERROR("Notify cancelled batch Put failed.");
+    }
+    if (!WaitPutBatch(sem)) {
+        LOG_ERROR("Drain cancelled batch Put failed.");
+    }
+    return UBSIO_KVC_ERR;
+}
+
 struct BatchGetWorkspace {
     std::vector<ObjLocation> locations;
     std::vector<uint64_t> realLengths;
     std::vector<uint64_t> offsets;
 };
-}
+} // namespace
 
 int32_t KvOperation::Initialize(const std::string &path)
 {
@@ -61,33 +86,38 @@ void KvOperation::UnInitialize(void)
     mInited = false;
 }
 
-int32_t KvOperation::KvPutData(const std::string &key, void *value, size_t len)
+int32_t KvOperation::KvPutData(const std::string &key, void *value, size_t len, const char *session)
 {
     ObjLocation location;
-    CResult status = DlBioSdkApi::CalcLocation(tenantId, static_cast<uint64_t>(std::hash<std::string>{}(key)), &location);
+    CResult status =
+        DlBioSdkApi::CalcLocation(tenantId, static_cast<uint64_t>(std::hash<std::string>{}(key)), &location);
     if (UNLIKELY(status != CResult::RET_CACHE_OK)) {
         LOG_ERROR("Calc location failed, status:" << status);
         return UBSIO_KVC_ERR;
     }
-    return DlBioSdkApi::Put(tenantId, key.c_str(), reinterpret_cast<char*>(value), (uint64_t)len, location);
+    return DlBioSdkApi::Put(tenantId, key.c_str(), reinterpret_cast<char *>(value), static_cast<uint64_t>(len),
+                            location, session);
 }
 
 int32_t KvOperation::KvGetData(const std::string &key, void *value, size_t len)
 {
     ObjLocation location;
-    CResult status = DlBioSdkApi::CalcLocation(tenantId, static_cast<uint64_t>(std::hash<std::string>{}(key)), &location);
+    CResult status =
+        DlBioSdkApi::CalcLocation(tenantId, static_cast<uint64_t>(std::hash<std::string>{}(key)), &location);
     if (UNLIKELY(status != CResult::RET_CACHE_OK)) {
         LOG_ERROR("CalcLocation failed with returned status " << status);
         return UBSIO_KVC_ERR;
     }
     uint64_t outLength = 0;
-    return DlBioSdkApi::Get(tenantId, key.c_str(), 0, (uint64_t)len, location, reinterpret_cast<char*>(value), &outLength);
+    return DlBioSdkApi::Get(tenantId, key.c_str(), 0, (uint64_t)len, location, reinterpret_cast<char *>(value),
+                            &outLength);
 }
 
 int32_t KvOperation::KvDeleteKey(const std::string &key)
 {
     ObjLocation location;
-    CResult status = DlBioSdkApi::CalcLocation(tenantId, static_cast<uint64_t>(std::hash<std::string>{}(key)), &location);
+    CResult status =
+        DlBioSdkApi::CalcLocation(tenantId, static_cast<uint64_t>(std::hash<std::string>{}(key)), &location);
     if (UNLIKELY(status != CResult::RET_CACHE_OK)) {
         LOG_ERROR("CalcLocation failed with returned status " << status);
         return UBSIO_KVC_ERR;
@@ -98,7 +128,8 @@ int32_t KvOperation::KvDeleteKey(const std::string &key)
 bool KvOperation::KvExistKey(const std::string &key)
 {
     ObjLocation location;
-    CResult status = DlBioSdkApi::CalcLocation(tenantId, static_cast<uint64_t>(std::hash<std::string>{}(key)), &location);
+    CResult status =
+        DlBioSdkApi::CalcLocation(tenantId, static_cast<uint64_t>(std::hash<std::string>{}(key)), &location);
     if (UNLIKELY(status != CResult::RET_CACHE_OK)) {
         LOG_ERROR("CalcLocation failed with returned status " << status);
         return false;
@@ -115,7 +146,8 @@ bool KvOperation::KvExistKey(const std::string &key)
 int32_t KvOperation::KvGetLengthKey(const std::string &key, uint32_t &length)
 {
     ObjLocation location;
-    CResult status = DlBioSdkApi::CalcLocation(tenantId, static_cast<uint64_t>(std::hash<std::string>{}(key)), &location);
+    CResult status =
+        DlBioSdkApi::CalcLocation(tenantId, static_cast<uint64_t>(std::hash<std::string>{}(key)), &location);
     if (UNLIKELY(status != CResult::RET_CACHE_OK)) {
         LOG_ERROR("CalcLocation failed with returned status " << status);
         return UBSIO_KVC_ERR;
@@ -131,17 +163,18 @@ int32_t KvOperation::KvGetLengthKey(const std::string &key, uint32_t &length)
     return UBSIO_KVC_OK;
 }
 
-int32_t KvOperation::BatchKvGetData(const std::vector<std::string> &key, void **bufs,
-    std::vector<size_t> &lengths, std::vector<int> &results)
+int32_t KvOperation::BatchKvGetData(const std::vector<std::string> &key, void **bufs, std::vector<size_t> &lengths,
+                                    std::vector<int> &results)
 {
     uint32_t keysCount = key.size();
     std::vector<ObjLocation> locationVec(keysCount);
     std::vector<uint64_t> realLength(keysCount);
     std::vector<uint64_t> offsets(keysCount, 0);
-    std::vector<const char*> keys(keysCount);
+    std::vector<const char *> keys(keysCount);
     for (size_t i = 0; i < keysCount; i++) {
         ObjLocation location;
-        CResult status = DlBioSdkApi::CalcLocation(tenantId, static_cast<uint64_t>(std::hash<std::string>{}(key[i])), &location);
+        CResult status =
+            DlBioSdkApi::CalcLocation(tenantId, static_cast<uint64_t>(std::hash<std::string>{}(key[i])), &location);
         if (UNLIKELY(status != CResult::RET_CACHE_OK)) {
             LOG_ERROR("Calc location failed, status:" << status);
             return UBSIO_KVC_ERR;
@@ -151,11 +184,10 @@ int32_t KvOperation::BatchKvGetData(const std::vector<std::string> &key, void **
     }
 
     return DlBioSdkApi::BatchGet(tenantId, keys.data(), keysCount, offsets.data(), lengths.data(), locationVec.data(),
-        reinterpret_cast<uintptr_t *>(bufs), realLength.data(), results.data());
+                                 reinterpret_cast<uintptr_t *>(bufs), realLength.data(), results.data());
 }
 
-int32_t KvOperation::BatchKvGetData(const char **keys, uint32_t keysCount, void **bufs, size_t *lengths,
-    int *results)
+int32_t KvOperation::BatchKvGetData(const char **keys, uint32_t keysCount, void **bufs, size_t *lengths, int *results)
 {
     static_assert(sizeof(size_t) == sizeof(uint64_t), "Size_t must be 64-bit.");
     static_assert(sizeof(int) == sizeof(int32_t), "Int must be 32-bit.");
@@ -178,8 +210,9 @@ int32_t KvOperation::BatchKvGetData(const char **keys, uint32_t keysCount, void 
     }
 
     return DlBioSdkApi::BatchGet(tenantId, keys, keysCount, workspace.offsets.data(),
-        reinterpret_cast<uint64_t *>(lengths), workspace.locations.data(), reinterpret_cast<uintptr_t *>(bufs),
-        workspace.realLengths.data(), reinterpret_cast<int32_t *>(results));
+                                 reinterpret_cast<uint64_t *>(lengths), workspace.locations.data(),
+                                 reinterpret_cast<uintptr_t *>(bufs), workspace.realLengths.data(),
+                                 reinterpret_cast<int32_t *>(results));
 }
 
 int32_t KvOperation::BatchKvExistKey(const std::vector<std::string> &key, bool *results)
@@ -189,7 +222,8 @@ int32_t KvOperation::BatchKvExistKey(const std::vector<std::string> &key, bool *
     std::vector<const char *> keys(keysCount);
     for (size_t i = 0; i < keysCount; i++) {
         ObjLocation location;
-        CResult status = DlBioSdkApi::CalcLocation(tenantId, static_cast<uint64_t>(std::hash<std::string>{}(key[i])), &location);
+        CResult status =
+            DlBioSdkApi::CalcLocation(tenantId, static_cast<uint64_t>(std::hash<std::string>{}(key[i])), &location);
         if (UNLIKELY(status != CResult::RET_CACHE_OK)) {
             LOG_ERROR("Calc location failed, status:" << status);
             return UBSIO_KVC_ERR;
@@ -206,13 +240,17 @@ int32_t KvOperation::BatchKvExistKey(const std::vector<std::string> &key, bool *
     return UBSIO_KVC_OK;
 }
 
-int32_t KvOperation::BatchKvPutData(const std::vector<std::string> &key, std::vector<void*> &value,
-    std::vector<size_t> &lengths, std::vector<int> &results)
+int32_t KvOperation::BatchKvPutData(const std::vector<std::string> &key, std::vector<void *> &value,
+                                    std::vector<size_t> &lengths, std::vector<int> &results,
+                                    const char *const *sessions)
 {
     auto totalSize = key.size();
     for (uint32_t start = 0; start < totalSize; start += BATCH_LIMIT) {
         sem_t sem;
-        sem_init(&sem, 0, 0);
+        if (sem_init(&sem, 0, 0) != 0) {
+            LOG_ERROR("Initialize batch Put completion semaphore failed.");
+            return UBSIO_KVC_ERR;
+        }
         uint32_t end = std::min(start + BATCH_LIMIT, (uint32_t)totalSize);
         uint32_t batchSize = end - start;
         auto keySize = std::make_shared<std::atomic<uint32_t>>(batchSize);
@@ -221,28 +259,30 @@ int32_t KvOperation::BatchKvPutData(const std::vector<std::string> &key, std::ve
             auto keyCopy = key[i];
             auto valueCopy = value[i];
             auto lengthCopy = lengths[i];
-            std::function<void()> func = [this, index, keyCopy, valueCopy, lengthCopy,
-                &results, keySize, &sem, totalSize]() {
-                auto ret = KvPutData(keyCopy, valueCopy, lengthCopy);
+            const auto *session = sessions == nullptr ? nullptr : sessions[i];
+            std::function<void()> func = [this, index, keyCopy, valueCopy, lengthCopy, session, &results, keySize, &sem,
+                                          totalSize]() {
+                auto ret = KvPutData(keyCopy, valueCopy, lengthCopy, session);
                 if (ret != UBSIO_KVC_OK) {
-                    LOG_ERROR("Batch put data failed, ret: " << ret
-                        << " batch num: " << totalSize << " i:" << index);
+                    LOG_ERROR("Batch put data failed, ret: " << ret << " batch num: " << totalSize << " i:" << index);
                 }
                 results[index] = ret;
                 if (keySize->fetch_sub(1) == 1) {
-                    sem_post(&sem);
+                    if (sem_post(&sem) != 0) {
+                        LOG_ERROR("Notify batch Put completion failed.");
+                    }
                 }
             };
 
             auto result = mKvExecutor->Execute(func);
             if (!result) {
                 LOG_ERROR("Execute batch put data, batch num: " << totalSize << " i:" << i);
-                sem_destroy(&sem);
-                return UBSIO_KVC_ERR;
+                return CancelPutBatch(sem, *keySize, end - i);
             }
         }
-        sem_wait(&sem);
-        sem_destroy(&sem);
+        if (!WaitPutBatch(sem)) {
+            return UBSIO_KVC_ERR;
+        }
     }
     return UBSIO_KVC_OK;
 }
@@ -259,12 +299,10 @@ int32_t KvOperation::BatchKvDeleteKey(const std::vector<std::string> &key, std::
         for (uint32_t i = start; i < end; i++) {
             auto index = i;
             auto keyCopy = key[i];
-            std::function<void()> func = [this, index, keyCopy, &results,
-                keySize, &sem, totalSize]() {
+            std::function<void()> func = [this, index, keyCopy, &results, keySize, &sem, totalSize]() {
                 auto ret = KvDeleteKey(keyCopy);
                 if (ret != UBSIO_KVC_OK) {
-                    LOG_ERROR("Batch delete key failed, ret: " << ret
-                        << " batch num: " << totalSize << " i:" << index);
+                    LOG_ERROR("Batch delete key failed, ret: " << ret << " batch num: " << totalSize << " i:" << index);
                 }
                 results[index] = ret;
                 if (keySize->fetch_sub(1) == 1) {
@@ -298,12 +336,10 @@ int32_t KvOperation::BatchGetLengthKey(const std::vector<std::string> &key, std:
         for (uint32_t i = start; i < end; i++) {
             auto index = i;
             auto keyCopy = key[i];
-            std::function<void()> func = [this, index, keyCopy, &lengths, &results,
-                keySize, &sem, totalSize]() {
+            std::function<void()> func = [this, index, keyCopy, &lengths, &results, keySize, &sem, totalSize]() {
                 auto ret = KvGetLengthKey(keyCopy, lengths[index]);
                 if (ret != UBSIO_KVC_OK) {
-                    LOG_ERROR("Batch get length failed, ret: " << ret
-                        << " batch num: " << totalSize << " i:" << index);
+                    LOG_ERROR("Batch get length failed, ret: " << ret << " batch num: " << totalSize << " i:" << index);
                 }
                 results[index] = ret;
                 if (keySize->fetch_sub(1) == 1) {
