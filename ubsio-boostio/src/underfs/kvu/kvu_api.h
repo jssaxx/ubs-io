@@ -28,8 +28,8 @@ extern "C" {
 typedef struct {
     /* 设备 URI；多设备用逗号分隔（如 "/dev/kvsim0,/dev/kvsim1"），书写顺序即设备编号 */
     const char *device;
-    const char *libPath;   /* libkvapi_sim.so 路径，NULL 表示按默认路径搜索 */
-    const char *keyspace;  /* 默认 "ubsio"，独占使用（每块设备上同名 keyspace） */
+    const char *libPath;  /* libkvapi_sim.so 路径，NULL 表示按默认路径搜索 */
+    const char *keyspace; /* 默认 "ubsio"，独占使用（每块设备上同名 keyspace） */
 } kvu_params_t;
 
 typedef struct kvu_ctx kvu_ctx_t; /* 不透明句柄，定义见 kvu_internal.h */

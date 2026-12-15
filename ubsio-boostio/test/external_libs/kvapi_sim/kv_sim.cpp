@@ -21,6 +21,7 @@
 
 #include "kv_snia.h"
 
+#include <sys/mman.h>
 #include <atomic>
 #include <cstdio>
 #include <cstdlib>
@@ -30,7 +31,6 @@
 #include <mutex>
 #include <new>
 #include <string>
-#include <sys/mman.h>
 #include <vector>
 
 namespace {
@@ -38,17 +38,17 @@ namespace {
 /* ---------------- 环境变量（故障注入，默认关闭） ---------------- */
 
 constexpr uint64_t KVSIM_DEFAULT_MAX_VALUE_LEN = 67108864; /* 64 MiB，可经 KVSIM_MAX_VALUE_LEN 调整 */
-constexpr uint64_t KVSIM_ARENA_SIZE = 20ULL << 30;       /* 槽数组 + 值区总大小，物理内存按需分配 */
-constexpr uint32_t KVSIM_NSLOT = 1u << 20;               /* 1M 槽 */
-constexpr uint32_t KVSIM_MAX_ITERATORS = 16;              /* 每台设备的迭代器句柄上限 */
+constexpr uint64_t KVSIM_ARENA_SIZE = 20ULL << 30;         /* 槽数组 + 值区总大小，物理内存按需分配 */
+constexpr uint32_t KVSIM_NSLOT = 1u << 20;                 /* 1M 槽 */
+constexpr uint32_t KVSIM_MAX_ITERATORS = 16;               /* 每台设备的迭代器句柄上限 */
 constexpr uint32_t KVSIM_SNIA_ALIGN = 512;
 
 struct SimEnv {
     uint64_t maxValueLen = KVSIM_DEFAULT_MAX_VALUE_LEN;
-    uint64_t faultIoAfter = 0;        /* KVSIM_FAULT_IO：第 N 次 IO 返回 KVS_ERR_SYS_IO */
-    bool faultCapacity = false;       /* KVSIM_FAULT_CAPACITY */
-    bool rejectZeroMask = false;      /* KVSIM_REJECT_ZERO_MASK */
-    int iterFormat = 0;               /* KVSIM_ITER_FORMAT：0=[uint32 klen][key bytes]，1=仅 key */
+    uint64_t faultIoAfter = 0;   /* KVSIM_FAULT_IO：第 N 次 IO 返回 KVS_ERR_SYS_IO */
+    bool faultCapacity = false;  /* KVSIM_FAULT_CAPACITY */
+    bool rejectZeroMask = false; /* KVSIM_REJECT_ZERO_MASK */
+    int iterFormat = 0;          /* KVSIM_ITER_FORMAT：0=[uint32 klen][key bytes]，1=仅 key */
 
     static SimEnv Load()
     {
@@ -93,9 +93,9 @@ struct SimHeader {
     uint64_t magic;
     uint32_t version;
     uint32_t nslot;
-    uint64_t valBase;    /* 值区起点（槽数组之后） */
-    uint64_t valNext;    /* 值区分配指针（单调递增） */
-    uint64_t valCap;     /* 值区容量 */
+    uint64_t valBase; /* 值区起点（槽数组之后） */
+    uint64_t valNext; /* 值区分配指针（单调递增） */
+    uint64_t valCap;  /* 值区容量 */
 };
 
 struct SimSlot {
@@ -163,15 +163,13 @@ struct SimEngine {
     }
 
     /* upsert：先写值数据与槽字段，最后原子置 ACTIVE 发布给无锁读者；同 key 的旧槽置 DELETED。 */
-    kvs_result_t Put(const uint8_t *key, uint32_t klen, const uint8_t *val, uint32_t vlen,
-                     uint64_t mtime)
+    kvs_result_t Put(const uint8_t *key, uint32_t klen, const uint8_t *val, uint32_t vlen, uint64_t mtime)
     {
         std::lock_guard<std::mutex> guard(writeLock);
         return PutLocked(key, klen, val, vlen, mtime);
     }
 
-    kvs_result_t PutLocked(const uint8_t *key, uint32_t klen, const uint8_t *val, uint32_t vlen,
-                           uint64_t mtime)
+    kvs_result_t PutLocked(const uint8_t *key, uint32_t klen, const uint8_t *val, uint32_t vlen, uint64_t mtime)
     {
         uint64_t voff = AllocVal(vlen);
         if (voff == UINT64_MAX) {
@@ -190,7 +188,7 @@ struct SimEngine {
             }
         }
         if (slot == nullptr) {
-            hdr->valNext -= vlen; /* 回退本次值区分配 */
+            hdr->valNext -= vlen;       /* 回退本次值区分配 */
             return KVS_ERR_KS_CAPACITY; /* 槽耗尽 */
         }
         slot->klen = klen; /* 2. 写槽字段 */
@@ -206,16 +204,15 @@ struct SimEngine {
             if (st == KVSIM_SLOT_EMPTY) {
                 break;
             }
-            if (st == KVSIM_SLOT_ACTIVE && s != slot && s->klen == klen &&
-                memcmp(s->key, key, klen) == 0) {
+            if (st == KVSIM_SLOT_ACTIVE && s != slot && s->klen == klen && memcmp(s->key, key, klen) == 0) {
                 s->state.store(KVSIM_SLOT_DELETED, std::memory_order_release);
             }
         }
         return KVS_SUCCESS;
     }
 
-    kvs_result_t Get(const uint8_t *key, uint32_t klen, uint8_t *buf, uint32_t bufCap,
-                     uint32_t *outLen, uint32_t offset)
+    kvs_result_t Get(const uint8_t *key, uint32_t klen, uint8_t *buf, uint32_t bufCap, uint32_t *outLen,
+                     uint32_t offset)
     {
         SimSlot *s = Find(key, klen);
         if (s == nullptr) {
@@ -431,8 +428,8 @@ kvs_result_t kvs_get_max_value_length(kvs_device_handle_t dev, uint32_t *max_val
     return KVS_SUCCESS;
 }
 
-kvs_result_t kvs_create_key_space(kvs_device_handle_t dev, const char *name, uint16_t name_len,
-                                  void *private1, void *private2)
+kvs_result_t kvs_create_key_space(kvs_device_handle_t dev, const char *name, uint16_t name_len, void *private1,
+                                  void *private2)
 {
     (void)private1;
     (void)private2;
@@ -467,8 +464,7 @@ kvs_result_t kvs_open_key_space(kvs_device_handle_t dev, const char *name, uint1
     return KVS_SUCCESS;
 }
 
-kvs_result_t kvs_close_key_space(kvs_device_handle_t dev, kvs_key_space_handle_t ks,
-                                 void *private1, void *private2)
+kvs_result_t kvs_close_key_space(kvs_device_handle_t dev, kvs_key_space_handle_t ks, void *private1, void *private2)
 {
     (void)dev;
     (void)ks;
@@ -478,14 +474,12 @@ kvs_result_t kvs_close_key_space(kvs_device_handle_t dev, kvs_key_space_handle_t
 }
 
 kvs_result_t kvs_store_kvp(kvs_device_handle_t dev, kvs_key_space_handle_t ks, const kvs_key_t *key,
-                           const kvs_value_t *value, const kvs_option_store_t *option,
-                           void *private1, void *private2)
+                           const kvs_value_t *value, const kvs_option_store_t *option, void *private1, void *private2)
 {
     (void)ks;
     (void)private1;
     (void)private2;
-    if (dev == nullptr || key == nullptr || key->key == nullptr || value == nullptr ||
-        value->value == nullptr) {
+    if (dev == nullptr || key == nullptr || key->key == nullptr || value == nullptr || value->value == nullptr) {
         return KVS_ERR_KEY_LEN_INVALID;
     }
     SimDevice *d = DevOf(dev);
@@ -508,20 +502,17 @@ kvs_result_t kvs_store_kvp(kvs_device_handle_t dev, kvs_key_space_handle_t ks, c
         return r;
     }
     /* 记录写入时刻 */
-    return d->engine.Put(key->key, key->length, value->value, value->length,
-                         static_cast<uint64_t>(time(nullptr)));
+    return d->engine.Put(key->key, key->length, value->value, value->length, static_cast<uint64_t>(time(nullptr)));
 }
 
 kvs_result_t kvs_retrieve_kvp(kvs_device_handle_t dev, kvs_key_space_handle_t ks, const kvs_key_t *key,
-                              kvs_value_t *value, const kvs_option_retrieve_t *option,
-                              void *private1, void *private2)
+                              kvs_value_t *value, const kvs_option_retrieve_t *option, void *private1, void *private2)
 {
     (void)ks;
     (void)option;
     (void)private1;
     (void)private2;
-    if (dev == nullptr || key == nullptr || key->key == nullptr || value == nullptr ||
-        value->value == nullptr) {
+    if (dev == nullptr || key == nullptr || key->key == nullptr || value == nullptr || value->value == nullptr) {
         return KVS_ERR_KEY_LEN_INVALID;
     }
     SimDevice *d = DevOf(dev);
@@ -568,9 +559,9 @@ kvs_result_t kvs_delete_kvp(kvs_device_handle_t dev, kvs_key_space_handle_t ks, 
     return r;
 }
 
-kvs_result_t kvs_create_iterator(kvs_device_handle_t dev, kvs_key_space_handle_t ks,
-                                 const kvs_key_t *mask, const kvs_option_iter_create_t *option,
-                                 kvs_iterator_handle_t *iter, void *private1, void *private2)
+kvs_result_t kvs_create_iterator(kvs_device_handle_t dev, kvs_key_space_handle_t ks, const kvs_key_t *mask,
+                                 const kvs_option_iter_create_t *option, kvs_iterator_handle_t *iter, void *private1,
+                                 void *private2)
 {
     (void)ks;
     (void)private1;
@@ -605,9 +596,9 @@ kvs_result_t kvs_create_iterator(kvs_device_handle_t dev, kvs_key_space_handle_t
     return KVS_SUCCESS;
 }
 
-kvs_result_t kvs_iterate_next(kvs_device_handle_t dev, kvs_iterator_handle_t iter, kvs_key_t *key,
-                              kvs_value_t *value, const kvs_option_iter_next_t *option,
-                              uint32_t *num_entries, void *private1, void *private2)
+kvs_result_t kvs_iterate_next(kvs_device_handle_t dev, kvs_iterator_handle_t iter, kvs_key_t *key, kvs_value_t *value,
+                              const kvs_option_iter_next_t *option, uint32_t *num_entries, void *private1,
+                              void *private2)
 {
     (void)value;
     (void)option;
@@ -652,8 +643,7 @@ kvs_result_t kvs_iterate_next(kvs_device_handle_t dev, kvs_iterator_handle_t ite
     return KVS_SUCCESS;
 }
 
-kvs_result_t kvs_delete_iterator(kvs_device_handle_t dev, kvs_iterator_handle_t iter,
-                                 void *private1, void *private2)
+kvs_result_t kvs_delete_iterator(kvs_device_handle_t dev, kvs_iterator_handle_t iter, void *private1, void *private2)
 {
     (void)private1;
     (void)private2;
@@ -706,8 +696,8 @@ void _kvs_free(void *ptr, const char *file)
 
 /* ---- sim 私有符号：对象元数据查询（非 SNIA 标准） ---- */
 
-kvs_result_t kvsim_get_kvp_meta(kvs_device_handle_t dev, kvs_key_space_handle_t ks,
-                                const kvs_key_t *key, kvsim_kvp_meta_t *meta)
+kvs_result_t kvsim_get_kvp_meta(kvs_device_handle_t dev, kvs_key_space_handle_t ks, const kvs_key_t *key,
+                                kvsim_kvp_meta_t *meta)
 {
     (void)ks;
     if (dev == nullptr || key == nullptr || key->key == nullptr || meta == nullptr) {

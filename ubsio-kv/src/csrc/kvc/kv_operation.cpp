@@ -234,9 +234,9 @@ int32_t KvOperation::BatchKvGetData(const std::vector<std::string> &key, void **
         goodLocations[j] = locationVec[index];
         goodBufs[j] = bufs[index];
     }
-    BatchGetContext goodCtx{tenantId,           goodKeys.data(), static_cast<uint32_t>(good.size()),
+    BatchGetContext goodCtx{tenantId,           goodKeys.data(),    static_cast<uint32_t>(good.size()),
                             goodOffsets.data(), goodLengths.data(), goodLocations.data(),
-                            goodBufs.data(),    goodReal.data(),   goodResults.data()};
+                            goodBufs.data(),    goodReal.data(),    goodResults.data()};
     int32_t ret = mBatchGetStrategy->Execute(goodCtx);
     for (size_t j = 0; j < good.size(); ++j) {
         results[good[j]] = goodResults[j];

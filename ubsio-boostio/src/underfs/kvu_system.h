@@ -20,7 +20,9 @@
 namespace ock {
 namespace bio {
 /* KV SSD UnderFS 后端：FileSystem 接口到 kvu_* 的适配，并实现 KV 直连通道 UfsKvDirect。 */
-class KvuSystem : public FileSystem, public UfsKvDirect {
+class KvuSystem
+    : public FileSystem
+    , public UfsKvDirect {
 public:
     BResult Init() override; /* kvu_init */
     void Stop() override;    /* kvu_stop */

@@ -537,8 +537,7 @@ bool Cache::Exist(uint16_t ptId, const Key &key)
         return true;
     }
     // 无盘且 KV 直连时，写缓存未命中继续查后端，不计写缓存命中。
-    if (!mUfsEnable || BioConfig::Instance()->GetDaemonConfig().hasDiskCache ||
-        !UfsHelper::Instance()->KvEnabled()) {
+    if (!mUfsEnable || BioConfig::Instance()->GetDaemonConfig().hasDiskCache || !UfsHelper::Instance()->KvEnabled()) {
         return false;
     }
     UfsHelper::ObjStat objStat;

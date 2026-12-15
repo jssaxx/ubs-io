@@ -22,8 +22,8 @@
 
 #include "test_underfs_kvu.h"
 
-#include <cstring>
 #include <cstdint>
+#include <cstring>
 #include <ctime>
 #include <functional>
 #include <string>
@@ -300,7 +300,7 @@ TEST_F(TestUnderFsKvu, ListPrefixAndMeta)
     for (int i = 0; i < 5; i++) {
         auto it = c.items.find(std::string(prefix) + std::to_string(i));
         ASSERT_NE(it, c.items.end());
-        EXPECT_EQ(it->second.first, 600u);  /* size 补齐 */
+        EXPECT_EQ(it->second.first, 600u);    /* size 补齐 */
         EXPECT_GE(it->second.second, before); /* mtime 补齐（设备侧写入时刻） */
     }
 
@@ -447,7 +447,7 @@ TEST_F(TestUnderFsKvu, KvuSystemIntegration)
 
 /* 编译期证明：KvuSystem 双继承实现 KV 直连通道接口 */
 static_assert(std::is_base_of<UfsKvDirect, KvuSystem>::value,
-    "KvuSystem must implement UfsKvDirect for the kv direct channel.");
+              "KvuSystem must implement UfsKvDirect for the kv direct channel.");
 
 namespace {
 BioConfig::UnderFsConfig KvuTestConf(bool enable)
@@ -471,10 +471,8 @@ TEST_F(TestUnderFsKvu, KvDirectGateDisabled)
     uint8_t buf[8] = {0};
     uint64_t size = 0;
     uint64_t mtime = 0;
-    EXPECT_EQ(UfsKvPut("kvkv/unsupported", reinterpret_cast<const char *>(buf), sizeof(buf)),
-        BIO_UFS_KV_UNSUPPORTED);
-    EXPECT_EQ(UfsKvGet("kvkv/unsupported", reinterpret_cast<char *>(buf), sizeof(buf), 0),
-        BIO_UFS_KV_UNSUPPORTED);
+    EXPECT_EQ(UfsKvPut("kvkv/unsupported", reinterpret_cast<const char *>(buf), sizeof(buf)), BIO_UFS_KV_UNSUPPORTED);
+    EXPECT_EQ(UfsKvGet("kvkv/unsupported", reinterpret_cast<char *>(buf), sizeof(buf), 0), BIO_UFS_KV_UNSUPPORTED);
     EXPECT_EQ(UfsKvDelete("kvkv/unsupported"), BIO_UFS_KV_UNSUPPORTED);
     EXPECT_EQ(UfsKvStat("kvkv/unsupported", &size, &mtime), BIO_UFS_KV_UNSUPPORTED);
     EXPECT_EQ(UfsKvList("kvkv/", CollectCb, nullptr), BIO_UFS_KV_UNSUPPORTED);
@@ -565,10 +563,8 @@ TEST_F(TestUnderFsKvu, KvDirectChannelParamValidation)
     UnderFsConfig::Initialize(KvuTestConf(true));
     ASSERT_EQ(sys.Init(), BIO_OK);
     const size_t overflowLen = static_cast<size_t>(UINT32_MAX) + 1;
-    EXPECT_EQ(sys.KvPut("kvkv/overflow", reinterpret_cast<const char *>(val.data()), overflowLen),
-        BIO_INVALID_PARAM);
-    EXPECT_EQ(sys.KvGet("kvkv/overflow", reinterpret_cast<char *>(out.data()), overflowLen, 0),
-        BIO_INVALID_PARAM);
+    EXPECT_EQ(sys.KvPut("kvkv/overflow", reinterpret_cast<const char *>(val.data()), overflowLen), BIO_INVALID_PARAM);
+    EXPECT_EQ(sys.KvGet("kvkv/overflow", reinterpret_cast<char *>(out.data()), overflowLen, 0), BIO_INVALID_PARAM);
     EXPECT_EQ(sys.KvPut("kvkv/overflow", nullptr, 16), BIO_INVALID_PARAM);
     sys.Stop();
 }
@@ -670,12 +666,11 @@ TEST_F(TestUnderFsKvu, LargeValueList)
 
 TEST_F(TestUnderFsKvu, ValueExceedsDeviceCapRejected)
 {
-    const uint32_t cap = 67108864; /* 仿真层默认上限（64 MiB） */
+    const uint32_t cap = 67108864;                           /* 仿真层默认上限（64 MiB） */
     std::vector<uint8_t> over(static_cast<size_t>(cap) + 1); /* 内容不参与校验：设备侧拒绝在前 */
 
     /* 超设备上限：设备侧拒绝（BIO_UFS_IOERR），不落盘 */
-    EXPECT_EQ(kvu_put(mCtx, "kvu/large/over", over.data(), static_cast<uint32_t>(over.size()), 1),
-        BIO_UFS_IOERR);
+    EXPECT_EQ(kvu_put(mCtx, "kvu/large/over", over.data(), static_cast<uint32_t>(over.size()), 1), BIO_UFS_IOERR);
     uint64_t size = 0;
     uint64_t mtime = 0;
     EXPECT_EQ(kvu_stat(mCtx, "kvu/large/over", &size, &mtime), BIO_NOT_EXISTS);
@@ -684,8 +679,7 @@ TEST_F(TestUnderFsKvu, ValueExceedsDeviceCapRejected)
     std::vector<uint8_t> keep(1024);
     FillPattern(keep.data(), static_cast<uint32_t>(keep.size()), 52);
     ASSERT_EQ(kvu_put(mCtx, "kvu/large/keep", keep.data(), static_cast<uint32_t>(keep.size()), 1), BIO_OK);
-    EXPECT_EQ(kvu_put(mCtx, "kvu/large/keep", over.data(), static_cast<uint32_t>(over.size()), 1),
-        BIO_UFS_IOERR);
+    EXPECT_EQ(kvu_put(mCtx, "kvu/large/keep", over.data(), static_cast<uint32_t>(over.size()), 1), BIO_UFS_IOERR);
     std::vector<uint8_t> out(keep.size());
     ASSERT_EQ(kvu_get(mCtx, "kvu/large/keep", out.data(), static_cast<uint32_t>(out.size()), 0), BIO_OK);
     EXPECT_TRUE(CheckPattern(out.data(), static_cast<uint32_t>(out.size()), 52));
@@ -785,8 +779,7 @@ TEST_F(TestUnderFsKvu, MultiDevicePlacementFollowsKeyHash)
     ASSERT_EQ(kvu_put(two.ctx, "a", val, sizeof(val), 1), BIO_OK);
     ASSERT_EQ(kvu_put(two.ctx, "abcd", val, sizeof(val), 1), BIO_OK);
     for (uint32_t d = 0; d < 2; d++) {
-        EXPECT_EQ(KvuMockDevKeyCountForTest(DevName("/dev/kvsim-hash", static_cast<int>(d)).c_str()),
-                  expectedTwo[d])
+        EXPECT_EQ(KvuMockDevKeyCountForTest(DevName("/dev/kvsim-hash", static_cast<int>(d)).c_str()), expectedTwo[d])
             << "dev:" << d;
     }
 
@@ -815,8 +808,7 @@ TEST_F(TestUnderFsKvu, MultiDeviceReadStatDeleteHitWriteDevice)
     FillPattern(val.data(), static_cast<uint32_t>(val.size()), 66);
     for (int i = 0; i < 50; i++) {
         std::string key = "kvu/rw/obj_" + std::to_string(i);
-        ASSERT_EQ(kvu_put(m.ctx, key.c_str(), val.data(), static_cast<uint32_t>(val.size()), 1), BIO_OK)
-            << "i:" << i;
+        ASSERT_EQ(kvu_put(m.ctx, key.c_str(), val.data(), static_cast<uint32_t>(val.size()), 1), BIO_OK) << "i:" << i;
     }
     /* 写入按哈希分散在两块设备 */
     EXPECT_GT(KvuMockDevKeyCountForTest("/dev/kvsim-rw0"), 0u);
@@ -827,8 +819,7 @@ TEST_F(TestUnderFsKvu, MultiDeviceReadStatDeleteHitWriteDevice)
     std::vector<uint8_t> part(100);
     for (int i = 0; i < 50; i++) {
         std::string key = "kvu/rw/obj_" + std::to_string(i);
-        ASSERT_EQ(kvu_get(m.ctx, key.c_str(), out.data(), static_cast<uint32_t>(out.size()), 0), BIO_OK)
-            << "i:" << i;
+        ASSERT_EQ(kvu_get(m.ctx, key.c_str(), out.data(), static_cast<uint32_t>(out.size()), 0), BIO_OK) << "i:" << i;
         EXPECT_TRUE(CheckPattern(out.data(), static_cast<uint32_t>(out.size()), 66)) << "i:" << i;
         ASSERT_EQ(kvu_get(m.ctx, key.c_str(), part.data(), static_cast<uint32_t>(part.size()), 123), BIO_OK)
             << "i:" << i;
@@ -900,8 +891,7 @@ TEST_F(TestUnderFsKvu, MultiDeviceListStopsOnDeviceError)
     FillPattern(val.data(), static_cast<uint32_t>(val.size()), 73);
     for (int i = 0; i < 60; i++) {
         std::string key = "kvu/le/k" + std::to_string(i);
-        ASSERT_EQ(kvu_put(m.ctx, key.c_str(), val.data(), static_cast<uint32_t>(val.size()), 1), BIO_OK)
-            << "i:" << i;
+        ASSERT_EQ(kvu_put(m.ctx, key.c_str(), val.data(), static_cast<uint32_t>(val.size()), 1), BIO_OK) << "i:" << i;
     }
     uint32_t keyCounts[3] = {0, 0, 0};
     for (int d = 0; d < 3; d++) {
@@ -948,8 +938,7 @@ TEST_F(TestUnderFsKvu, MultiDeviceListSkipsObjectWhenStatFails)
     FillPattern(val.data(), static_cast<uint32_t>(val.size()), 74);
     for (int i = 0; i < 60; i++) {
         std::string key = "kvu/lm/k" + std::to_string(i);
-        ASSERT_EQ(kvu_put(m.ctx, key.c_str(), val.data(), static_cast<uint32_t>(val.size()), 1), BIO_OK)
-            << "i:" << i;
+        ASSERT_EQ(kvu_put(m.ctx, key.c_str(), val.data(), static_cast<uint32_t>(val.size()), 1), BIO_OK) << "i:" << i;
     }
     uint32_t keyCounts[3] = {0, 0, 0};
     for (int d = 0; d < 3; d++) {

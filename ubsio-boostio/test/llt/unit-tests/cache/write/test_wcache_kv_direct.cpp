@@ -30,22 +30,22 @@
 #include "cache_def.h"
 #include "cache_slice.h"
 #include "cache_slice_operator.h"
-#include "flow.h"
-#include "wcache_tier.h"
-#include "rcache_manager.h"
 #include "cm.h"
+#include "flow.h"
+#include "rcache_manager.h"
+#include "wcache_tier.h"
 #define private public
 #include "ufs_helper.h"
 #include "wcache.h"
 #undef private
 
+#include "bdm_core.h"
+#include "bio_config_instance.h"
 #include "bio_server.h"
 #include "bio_server_c.h"
-#include "bio_config_instance.h"
 #include "cache.h"
-#include "wcache_manager.h"
-#include "bdm_core.h"
 #include "flow_manager.h"
+#include "wcache_manager.h"
 
 using namespace ock::bio;
 
@@ -79,7 +79,7 @@ public:
     }
 
 private:
-    BioConfig::DaemonConfig *mConfig{ nullptr };
+    BioConfig::DaemonConfig *mConfig{nullptr};
     BioConfig::DaemonConfig mOrigin;
 };
 
@@ -194,12 +194,12 @@ public:
     UfsOpGuard &operator=(const UfsOpGuard &) = delete;
 
 private:
-    UfsHelper *mUfs{ nullptr };
-    decltype(&UfsKvEnabledStub) mKvEnabledOp{ nullptr };
-    decltype(&UfsPutStub) mPutOp{ nullptr };
-    decltype(&UfsGetStub) mGetOp{ nullptr };
-    decltype(&UfsDeleteStub) mDeleteOp{ nullptr };
-    decltype(&UfsStatStub) mStatOp{ nullptr };
+    UfsHelper *mUfs{nullptr};
+    decltype(&UfsKvEnabledStub) mKvEnabledOp{nullptr};
+    decltype(&UfsPutStub) mPutOp{nullptr};
+    decltype(&UfsGetStub) mGetOp{nullptr};
+    decltype(&UfsDeleteStub) mDeleteOp{nullptr};
+    decltype(&UfsStatStub) mStatOp{nullptr};
 };
 
 static auto gKvSliceReader = [](const SlicePtr &from, const SlicePtr &to) -> BResult {
@@ -248,7 +248,7 @@ BResult PutToFlow(uint64_t flowId, uint64_t flowOffset, uint64_t flowIndex, cons
     if (slice == nullptr) {
         return BIO_INNER_ERR;
     }
-    CacheAttr attr = { 0, LOCAL_AFFINITY, WRITE_BACK };
+    CacheAttr attr = {0, LOCAL_AFFINITY, WRITE_BACK};
     return gKvWCacheManager->Put(key, slice, gKvSliceReader, attr, false);
 }
 } // namespace
@@ -345,16 +345,15 @@ TEST_F(TestWCacheKvDirect, test_wcache_batch_get_miss_falls_back_to_underfs)
     ufsGuard.PutOnBackend(backendKey);
 
     std::vector<char> value(G_KV_VALUE_LEN);
-    MrInfo mrInfo = { reinterpret_cast<uint64_t>(value.data()), static_cast<uint32_t>(value.size()) };
-    std::vector<FlowAddr> addrs = { FlowAddr(mrInfo) };
+    MrInfo mrInfo = {reinterpret_cast<uint64_t>(value.data()), static_cast<uint32_t>(value.size())};
+    std::vector<FlowAddr> addrs = {FlowAddr(mrInfo)};
     RCacheSlicePtr dest = MakeRef<RCacheSlice>(G_KV_PT_ID, G_KV_VALUE_LEN, addrs);
     ASSERT_NE(dest, nullptr);
 
-    WCacheBatchSliceWriter batchWriter =
-        [](const SlicePtr &, const SlicePtr &, WCacheSliceRefPtr &) -> BResult {
-            ADD_FAILURE() << "Batch writer must not be called when the write cache misses.";
-            return BIO_INNER_ERR;
-        };
+    WCacheBatchSliceWriter batchWriter = [](const SlicePtr &, const SlicePtr &, WCacheSliceRefPtr &) -> BResult {
+        ADD_FAILURE() << "Batch writer must not be called when the write cache misses.";
+        return BIO_INNER_ERR;
+    };
 
     auto &stat = WCacheStatistic::Instance();
     uint64_t totalBefore = stat.GetTotalCount();

@@ -88,8 +88,7 @@ BResult KvuSystem::Put(const char *key, const char *value, const size_t len)
         return BIO_INVALID_PARAM;
     }
     /* mtime 入参由 kvu_put 忽略 */
-    return kvu::kvu_put(mCtx, key, value, static_cast<uint32_t>(len),
-                        static_cast<uint64_t>(time(nullptr)));
+    return kvu::kvu_put(mCtx, key, value, static_cast<uint32_t>(len), static_cast<uint64_t>(time(nullptr)));
 }
 
 BResult KvuSystem::Get(const char *key, char *value, const size_t len, const uint64_t off)
@@ -169,8 +168,7 @@ BResult KvuSystem::KvPut(const char *key, const char *value, const size_t len)
         LOG_ERROR("kv direct put len overflow, len:" << len << ".");
         return BIO_INVALID_PARAM;
     }
-    return kvu::kvu_put(mCtx, key, value, static_cast<uint32_t>(len),
-                        static_cast<uint64_t>(time(nullptr)));
+    return kvu::kvu_put(mCtx, key, value, static_cast<uint32_t>(len), static_cast<uint64_t>(time(nullptr)));
 }
 
 BResult KvuSystem::KvGet(const char *key, char *value, const size_t len, const uint64_t off)

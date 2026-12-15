@@ -18,8 +18,8 @@
  * 必须与 libkvapi_sim 侧副本 test/external_libs/kvapi_sim/kv_snia.h 逐符号保持一致。
  */
 
-#include <stdint.h>
 #include <stddef.h>
+#include <stdint.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -36,7 +36,8 @@ typedef struct kvs_key_space_s *kvs_key_space_handle_t;
 typedef uint64_t kvs_iterator_handle_t;
 
 /* 设备级返回码 */
-typedef enum {
+typedef enum
+{
     KVS_SUCCESS = 0,
     KVS_ERR_KEY_NOT_EXIST = 1,
     KVS_ERR_KS_EXIST = 2,
@@ -72,7 +73,8 @@ typedef struct {
 } kvs_value_t;
 
 /* 存储选项；kvu 仅使用 KVS_STORE_POST（upsert） */
-typedef enum {
+typedef enum
+{
     KVS_STORE_POST = 0,
     KVS_STORE_NOOVERWRITE = 1,
     KVS_STORE_UPDATE_ONLY = 2,
@@ -115,35 +117,31 @@ kvs_result_t kvs_close_device(kvs_device_handle_t dev);
 kvs_result_t kvs_get_device_info(kvs_device_handle_t dev, kvs_device_info_t *info);
 kvs_result_t kvs_get_max_value_length(kvs_device_handle_t dev, uint32_t *max_value_len);
 
-kvs_result_t kvs_create_key_space(kvs_device_handle_t dev, const char *name, uint16_t name_len,
-                                  void *private1, void *private2);
+kvs_result_t kvs_create_key_space(kvs_device_handle_t dev, const char *name, uint16_t name_len, void *private1,
+                                  void *private2);
 kvs_result_t kvs_open_key_space(kvs_device_handle_t dev, const char *name, uint16_t name_len,
                                 kvs_key_space_handle_t *ks, void *private1, void *private2);
-kvs_result_t kvs_close_key_space(kvs_device_handle_t dev, kvs_key_space_handle_t ks,
-                                 void *private1, void *private2);
+kvs_result_t kvs_close_key_space(kvs_device_handle_t dev, kvs_key_space_handle_t ks, void *private1, void *private2);
 
 kvs_result_t kvs_store_kvp(kvs_device_handle_t dev, kvs_key_space_handle_t ks, const kvs_key_t *key,
-                           const kvs_value_t *value, const kvs_option_store_t *option,
-                           void *private1, void *private2);
+                           const kvs_value_t *value, const kvs_option_store_t *option, void *private1, void *private2);
 
 kvs_result_t kvs_retrieve_kvp(kvs_device_handle_t dev, kvs_key_space_handle_t ks, const kvs_key_t *key,
-                              kvs_value_t *value, const kvs_option_retrieve_t *option,
-                              void *private1, void *private2);
+                              kvs_value_t *value, const kvs_option_retrieve_t *option, void *private1, void *private2);
 
 kvs_result_t kvs_delete_kvp(kvs_device_handle_t dev, kvs_key_space_handle_t ks, const kvs_key_t *key,
                             const kvs_option_delete_t *option, void *private1, void *private2);
 
-kvs_result_t kvs_create_iterator(kvs_device_handle_t dev, kvs_key_space_handle_t ks,
-                                 const kvs_key_t *mask, const kvs_option_iter_create_t *option,
-                                 kvs_iterator_handle_t *iter, void *private1, void *private2);
+kvs_result_t kvs_create_iterator(kvs_device_handle_t dev, kvs_key_space_handle_t ks, const kvs_key_t *mask,
+                                 const kvs_option_iter_create_t *option, kvs_iterator_handle_t *iter, void *private1,
+                                 void *private2);
 
 /* 每次返回 1 条 [uint32 klen][key bytes]（keylen_fixed=false）；*num_entries 返回写入的字节数 */
-kvs_result_t kvs_iterate_next(kvs_device_handle_t dev, kvs_iterator_handle_t iter, kvs_key_t *key,
-                              kvs_value_t *value, const kvs_option_iter_next_t *option,
-                              uint32_t *num_entries, void *private1, void *private2);
+kvs_result_t kvs_iterate_next(kvs_device_handle_t dev, kvs_iterator_handle_t iter, kvs_key_t *key, kvs_value_t *value,
+                              const kvs_option_iter_next_t *option, uint32_t *num_entries, void *private1,
+                              void *private2);
 
-kvs_result_t kvs_delete_iterator(kvs_device_handle_t dev, kvs_iterator_handle_t iter,
-                                 void *private1, void *private2);
+kvs_result_t kvs_delete_iterator(kvs_device_handle_t dev, kvs_iterator_handle_t iter, void *private1, void *private2);
 
 /* kvs_malloc 宏的底层符号；kvu 要求 4096 对齐 */
 void *_kvs_malloc(size_t size, size_t alignment, const char *file);
@@ -158,8 +156,8 @@ typedef struct {
     uint64_t mtime;     /* 写入时刻（秒） */
 } kvsim_kvp_meta_t;
 
-kvs_result_t kvsim_get_kvp_meta(kvs_device_handle_t dev, kvs_key_space_handle_t ks,
-                                const kvs_key_t *key, kvsim_kvp_meta_t *meta);
+kvs_result_t kvsim_get_kvp_meta(kvs_device_handle_t dev, kvs_key_space_handle_t ks, const kvs_key_t *key,
+                                kvsim_kvp_meta_t *meta);
 
 #ifdef __cplusplus
 }

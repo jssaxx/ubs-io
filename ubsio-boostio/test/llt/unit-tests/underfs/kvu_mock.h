@@ -33,7 +33,7 @@ void KvuMockClearFaultsForTest();
 uint32_t KvuMockRawCountForTest();
 uint32_t KvuMockDevKeyCountForTest(const char *device);
 uint32_t KvuMockDevOpenRefsForTest(const char *device);
-uint64_t KvuMockOpenTotalForTest(); /* 进程内累计成功打开次数（不随复位清零） */
+uint64_t KvuMockOpenTotalForTest();     /* 进程内累计成功打开次数（不随复位清零） */
 uint32_t KvuMockLiveIteratorsForTest(); /* 已创建且尚未销毁的迭代器个数 */
 void KvuMockFailOpenForTest(const char *device);
 void KvuMockFailIterCreateForTest(const char *device);

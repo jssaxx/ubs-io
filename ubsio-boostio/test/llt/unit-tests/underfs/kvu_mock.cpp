@@ -77,20 +77,20 @@ struct MockStore {
 
 struct MockDevice {
     std::string name; /* 设备 URI（注册键，故障注入按名字匹配） */
-    MockStore store; /* kvu 独占单 keyspace，keyspace 名仅作注册 */
+    MockStore store;  /* kvu 独占单 keyspace，keyspace 名仅作注册 */
     std::string keyspace;
     uint32_t openRefs{0}; /* 打开引用计数（gMockDevMutex 保护；用例断言初始化回滚） */
 };
 
 std::mutex gMockDevMutex;
 std::map<std::string, MockDevice *> gMockDevs; /* device URI → 设备（多设备：按注册键区分，对齐 sim 的 gDevices） */
-std::set<std::string> gMockFailOpen;              /* 夹具注入：打开即失败的设备名 */
-std::set<std::string> gMockFailIterCreate;        /* 夹具注入：创建迭代器即失败的设备名 */
+std::set<std::string> gMockFailOpen;               /* 夹具注入：打开即失败的设备名 */
+std::set<std::string> gMockFailIterCreate;         /* 夹具注入：创建迭代器即失败的设备名 */
 std::map<std::string, uint32_t> gMockFailIterNext; /* 夹具注入：迭代器成功返回 N 条记录后出错 */
-std::set<std::string> gMockFailMeta;              /* 夹具注入：元数据查询出错的设备名 */
-std::map<std::string, uint32_t> gMockMaxKeyLen;   /* 夹具注入：设备上报的 key 上限 */
-std::atomic<uint64_t> gMockOpenTotal{0}; /* 进程内累计成功打开次数（不随复位清零） */
-std::atomic<uint32_t> gMockLiveIters{0}; /* 已创建且尚未销毁的迭代器个数 */
+std::set<std::string> gMockFailMeta;               /* 夹具注入：元数据查询出错的设备名 */
+std::map<std::string, uint32_t> gMockMaxKeyLen;    /* 夹具注入：设备上报的 key 上限 */
+std::atomic<uint64_t> gMockOpenTotal{0};           /* 进程内累计成功打开次数（不随复位清零） */
+std::atomic<uint32_t> gMockLiveIters{0};           /* 已创建且尚未销毁的迭代器个数 */
 
 MockDevice *FindMockDev(const std::string &device)
 {
@@ -117,8 +117,7 @@ void MockFree(void *ptr)
 
 /* ---- SNIA 语义约束的哑设备实现 ---- */
 
-int MockStoreOp(void *dev, void *ks, const uint8_t *key, uint32_t keyLen, const uint8_t *val,
-                uint32_t valLen)
+int MockStoreOp(void *dev, void *ks, const uint8_t *key, uint32_t keyLen, const uint8_t *val, uint32_t valLen)
 {
     (void)ks;
     auto *device = static_cast<MockDevice *>(dev);
@@ -139,8 +138,8 @@ int MockStoreOp(void *dev, void *ks, const uint8_t *key, uint32_t keyLen, const 
     return BIO_OK;
 }
 
-int MockRetrieveOp(void *dev, void *ks, const uint8_t *key, uint32_t keyLen, uint8_t *buf,
-                   uint32_t bufCap, uint32_t *outLen, uint64_t off)
+int MockRetrieveOp(void *dev, void *ks, const uint8_t *key, uint32_t keyLen, uint8_t *buf, uint32_t bufCap,
+                   uint32_t *outLen, uint64_t off)
 {
     (void)ks;
     auto *device = static_cast<MockDevice *>(dev);
@@ -188,8 +187,7 @@ int MockDeleteOp(void *dev, void *ks, const uint8_t *key, uint32_t keyLen)
 }
 
 /* 对象元数据查询（对齐 libkvapi_sim 第 17 符号 kvsim_get_kvp_meta 语义） */
-int MockGetMeta(void *dev, void *ks, const uint8_t *key, uint32_t keyLen, uint64_t *size,
-                uint64_t *mtime)
+int MockGetMeta(void *dev, void *ks, const uint8_t *key, uint32_t keyLen, uint64_t *size, uint64_t *mtime)
 {
     (void)ks;
     auto *device = static_cast<MockDevice *>(dev);
@@ -280,9 +278,8 @@ int MockIterDestroy(void *dev, void *iter)
     return BIO_OK;
 }
 
-const KvuDevOps gKvuMockOps = {MockStoreOp,  MockRetrieveOp, MockDeleteOp, MockIterCreate,
-                               MockIterNext, MockIterDestroy, MockGetMeta, MockMalloc,
-                               MockFree};
+const KvuDevOps gKvuMockOps = {MockStoreOp,     MockRetrieveOp, MockDeleteOp, MockIterCreate, MockIterNext,
+                               MockIterDestroy, MockGetMeta,    MockMalloc,   MockFree};
 } // namespace
 
 BResult KvuDevOpenMock(const kvu_params_t *p, const char *device, KvuDevHdl *hdl)

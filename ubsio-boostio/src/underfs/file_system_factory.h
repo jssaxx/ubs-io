@@ -55,7 +55,8 @@ private:
              []() {
                  return std::make_shared<HdfsSystem>();
              }},
-            {LOCAL_SYSTEM, []() {
+            {LOCAL_SYSTEM,
+             []() {
                  return std::make_shared<LocalSystem>();
              }},
             {KVU_SYSTEM, []() {

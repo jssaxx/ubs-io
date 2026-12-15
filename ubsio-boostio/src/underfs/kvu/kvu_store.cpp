@@ -125,8 +125,8 @@ inline KvuDevHdl &SelectDev(kvu_ctx_t *ctx, const char *key, uint32_t keyLen, ui
 }
 
 /* 枚举单台设备：设备错误返回 BIO_UFS_IOERR，回调要求停止时置 stopped；rec 容量为 KVU_ITER_BUF_MAX 字节。 */
-int ListOneDevice(KvuDevHdl &dev, uint32_t devIdx, const char *prefix, uint32_t prefixLen, uint8_t *rec,
-                  kvu_list_cb cb, void *user, bool &stopped)
+int ListOneDevice(KvuDevHdl &dev, uint32_t devIdx, const char *prefix, uint32_t prefixLen, uint8_t *rec, kvu_list_cb cb,
+                  void *user, bool &stopped)
 {
     stopped = false;
     void *iter = nullptr;
@@ -215,8 +215,8 @@ int kvu_put(kvu_ctx_t *ctx, const char *key, const void *val, uint32_t len, uint
     KvuDevHdl &dev = SelectDev(ctx, key, keyLen, devIdx);
     int rc = dev.ops->store(dev.dev, dev.ks, devKey, devLen, static_cast<const uint8_t *>(val), len);
     if (rc != BIO_OK) {
-        LOG_ERROR("kvu store failed, dev:" << devIdx << ", ret:" << rc << ", keyLen:" << keyLen
-                  << ", len:" << len << ".");
+        LOG_ERROR("kvu store failed, dev:" << devIdx << ", ret:" << rc << ", keyLen:" << keyLen << ", len:" << len
+                                           << ".");
         dev.stat.failOps++;
     } else {
         dev.stat.storeOps++;
@@ -361,8 +361,8 @@ int kvu_list(kvu_ctx_t *ctx, const char *prefix, kvu_list_cb cb, void *user)
 
 int kvu_init(const kvu_params_t *p, kvu_ctx_t **outCtx)
 {
-    if (p == nullptr || outCtx == nullptr || p->device == nullptr || p->keyspace == nullptr ||
-        p->device[0] == '\0' || p->keyspace[0] == '\0') {
+    if (p == nullptr || outCtx == nullptr || p->device == nullptr || p->keyspace == nullptr || p->device[0] == '\0' ||
+        p->keyspace[0] == '\0') {
         LOG_ERROR("kvu_init invalid param.");
         return BIO_INVALID_PARAM;
     }
@@ -407,13 +407,13 @@ int kvu_init(const kvu_params_t *p, kvu_ctx_t **outCtx)
 
         /* 设备 key 上限不足则拒绝启动；value 上限不作启动校验，超长由写路径报错 */
         if (ctx->devs[i].maxKeyLen < KVU_USER_KEY_MAX) {
-            LOG_ERROR("kvu_init device capability too low, dev:" << i
-                      << ", maxKeyLen:" << ctx->devs[i].maxKeyLen << ".");
+            LOG_ERROR("kvu_init device capability too low, dev:" << i << ", maxKeyLen:" << ctx->devs[i].maxKeyLen
+                                                                 << ".");
             kvu_stop(ctx);
             return BIO_UFS_IOERR;
         }
         LOG_INFO("kvu init device opened, dev:" << i << ", device:" << list.names[i]
-                << ", maxValLen:" << ctx->devs[i].maxValLen << ".");
+                                                << ", maxValLen:" << ctx->devs[i].maxValLen << ".");
     }
 
     *outCtx = ctx;
@@ -431,11 +431,10 @@ void kvu_stop(kvu_ctx_t *ctx)
         /* 逆序关闭并打印负载计数 */
         for (uint32_t i = ctx->devCount; i > 0; i--) {
             KvuDevHdl &dev = ctx->devs[i - 1];
-            LOG_INFO("kvu stop, dev:" << (i - 1) << ", storeOps:" << dev.stat.storeOps.load()
-                    << ", storeBytes:" << dev.stat.storeBytes.load()
-                    << ", retrieveOps:" << dev.stat.retrieveOps.load()
-                    << ", retrieveBytes:" << dev.stat.retrieveBytes.load()
-                    << ", failOps:" << dev.stat.failOps.load() << ".");
+            LOG_INFO("kvu stop, dev:" << (i - 1) << ", storeOps:" << dev.stat.storeOps.load() << ", storeBytes:"
+                                      << dev.stat.storeBytes.load() << ", retrieveOps:" << dev.stat.retrieveOps.load()
+                                      << ", retrieveBytes:" << dev.stat.retrieveBytes.load()
+                                      << ", failOps:" << dev.stat.failOps.load() << ".");
 #ifdef DEBUG_UT
             KvuDevCloseMock(&dev);
 #else

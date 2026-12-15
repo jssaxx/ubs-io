@@ -37,24 +37,21 @@ using CloseDeviceFn = kvs_result_t (*)(kvs_device_handle_t);
 using GetDeviceInfoFn = kvs_result_t (*)(kvs_device_handle_t, kvs_device_info_t *);
 using GetMaxValueLenFn = kvs_result_t (*)(kvs_device_handle_t, uint32_t *);
 using CreateKeySpaceFn = kvs_result_t (*)(kvs_device_handle_t, const char *, uint16_t, void *, void *);
-using OpenKeySpaceFn = kvs_result_t (*)(kvs_device_handle_t, const char *, uint16_t,
-                                        kvs_key_space_handle_t *, void *, void *);
+using OpenKeySpaceFn = kvs_result_t (*)(kvs_device_handle_t, const char *, uint16_t, kvs_key_space_handle_t *, void *,
+                                        void *);
 using CloseKeySpaceFn = kvs_result_t (*)(kvs_device_handle_t, kvs_key_space_handle_t, void *, void *);
-using StoreKvpFn = kvs_result_t (*)(kvs_device_handle_t, kvs_key_space_handle_t, const kvs_key_t *,
-                                    const kvs_value_t *, const kvs_option_store_t *, void *, void *);
-using RetrieveKvpFn = kvs_result_t (*)(kvs_device_handle_t, kvs_key_space_handle_t, const kvs_key_t *,
-                                      kvs_value_t *, const kvs_option_retrieve_t *, void *, void *);
+using StoreKvpFn = kvs_result_t (*)(kvs_device_handle_t, kvs_key_space_handle_t, const kvs_key_t *, const kvs_value_t *,
+                                    const kvs_option_store_t *, void *, void *);
+using RetrieveKvpFn = kvs_result_t (*)(kvs_device_handle_t, kvs_key_space_handle_t, const kvs_key_t *, kvs_value_t *,
+                                       const kvs_option_retrieve_t *, void *, void *);
 using DeleteKvpFn = kvs_result_t (*)(kvs_device_handle_t, kvs_key_space_handle_t, const kvs_key_t *,
                                      const kvs_option_delete_t *, void *, void *);
 using CreateIterFn = kvs_result_t (*)(kvs_device_handle_t, kvs_key_space_handle_t, const kvs_key_t *,
-                                      const kvs_option_iter_create_t *, kvs_iterator_handle_t *,
-                                      void *, void *);
-using IterNextFn = kvs_result_t (*)(kvs_device_handle_t, kvs_iterator_handle_t, kvs_key_t *,
-                                    kvs_value_t *, const kvs_option_iter_next_t *, uint32_t *,
-                                    void *, void *);
+                                      const kvs_option_iter_create_t *, kvs_iterator_handle_t *, void *, void *);
+using IterNextFn = kvs_result_t (*)(kvs_device_handle_t, kvs_iterator_handle_t, kvs_key_t *, kvs_value_t *,
+                                    const kvs_option_iter_next_t *, uint32_t *, void *, void *);
 using DeleteIterFn = kvs_result_t (*)(kvs_device_handle_t, kvs_iterator_handle_t, void *, void *);
-using GetMetaFn = kvs_result_t (*)(kvs_device_handle_t, kvs_key_space_handle_t, const kvs_key_t *,
-                                    kvsim_kvp_meta_t *);
+using GetMetaFn = kvs_result_t (*)(kvs_device_handle_t, kvs_key_space_handle_t, const kvs_key_t *, kvsim_kvp_meta_t *);
 using KvsMallocFn = void *(*)(size_t, size_t, const char *);
 using KvsZallocFn = void *(*)(size_t, size_t, const char *);
 using KvsFreeFn = void (*)(void *, const char *);
@@ -116,8 +113,7 @@ void DevFree(void *ptr)
     gKvs.kvsFree(ptr, __FILE__);
 }
 
-int DevStore(void *dev, void *ks, const uint8_t *key, uint32_t keyLen, const uint8_t *val,
-             uint32_t valLen)
+int DevStore(void *dev, void *ks, const uint8_t *key, uint32_t keyLen, const uint8_t *val, uint32_t valLen)
 {
     kvs_key_t k;
     k.key = const_cast<uint8_t *>(key);
@@ -136,20 +132,18 @@ int DevStore(void *dev, void *ks, const uint8_t *key, uint32_t keyLen, const uin
         }
         memcpy(bounce, val, valLen);
         v.value = bounce;
-        kvs_result_t r = gKvs.storeKvp(static_cast<kvs_device_handle_t>(dev),
-                                       static_cast<kvs_key_space_handle_t>(ks), &k, &v, &opt, nullptr,
-                                       nullptr);
+        kvs_result_t r = gKvs.storeKvp(static_cast<kvs_device_handle_t>(dev), static_cast<kvs_key_space_handle_t>(ks),
+                                       &k, &v, &opt, nullptr, nullptr);
         DevFree(bounce);
         return MapKvsResult(r);
     }
-    kvs_result_t r = gKvs.storeKvp(static_cast<kvs_device_handle_t>(dev),
-                                   static_cast<kvs_key_space_handle_t>(ks), &k, &v, &opt, nullptr,
-                                   nullptr);
+    kvs_result_t r = gKvs.storeKvp(static_cast<kvs_device_handle_t>(dev), static_cast<kvs_key_space_handle_t>(ks), &k,
+                                   &v, &opt, nullptr, nullptr);
     return MapKvsResult(r);
 }
 
-int DevRetrieve(void *dev, void *ks, const uint8_t *key, uint32_t keyLen, uint8_t *buf,
-                uint32_t bufCap, uint32_t *outLen, uint64_t off)
+int DevRetrieve(void *dev, void *ks, const uint8_t *key, uint32_t keyLen, uint8_t *buf, uint32_t bufCap,
+                uint32_t *outLen, uint64_t off)
 {
     if ((off % KVU_SNIA_ALIGN) != 0) { /* kvu_store 已保证对齐，此处仅作防御 */
         return BIO_INVALID_PARAM;
@@ -171,9 +165,8 @@ int DevRetrieve(void *dev, void *ks, const uint8_t *key, uint32_t keyLen, uint8_
         }
         v.value = bounce;
     }
-    kvs_result_t r = gKvs.retrieveKvp(static_cast<kvs_device_handle_t>(dev),
-                                      static_cast<kvs_key_space_handle_t>(ks), &k, &v, &opt, nullptr,
-                                      nullptr);
+    kvs_result_t r = gKvs.retrieveKvp(static_cast<kvs_device_handle_t>(dev), static_cast<kvs_key_space_handle_t>(ks),
+                                      &k, &v, &opt, nullptr, nullptr);
     if (r == KVS_SUCCESS) {
         *outLen = v.length;
         if (bounce != nullptr) {
@@ -193,9 +186,8 @@ int DevDelete(void *dev, void *ks, const uint8_t *key, uint32_t keyLen)
     k.length = static_cast<uint16_t>(keyLen);
     kvs_option_delete_t opt;
     opt.kvs_delete_error = 1; /* 缺键时返回错误 */
-    kvs_result_t r = gKvs.deleteKvp(static_cast<kvs_device_handle_t>(dev),
-                                    static_cast<kvs_key_space_handle_t>(ks), &k, &opt, nullptr,
-                                    nullptr);
+    kvs_result_t r = gKvs.deleteKvp(static_cast<kvs_device_handle_t>(dev), static_cast<kvs_key_space_handle_t>(ks), &k,
+                                    &opt, nullptr, nullptr);
     return MapKvsResult(r);
 }
 
@@ -204,9 +196,8 @@ int DevIterCreate(void *dev, void *ks, void **iter)
     kvs_option_iter_create_t opt;
     opt.keylen_fixed = 0; /* 记录格式为 [uint32 klen][key bytes] */
     kvs_iterator_handle_t h = 0;
-    kvs_result_t r = gKvs.createIter(static_cast<kvs_device_handle_t>(dev),
-                                     static_cast<kvs_key_space_handle_t>(ks), nullptr, &opt, &h,
-                                     nullptr, nullptr);
+    kvs_result_t r = gKvs.createIter(static_cast<kvs_device_handle_t>(dev), static_cast<kvs_key_space_handle_t>(ks),
+                                     nullptr, &opt, &h, nullptr, nullptr);
     if (r != KVS_SUCCESS) {
         return MapKvsResult(r);
     }
@@ -223,9 +214,8 @@ int DevIterNext(void *dev, void *iter, uint8_t *keyBuf, uint32_t keyBufCap, uint
     opt.rsv = 0;
     uint32_t numEntries = 0;
     kvs_result_t r = gKvs.iterNext(static_cast<kvs_device_handle_t>(dev),
-                                   static_cast<kvs_iterator_handle_t>(
-                                       reinterpret_cast<uintptr_t>(iter)),
-                                   &k, nullptr, &opt, &numEntries, nullptr, nullptr);
+                                   static_cast<kvs_iterator_handle_t>(reinterpret_cast<uintptr_t>(iter)), &k, nullptr,
+                                   &opt, &numEntries, nullptr, nullptr);
     if (r == KVS_SUCCESS && numEntries == 0) {
         return BIO_NOT_EXISTS; /* 枚举结束 */
     }
@@ -238,15 +228,13 @@ int DevIterNext(void *dev, void *iter, uint8_t *keyBuf, uint32_t keyBufCap, uint
 int DevIterDestroy(void *dev, void *iter)
 {
     kvs_result_t r = gKvs.deleteIter(static_cast<kvs_device_handle_t>(dev),
-                                     static_cast<kvs_iterator_handle_t>(
-                                         reinterpret_cast<uintptr_t>(iter)),
-                                     nullptr, nullptr);
+                                     static_cast<kvs_iterator_handle_t>(reinterpret_cast<uintptr_t>(iter)), nullptr,
+                                     nullptr);
     return MapKvsResult(r);
 }
 
 /* 对象元数据查询（kvsim_get_kvp_meta）；设备库无该符号时报错 */
-int DevGetMeta(void *dev, void *ks, const uint8_t *key, uint32_t keyLen, uint64_t *size,
-               uint64_t *mtime)
+int DevGetMeta(void *dev, void *ks, const uint8_t *key, uint32_t keyLen, uint64_t *size, uint64_t *mtime)
 {
     if (gKvs.getMeta == nullptr) {
         LOG_ERROR("kvu get meta unsupported: lib has no kvsim_get_kvp_meta.");
@@ -256,8 +244,8 @@ int DevGetMeta(void *dev, void *ks, const uint8_t *key, uint32_t keyLen, uint64_
     k.key = const_cast<uint8_t *>(key);
     k.length = static_cast<uint16_t>(keyLen);
     kvsim_kvp_meta_t meta;
-    kvs_result_t r = gKvs.getMeta(static_cast<kvs_device_handle_t>(dev),
-                                  static_cast<kvs_key_space_handle_t>(ks), &k, &meta);
+    kvs_result_t r =
+        gKvs.getMeta(static_cast<kvs_device_handle_t>(dev), static_cast<kvs_key_space_handle_t>(ks), &k, &meta);
     if (r == KVS_SUCCESS) {
         *size = meta.value_len;
         *mtime = meta.mtime;
@@ -265,8 +253,8 @@ int DevGetMeta(void *dev, void *ks, const uint8_t *key, uint32_t keyLen, uint64_
     return MapKvsResult(r);
 }
 
-const KvuDevOps gKvuDevOps = {DevStore, DevRetrieve, DevDelete, DevIterCreate, DevIterNext,
-                              DevIterDestroy, DevGetMeta, DevMalloc, DevFree};
+const KvuDevOps gKvuDevOps = {DevStore,       DevRetrieve, DevDelete, DevIterCreate, DevIterNext,
+                              DevIterDestroy, DevGetMeta,  DevMalloc, DevFree};
 
 void *LoadSym(const char *name)
 {

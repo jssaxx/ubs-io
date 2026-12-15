@@ -87,8 +87,7 @@ void UfsInitUnderFsConfig(UnderFsConfigInfo config)
     bioConfig.cephConfig.user = config.cephConfig.user != nullptr ? config.cephConfig.user : "";
     bioConfig.cephConfig.pools[0] = config.cephConfig.poolName != nullptr ? config.cephConfig.poolName : "";
     bioConfig.hdfsConfig.nameNode = config.hdfsConfig.nameNode != nullptr ? config.hdfsConfig.nameNode : "";
-    bioConfig.hdfsConfig.workingPath =
-        config.hdfsConfig.workingPath != nullptr ? config.hdfsConfig.workingPath : "";
+    bioConfig.hdfsConfig.workingPath = config.hdfsConfig.workingPath != nullptr ? config.hdfsConfig.workingPath : "";
     bioConfig.kvuConfig.device = config.kvuConfig.device != nullptr ? config.kvuConfig.device : "";
     bioConfig.kvuConfig.libPath = config.kvuConfig.libPath != nullptr ? config.kvuConfig.libPath : "";
     bioConfig.kvuConfig.keyspace = config.kvuConfig.keyspace != nullptr ? config.kvuConfig.keyspace : "";
@@ -127,8 +126,7 @@ int32_t UfsKvDelete(const char *key)
 {
     auto kv = UnderFs::KvDirect();
     if (kv == nullptr) {
-        LOG_ERROR("KV direct channel is not available, delete ignored, key:"
-            << (key != nullptr ? key : "null") << ".");
+        LOG_ERROR("KV direct channel is not available, delete ignored, key:" << (key != nullptr ? key : "null") << ".");
         return BIO_UFS_KV_UNSUPPORTED;
     }
     return kv->KvDelete(key);
@@ -138,8 +136,7 @@ int32_t UfsKvStat(const char *key, uint64_t *size, uint64_t *mtime)
 {
     auto kv = UnderFs::KvDirect();
     if (kv == nullptr) {
-        LOG_ERROR("KV direct channel is not available, stat ignored, key:"
-            << (key != nullptr ? key : "null") << ".");
+        LOG_ERROR("KV direct channel is not available, stat ignored, key:" << (key != nullptr ? key : "null") << ".");
         return BIO_UFS_KV_UNSUPPORTED;
     }
     return kv->KvStat(key, size, mtime);
@@ -149,8 +146,8 @@ int32_t UfsKvList(const char *prefix, UfsKvListCb cb, void *user)
 {
     auto kv = UnderFs::KvDirect();
     if (kv == nullptr) {
-        LOG_ERROR("KV direct channel is not available, list ignored, prefix:"
-            << (prefix != nullptr ? prefix : "null") << ".");
+        LOG_ERROR("KV direct channel is not available, list ignored, prefix:" << (prefix != nullptr ? prefix : "null")
+                                                                              << ".");
         return BIO_UFS_KV_UNSUPPORTED;
     }
     return kv->KvList(prefix, cb, user);

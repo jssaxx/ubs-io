@@ -380,7 +380,7 @@ BResult BioConfig::AutoConfigDaemonLogAndOther(const ConfigurationPtr &conf)
     /* 文件块语义模式与 KV 语义模式互斥 */
     if (mDaemonConfig.enableKvuFile && mDaemonConfig.enableKvuKv) {
         LOG_ERROR("bio.kvu.file.enable conflicts with bio.kvu.kv.enable; "
-            "file mode and kv direct mode are mutually exclusive.");
+                  "file mode and kv direct mode are mutually exclusive.");
         return BIO_INVALID_PARAM;
     }
     mDaemonConfig.enableCli = conf->GetStr(BIO_CLI_TOOLS_ENABLE.first) == "true";
@@ -527,16 +527,14 @@ BResult BioConfig::AutoConfigUnderFs(const ConfigurationPtr &conf)
 
     if (fsTypeRaw == "auto") {
         /* 未显式配置时：任一 kvu 开关开启即 kvu，否则为 ceph */
-        mUnderFsConfig.underFsType =
-            (mDaemonConfig.enableKvuFile || mUnderFsConfig.kvuConfig.enable) ? "kvu" : "ceph";
-        LOG_INFO("bio.underfs.file_system_type not configured, auto select: "
-            << mUnderFsConfig.underFsType << ".");
+        mUnderFsConfig.underFsType = (mDaemonConfig.enableKvuFile || mUnderFsConfig.kvuConfig.enable) ? "kvu" : "ceph";
+        LOG_INFO("bio.underfs.file_system_type not configured, auto select: " << mUnderFsConfig.underFsType << ".");
     } else {
         mUnderFsConfig.underFsType = fsTypeRaw;
         /* KV 直连通道依赖 kvu 后端，显式配置其他后端时报错 */
         if (mUnderFsConfig.kvuConfig.enable && mUnderFsConfig.underFsType != "kvu") {
             LOG_ERROR("bio.kvu.kv.enable requires bio.underfs.file_system_type=kvu, current type: "
-                << mUnderFsConfig.underFsType << ".");
+                      << mUnderFsConfig.underFsType << ".");
             return BIO_INVALID_PARAM;
         }
         /* 文件块语义模式与 file_system_type=none 矛盾 */

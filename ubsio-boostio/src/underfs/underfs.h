@@ -17,9 +17,9 @@
 #include "bio_ref.h"
 #include "file_system.h"
 #include "file_system_factory.h"
+#include "ufs_kv_direct.h"
 #include "underfs_c.h"
 #include "underfs_config.h"
-#include "ufs_kv_direct.h"
 
 namespace ock {
 namespace bio {
