@@ -114,6 +114,44 @@ bash build.sh -t debug
 - [UBSIO-MemStore 安装部署指南](docs/ubsio-memstore/zh/memstore_deployment_guide.md)
 - [UBSIO-MemStore 配置说明](docs/ubsio-memstore/zh/memstore_configuration_guide.md)
 
+### 构建 RPM
+
+在 openEuler 24.03 LTS SP4 的 aarch64 主机上，从仓库根目录按需执行以下命令。两个入口都从本地 Git `HEAD` 导出源码，调用对应组件的 `build.sh -t release --cli`，无需预先编译。未提交的源码修改不会进入源码归档。
+
+需要 Git、`rpm-build`、`openEuler-rpm-config`、`digest-list-tools`、`gcc`、`gcc-c++`、`make`、`cmake`、`dos2unix`、`openssl-devel`、`libboundscheck`、`ubs-comm-devel` 和 `libzookeeper-mt-devel`。UBSIO-BoostIO 还需要 `librados-devel` 和 `libaio-devel`。两个入口共用[仓内 spec](packaging/rpm/ubs-io.spec)，版本为 `1.0.0-12.oe2403sp4`。
+
+```bash
+# UBSIO-BoostIO
+bash ubsio-boostio/build/rpm_pack.sh
+```
+
+UBSIO-MemStore 需要支持新版组播接口的 HCOM。SP4 自带的 `ubs-comm-devel-1.0.1-10` 缺少该接口。若系统已有兼容的开发包，可以直接执行 `bash ubsio-memstore/rpm_pack.sh`。否则，在仓库根目录执行以下命令，使用已验证的 [ubs-comm](https://gitcode.com/openeuler/ubs-comm) 提交。编译 HCOM 还需 `rdma-core-devel`。
+
+```bash
+hcom="$PWD/dist/ubs-comm-fcb2933f"
+git clone https://gitcode.com/openeuler/ubs-comm.git "$hcom"
+git -C "$hcom" checkout --detach fcb2933fa1718338984cf42ee56e38d15e5bd787
+(cd "$hcom" && HCOM_BUILD_HW_CRC=on HCOM_BUILD_MULTICAST=on HCOM_ENABLE_ARM_KP=on bash build.sh -t release -j 16)
+UBSIO_HCOM_ROOT="$hcom/dist/hcom" bash ubsio-memstore/rpm_pack.sh
+```
+
+运行 UBSIO-MemStore 时也要使用匹配的 `libhcom.so.0`。原版 SP4 库缺少 `Publisher::Call` 符号。RPM 保留对 `ubs-comm-lib` 的依赖，未内置 HCOM。使用独立编译的库时，仅为相关进程设置 `LD_LIBRARY_PATH`，将 `$hcom/dist/hcom/lib` 放在系统库之前。
+
+| 入口 | 生成的二进制包 |
+| --- | --- |
+| UBSIO-BoostIO | `ubs-io`（推荐安装 UBSIO-BoostIO 的空元包）、`ubs-io-boostio`、`ubs-io-boostio-devel`、`ubs-io-boostio-test-tools` |
+| UBSIO-MemStore | `ubs-io-memstore`、`ubs-io-memstore-devel` |
+
+每次构建都会打印独立的 `dist/rpm/<组件>.<随机串>/` 目录。二进制包位于该目录的 `RPMS/aarch64/`，源码包位于 `SRPMS/`。两个入口生成同名源码包，保留在各自目录中。从源码包重新构建时，使用 `--without memstore` 或 `--without boostio` 选择单个组件，默认构建两者。
+
+可用以下命令将两次构建结果与同一发行版、同一版本的 6 个参考二进制 RPM 离线对比。三个参数依次是参考包目录和两次构建打印的二进制包目录。
+
+```bash
+bash packaging/rpm/verify.sh "$REFERENCE_DIR" "$BOOSTIO_RPM_DIR" "$MEMSTORE_RPM_DIR"
+```
+
+校验覆盖包名、版本、架构、依赖、安装脚本、文件清单、权限、属主、配置标记和软链接。头文件和配置文件随源码版本变化，摘要差异单独报告。编译结果、签名和发行版生成的 IMA 元数据受构建环境影响，无法保证与已发布 RPM 逐字节一致。
+
 ## UT
 
 ```bash
