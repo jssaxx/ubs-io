@@ -10,8 +10,11 @@
  * See the Mulan PSL v2 for more details.
  */
 
+#include <fcntl.h>
+#include <unistd.h>
 #include <atomic>
 #include <cstdint>
+#include <cstdio>
 #include <functional>
 #include <list>
 #include <map>
@@ -23,7 +26,9 @@
 #include <vector>
 
 #include "bio_client_log.h"
+#include "bio_client_net.h"
 #include "bio_execution.h"
+#include "bio_mock.h"
 #include "bio_monotonic.h"
 #include "bio_trace.h"
 #include "bio_tracepoint_helper.h"
@@ -34,6 +39,76 @@
 #undef private
 
 using namespace ock::bio;
+
+TEST(TestMirrorClient, rejects_zero_remote_memory_block_size_and_closes_received_fd)
+{
+    std::unique_ptr<std::FILE, decltype(&std::fclose)> backingFile(std::tmpfile(), std::fclose);
+    ASSERT_NE(backingFile.get(), nullptr);
+    int backingFd = fileno(backingFile.get());
+    ASSERT_EQ(ftruncate(backingFd, NO_4096), 0);
+    ASSERT_EQ(pwrite(backingFd, "a", 1, 0), 1);
+    static int receivedFd;
+    receivedFd = dup(backingFd);
+    ASSERT_GE(receivedFd, 0);
+    using agent::BioClientAgent;
+    using net::BioClientNet;
+    using CreatePool = BResult (*)(BioClientAgent *, pid_t, uint64_t &, int32_t &, uint64_t &, uint64_t &);
+    MOCKER_CPP(&BioClientAgent::CreateDataMessageMemPool, CreatePool)
+        .stubs()
+        .will(invoke(
+            +[](BioClientAgent *, pid_t, uint64_t &poolSize, int32_t &, uint64_t &, uint64_t &blockSize) -> BResult {
+                poolSize = NO_4096;
+                blockSize = 0;
+                return BIO_OK;
+            }));
+    using ReceiveFds = BResult (*)(BioClientNet *, const BioNodeId &, int32_t *, uint32_t);
+    MOCKER_CPP(&BioClientNet::ReceiveFds, ReceiveFds)
+        .expects(once())
+        .will(invoke(+[](BioClientNet *, const BioNodeId &, int32_t *receivedFds, uint32_t) -> BResult {
+            receivedFds[0] = receivedFd;
+            return BIO_OK;
+        }));
+
+    MirrorClient client(SEPARATES);
+    EXPECT_EQ(client.CreateDataMessageMemRemote(), BIO_ERR);
+    int fdStatus = fcntl(receivedFd, F_GETFD);
+    EXPECT_EQ(fdStatus, -1);
+    if (fdStatus != -1) {
+        close(receivedFd);
+    }
+    char firstByte = '\0';
+    EXPECT_EQ(pread(backingFd, &firstByte, 1, 0), 1);
+    EXPECT_EQ(firstByte, 'a');
+    GlobalMockObject::verify();
+}
+
+TEST(TestMirrorClient, incomplete_view_releases_strategies_before_retry)
+{
+    using agent::BioClientAgent;
+    using NodeView = std::map<CmNodeId, CmNodeInfo, CmNodeIdCmp>;
+    using PtView = std::map<uint16_t, CmPtInfo>;
+    using GetNodeView = BResult (*)(BioClientAgent *, uint64_t &, NodeView &);
+    using GetPtView = BResult (*)(BioClientAgent *, uint64_t &, PtView &);
+    using GetLocalNode = BResult (*)(BioClientAgent *, uint16_t &, CmNodeId &);
+    constexpr BResult success = BIO_OK;
+    MOCKER_CPP(&BioClientAgent::GetClusterNodeView, GetNodeView).stubs().will(returnValue(success));
+    MOCKER_CPP(&BioClientAgent::GetPtView, GetPtView)
+        .stubs()
+        .will(invoke(+[](BioClientAgent *, uint64_t &, PtView &view) -> BResult {
+            view.emplace(1, CmPtInfo{});
+            return BIO_OK;
+        }));
+    MOCKER_CPP(&BioClientAgent::GetLocalNodeInfo, GetLocalNode).stubs().will(returnValue(success));
+
+    MirrorClient client(SEPARATES);
+    EXPECT_EQ(client.LoadOriginViewImpl(), BIO_INNER_RETRY);
+    EXPECT_TRUE(client.mIoStrategy.empty());
+    client.mNodeView.emplace(CmNodeId{0, 1}, CmNodeInfo{});
+    EXPECT_EQ(client.LoadOriginViewImpl(), BIO_OK);
+    EXPECT_EQ(client.mIoStrategy.count(1), 1U);
+    client.FreeIoStrategy();
+    GlobalMockObject::verify();
+}
 
 TEST(TestMirrorClient, standalone_delete_checks_identity_and_erases_matching_flow_without_delay)
 {

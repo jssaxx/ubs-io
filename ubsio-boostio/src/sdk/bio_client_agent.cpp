@@ -831,9 +831,23 @@ BResult BioClientAgent::SendBatchGetKeyDiskAddrRequestLocal(BatchParseKeyAddrReq
         CLIENT_LOG_ERROR("Send sync batch get key disk addr request failed, ret:" << ret << ".");
         return ret;
     }
+    const uint64_t expectedLen =
+        sizeof(BatchParseKeyAddrResp) + static_cast<uint64_t>(req->count) * sizeof(BatchKeyAddrInfo);
+    if (UNLIKELY(req->count != 0 && (rsp == nullptr || respLen < expectedLen))) {
+        CLIENT_LOG_ERROR("Invalid batch get key disk addr response, respLen:" << respLen << ".");
+        free(rsp);
+        return BIO_INVALID_PARAM;
+    }
     for (uint32_t i = 0; i < req->count; i++) {
         infos[i].result = rsp->infos[i].result;
         if (rsp->infos[i].result == BIO_OK) {
+            if (UNLIKELY(rsp->infos[i].count > CHUNK_ADDR_MAX_SIZE)) {
+                CLIENT_LOG_ERROR("Disk address count exceeds limit, index:" << i << ", count:" << rsp->infos[i].count
+                                                                            << ", limit:" << CHUNK_ADDR_MAX_SIZE);
+                infos[i].count = 0;
+                infos[i].result = BIO_INVALID_PARAM;
+                continue;
+            }
             infos[i].count = rsp->infos[i].count;
             auto result = strcpy_s(infos[i].path, DISK_PATH_MAX_SIZE, rsp->infos[i].path);
             if (UNLIKELY(result != 0)) {
@@ -841,7 +855,7 @@ BResult BioClientAgent::SendBatchGetKeyDiskAddrRequestLocal(BatchParseKeyAddrReq
                 infos[i].result = result;
                 continue;
             }
-            for (uint32_t j = 0; j < rsp->infos[i].count; j++) {
+            for (uint32_t j = 0; j < infos[i].count; j++) {
                 infos[i].offset[j] = rsp->infos[i].offset[j];
                 infos[i].length[j] = rsp->infos[i].length[j];
             }

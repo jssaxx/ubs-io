@@ -12,6 +12,7 @@
 
 #include <unistd.h>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <functional>
 #include <map>
@@ -31,6 +32,7 @@
 
 #include "bio_c.h"
 #include "bio_client.h"
+#include "bio_client_net.h"
 #include "bio_crc_util.h"
 #include "bio_server.h"
 #include "bio_server_c.h"
@@ -115,6 +117,49 @@ struct AsyncGetCallbackState {
     uint32_t respLen{0};
 };
 } // namespace
+
+TEST(BioClientAgentTest, batch_disk_addresses_reject_short_responses_and_oversized_entries)
+{
+    using net::BioClientNet;
+    using SendSync =
+        BResult (*)(BioClientNet *, BioNodeId, uint16_t, void *, uint32_t, BatchParseKeyAddrResp **, uint64_t &);
+    using SendSyncMember =
+        BResult (BioClientNet::*)(BioNodeId, uint16_t, void *, uint32_t, BatchParseKeyAddrResp **, uint64_t &);
+    MOCKER_CPP(static_cast<SendSyncMember>(&BioClientNet::SendSyncBuff<BatchParseKeyAddrResp>), SendSync)
+        .stubs()
+        .will(invoke(+[](BioClientNet *, BioNodeId, uint16_t, void *, uint32_t, BatchParseKeyAddrResp **rsp,
+                         uint64_t &respLen) -> BResult {
+            respLen = sizeof(BatchParseKeyAddrResp) + 2 * sizeof(BatchKeyAddrInfo);
+            *rsp = static_cast<BatchParseKeyAddrResp *>(std::calloc(1, respLen));
+            if (*rsp == nullptr) {
+                return BIO_ALLOC_FAIL;
+            }
+            auto &valid = (*rsp)->infos[0];
+            valid.result = BIO_OK;
+            valid.count = CHUNK_ADDR_MAX_SIZE;
+            valid.offset[CHUNK_ADDR_MAX_SIZE - 1] = 17;
+            valid.length[CHUNK_ADDR_MAX_SIZE - 1] = 23;
+            auto &invalid = (*rsp)->infos[1];
+            invalid.result = BIO_OK;
+            invalid.count = CHUNK_ADDR_MAX_SIZE + 1;
+            return BIO_OK;
+        }));
+
+    BioClientAgent agent;
+    BatchParseKeyAddrRequest req{};
+    KeyAddrInfo infos[3]{};
+    req.count = 3;
+    EXPECT_EQ(agent.SendBatchGetKeyDiskAddrRequestLocal(&req, sizeof(req), infos), BIO_INVALID_PARAM);
+    req.count = 2;
+    EXPECT_EQ(agent.SendBatchGetKeyDiskAddrRequestLocal(&req, sizeof(req), infos), BIO_OK);
+    EXPECT_EQ(infos[0].result, BIO_OK);
+    EXPECT_EQ(infos[0].count, CHUNK_ADDR_MAX_SIZE);
+    EXPECT_EQ(infos[0].offset[CHUNK_ADDR_MAX_SIZE - 1], 17U);
+    EXPECT_EQ(infos[0].length[CHUNK_ADDR_MAX_SIZE - 1], 23U);
+    EXPECT_EQ(infos[1].result, BIO_INVALID_PARAM);
+    EXPECT_EQ(infos[1].count, 0U);
+    GlobalMockObject::verify();
+}
 
 TEST(BioClientAgentTest, standalone_runtime_config_requires_direct_mode_and_loaded_op)
 {

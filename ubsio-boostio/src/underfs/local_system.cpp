@@ -674,6 +674,10 @@ BResult LocalSystem::Stat(const char *key, ObjStat &objStat) noexcept
 BResult LocalSystem::List(const char *prefix, std::unordered_map<std::string, ObjStat> &objStat) noexcept
 {
     objStat.clear();
+    if (UNLIKELY(prefix == nullptr)) {
+        LOG_ERROR("Local underfs list prefix is null.");
+        return BIO_ERR;
+    }
     LOG_WARN("local underfs does not support prefix list, prefixLength:" << strlen(prefix) << ".");
     return BIO_ERR;
 }
