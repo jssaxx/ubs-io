@@ -85,7 +85,11 @@ public:
             return false;
         }
 
-        /* set kv into conf */
+        return conf->ApplyConfigItems(kv, stopIfInvalid);
+    }
+
+    bool ApplyConfigItems(KVReader &kv, bool stopIfInvalid = true)
+    {
         uint32_t size = kv.Size();
         for (uint32_t i = 0; i < size; i++) {
             std::string key;
@@ -94,7 +98,7 @@ public:
             if (key.compare(0, sizeof(UBSIO_CONFIG_PREFIX) - 1, UBSIO_CONFIG_PREFIX) != 0) {
                 continue;
             }
-            if (!conf->SetWithTypeAutoConvert(key, value) && stopIfInvalid) {
+            if (!SetWithTypeAutoConvert(key, value) && stopIfInvalid) {
                 std::cout << "Failed to set a key/value pair for key<" << key << "> value<" << value << ">" <<
                     std::endl;
                 return false;

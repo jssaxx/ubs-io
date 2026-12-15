@@ -13,8 +13,10 @@
 #include "cache_slice_operator.h"
 #include <semaphore.h>
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cerrno>
+#include <chrono>
 #include <condition_variable>
 #include <cstdint>
 #include <cstdlib>
@@ -38,7 +40,12 @@ constexpr uint64_t BDM_BATCH_READ_MB = 1024ULL * 1024ULL;
 constexpr uint64_t BDM_ID_SHIFT = 48UL;
 constexpr uint64_t BDM_ID_MASK = 0xFFFFUL;
 constexpr size_t BDM_BATCH_TEMP_ALIGN = CACHE_SLOT_ALIGNMENT;
-constexpr size_t BDM_BATCH_TEMP_POOL_BUCKET_LIMIT = 128UL;
+constexpr uint32_t BDM_BATCH_TEMP_MIN_SHIFT = 9;
+constexpr uint32_t BDM_BATCH_TEMP_MAX_SHIFT = 32;
+constexpr size_t BDM_BATCH_TEMP_CLASS_COUNT = BDM_BATCH_TEMP_MAX_SHIFT - BDM_BATCH_TEMP_MIN_SHIFT + 1;
+constexpr uint64_t BDM_BATCH_TEMP_MIN_BYTES = 1ULL << BDM_BATCH_TEMP_MIN_SHIFT;
+constexpr uint64_t BDM_BATCH_TEMP_MAX_BYTES = 1ULL << BDM_BATCH_TEMP_MAX_SHIFT;
+constexpr uint64_t BDM_BATCH_TEMP_WAIT_TIMEOUT_MS = 500;
 constexpr BResult BDM_BATCH_PENDING = BIO_INNER_RETRY;
 
 struct BdmBatchContext;
@@ -153,45 +160,133 @@ class BdmBatchTempBufferPool {
 public:
     ~BdmBatchTempBufferPool()
     {
-        std::lock_guard<std::mutex> lock(mLock);
-        for (auto &bucket : mBuffers) {
-            for (auto *buffer : bucket.second) {
-                free(buffer);
+        FreeBlockHeader *toFree = nullptr;
+        {
+            std::lock_guard<std::mutex> lock(mLock);
+            while (mLruTail != nullptr) {
+                FreeBlockHeader *victim = mLruTail;
+                UnlinkLocked(victim);
+                victim->bucketNext = toFree;
+                toFree = victim;
             }
+            mAllocatedBytes = 0;
         }
+        FreeList(toFree);
     }
 
-    char *Alloc(uint64_t len)
+    char *Alloc(uint64_t len, bool waitOnLimit = true)
     {
         std::call_once(mInitFlag, [this]() { Init(); });
-        uint64_t bucketSize = NormalizeSize(len);
-        if (bucketSize == 0) {
-            return nullptr;
-        }
 
+        uint64_t bucketSize = 0;
         {
-            std::lock_guard<std::mutex> lock(mLock);
-            auto &bucket = mBuffers[bucketSize];
-            if (!bucket.empty()) {
-                char *buffer = bucket.back();
-                bucket.pop_back();
-                mCachedBytes -= bucketSize;
-                return buffer;
+            std::unique_lock<std::mutex> lock(mLock);
+            if (mHardLimitBytes == 0) {
+                uint64_t directSize = AlignDirectSize(len);
+                if (directSize == 0) {
+                    return nullptr;
+                }
+                ++mUnpooledInUse;
+                lock.unlock();
+                char *ptr = AllocAligned(directSize);
+                if (ptr == nullptr) {
+                    std::lock_guard<std::mutex> rollbackLock(mLock);
+                    if (mUnpooledInUse > 0) {
+                        --mUnpooledInUse;
+                    }
+                }
+                return ptr;
+            }
+
+            uint32_t classIdx = 0;
+            bucketSize = NormalizeToClass(len, classIdx);
+            if (bucketSize == 0) {
+                return nullptr;
+            }
+            if (bucketSize > mHardLimitBytes) {
+                ++mLimitFailCount;
+                return nullptr;
+            }
+
+            std::chrono::steady_clock::time_point deadline{};
+            bool deadlineInitialized = false;
+            bool waitRecorded = false;
+            uint32_t evictRetries = 0;
+            while (true) {
+                char *cached = PopBucketLocked(classIdx);
+                if (cached != nullptr) {
+                    return cached;
+                }
+
+                uint64_t inUseBytes = (mAllocatedBytes > mCachedBytes) ? (mAllocatedBytes - mCachedBytes) : 0;
+                if (inUseBytes <= mHardLimitBytes - bucketSize) {
+                    if (mAllocatedBytes <= mHardLimitBytes - bucketSize) {
+                        mAllocatedBytes += bucketSize;
+                        break;
+                    }
+                    if (!waitOnLimit && evictRetries > 0) {
+                        ++mLimitFailCount;
+                        return nullptr;
+                    }
+                    if (waitOnLimit && deadlineInitialized && std::chrono::steady_clock::now() >= deadline) {
+                        ++mLimitFailCount;
+                        return nullptr;
+                    }
+                    FreeBlockHeader *evictedList = nullptr;
+                    uint64_t evictedBytes = EvictForLocked(bucketSize, evictedList);
+                    if (evictedBytes > 0) {
+                        if (waitOnLimit && !deadlineInitialized) {
+                            deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(mWaitTimeoutMs);
+                            deadlineInitialized = true;
+                        }
+                        ++evictRetries;
+                        lock.unlock();
+                        FreeList(evictedList);
+                        lock.lock();
+                        mAllocatedBytes = (mAllocatedBytes >= evictedBytes) ? (mAllocatedBytes - evictedBytes) : 0;
+                        if (mWaiters > 0) {
+                            mCv.notify_all();
+                        }
+                        continue;
+                    }
+                }
+
+                if (!waitOnLimit) {
+                    ++mLimitFailCount;
+                    return nullptr;
+                }
+
+                auto now = std::chrono::steady_clock::now();
+                if (!deadlineInitialized) {
+                    deadline = now + std::chrono::milliseconds(mWaitTimeoutMs);
+                    deadlineInitialized = true;
+                } else if (now >= deadline) {
+                    ++mLimitFailCount;
+                    return nullptr;
+                }
+                if (!waitRecorded) {
+                    ++mWaitCount;
+                    waitRecorded = true;
+                }
+
+                ++mWaiters;
+                (void)mCv.wait_until(lock, deadline);
+                --mWaiters;
             }
         }
 
-        {
+        char *ptr = AllocAligned(bucketSize);
+        if (ptr == nullptr) {
             std::lock_guard<std::mutex> lock(mLock);
-            mAllocatedBytes += bucketSize;
-        }
-
-        void *ptr = nullptr;
-        if (posix_memalign(&ptr, BDM_BATCH_TEMP_ALIGN, bucketSize) != 0) {
-            std::lock_guard<std::mutex> lock(mLock);
-            mAllocatedBytes -= bucketSize;
+            if (mAllocatedBytes >= bucketSize) {
+                mAllocatedBytes -= bucketSize;
+            }
+            if (mWaiters > 0) {
+                mCv.notify_all();
+            }
             return nullptr;
         }
-        return static_cast<char *>(ptr);
+        return ptr;
     }
 
     void Free(char *buffer, uint64_t len)
@@ -201,22 +296,40 @@ public:
         }
         std::call_once(mInitFlag, [this]() { Init(); });
 
-        uint64_t bucketSize = NormalizeSize(len);
-        if (bucketSize == 0) {
-            free(buffer);
-            return;
+        bool needFree = false;
+        {
+            std::lock_guard<std::mutex> lock(mLock);
+            if (mHardLimitBytes == 0) {
+                if (mUnpooledInUse > 0) {
+                    --mUnpooledInUse;
+                }
+                needFree = true;
+            } else {
+                uint32_t classIdx = 0;
+                uint64_t bucketSize = NormalizeToClass(len, classIdx);
+                if (bucketSize == 0) {
+                    needFree = true;
+                } else if (mAllocatedBytes > mHardLimitBytes || bucketSize > mHardLimitBytes ||
+                    mCachedBytes > mHardLimitBytes - bucketSize) {
+                    if (mAllocatedBytes >= bucketSize) {
+                        mAllocatedBytes -= bucketSize;
+                    }
+                    needFree = true;
+                    if (mWaiters > 0) {
+                        mCv.notify_all();
+                    }
+                } else {
+                    PushCachedLocked(buffer, classIdx, bucketSize);
+                    if (mWaiters > 0) {
+                        mCv.notify_all();
+                    }
+                }
+            }
         }
 
-        std::lock_guard<std::mutex> lock(mLock);
-        auto &bucket = mBuffers[bucketSize];
-        if ((mMaxCachedBytes == 0 && bucket.size() >= BDM_BATCH_TEMP_POOL_BUCKET_LIMIT) ||
-            (mMaxCachedBytes != 0 && mCachedBytes + bucketSize > mMaxCachedBytes)) {
+        if (needFree) {
             free(buffer);
-            mAllocatedBytes -= bucketSize;
-            return;
         }
-        bucket.emplace_back(buffer);
-        mCachedBytes += bucketSize;
     }
 
     void Prewarm()
@@ -224,54 +337,218 @@ public:
         std::call_once(mInitFlag, [this]() { Init(); });
     }
 
-private:
-    void Init()
+    uint64_t MaxWindowBytes()
     {
-        const auto &daemonConfig = BioConfig::Instance()->GetDaemonConfig();
-        uint64_t configuredBytes = static_cast<uint64_t>(daemonConfig.bdmBatchReadTempPoolMb) * BDM_BATCH_READ_MB;
-        if (configuredBytes == 0) {
-            return;
+        std::call_once(mInitFlag, [this]() { Init(); });
+        std::lock_guard<std::mutex> lock(mLock);
+        if (mHardLimitBytes == 0) {
+            return 0;
         }
-
-        mMaxCachedBytes = configuredBytes;
-        uint64_t bufferSize = NormalizeSize(daemonConfig.segment);
-        if (bufferSize == 0) {
-            return;
+        if (mHardLimitBytes < BDM_BATCH_TEMP_MIN_BYTES) {
+            return mHardLimitBytes;
         }
-
-        uint64_t bufferCount = configuredBytes / bufferSize;
-        uint64_t warmupCount = 0;
-        for (uint64_t i = 0; i < bufferCount; i++) {
-            void *ptr = nullptr;
-            if (posix_memalign(&ptr, BDM_BATCH_TEMP_ALIGN, bufferSize) != 0) {
-                break;
-            }
-            std::lock_guard<std::mutex> lock(mLock);
-            mBuffers[bufferSize].emplace_back(static_cast<char *>(ptr));
-            mCachedBytes += bufferSize;
-            mAllocatedBytes += bufferSize;
-            warmupCount++;
-        }
-        if (warmupCount != bufferCount) {
-            LOG_WARN("Prewarm bdm batch temp buffer pool incomplete, expected:" << bufferCount <<
-                ", actual:" << warmupCount << ", bufferSize:" << bufferSize << ".");
-        }
+        uint64_t capped = std::min(mHardLimitBytes, BDM_BATCH_TEMP_MAX_BYTES);
+        uint32_t shift = static_cast<uint32_t>(63 - __builtin_clzll(capped));
+        return 1ULL << shift;
     }
 
-    static uint64_t NormalizeSize(uint64_t len)
+    BatchReadScratchPoolStats GetStats()
     {
-        if (len == 0 || len > UINT64_MAX - BDM_BATCH_TEMP_ALIGN + 1) {
+        std::call_once(mInitFlag, [this]() { Init(); });
+        std::lock_guard<std::mutex> lock(mLock);
+        BatchReadScratchPoolStats stats;
+        stats.cachedBytes = mCachedBytes;
+        stats.allocatedBytes = mAllocatedBytes;
+        stats.hardLimitBytes = mHardLimitBytes;
+        stats.cachedBlocks = mCachedBlocks;
+        stats.evictCount = mEvictCount;
+        stats.waitCount = mWaitCount;
+        stats.limitFailCount = mLimitFailCount;
+        return stats;
+    }
+
+#ifdef DEBUG_UT
+    bool ResetForTest(uint64_t limitBytes, uint64_t waitTimeoutMs)
+    {
+        std::call_once(mInitFlag, [this]() { Init(); });
+        std::lock_guard<std::mutex> lock(mLock);
+        if (mAllocatedBytes != mCachedBytes || mUnpooledInUse != 0 || mWaiters != 0) {
+            return false;
+        }
+        while (mLruTail != nullptr) {
+            FreeBlockHeader *victim = mLruTail;
+            uint64_t victimSize = ClassSize(victim->classIdx);
+            UnlinkLocked(victim);
+            mAllocatedBytes = (mAllocatedBytes >= victimSize) ? (mAllocatedBytes - victimSize) : 0;
+            free(victim);
+        }
+        mHardLimitBytes = limitBytes;
+        mWaitTimeoutMs = waitTimeoutMs;
+        mEvictCount = 0;
+        mWaitCount = 0;
+        mLimitFailCount = 0;
+        return true;
+    }
+#endif
+
+private:
+    struct FreeBlockHeader {
+        FreeBlockHeader *bucketPrev;
+        FreeBlockHeader *bucketNext;
+        FreeBlockHeader *lruPrev;
+        FreeBlockHeader *lruNext;
+        uint32_t classIdx;
+    };
+
+    static_assert(BDM_BATCH_TEMP_MIN_BYTES >= BDM_BATCH_TEMP_ALIGN &&
+        BDM_BATCH_TEMP_MIN_BYTES % BDM_BATCH_TEMP_ALIGN == 0,
+        "Minimum scratch pool bucket must be aligned to CACHE_SLOT_ALIGNMENT");
+    static_assert(sizeof(FreeBlockHeader) <= BDM_BATCH_TEMP_MIN_BYTES,
+        "Intrusive free block header must fit inside the smallest bucket");
+
+    static uint64_t ClassSize(uint32_t classIdx) noexcept
+    {
+        return 1ULL << (BDM_BATCH_TEMP_MIN_SHIFT + classIdx);
+    }
+
+    static uint64_t AlignDirectSize(uint64_t len) noexcept
+    {
+        if (len == 0 || len > BDM_BATCH_TEMP_MAX_BYTES) {
             return 0;
         }
         return ((len + BDM_BATCH_TEMP_ALIGN - 1) / BDM_BATCH_TEMP_ALIGN) * BDM_BATCH_TEMP_ALIGN;
     }
 
+    static uint64_t NormalizeToClass(uint64_t len, uint32_t &classIdx) noexcept
+    {
+        if (len == 0 || len > BDM_BATCH_TEMP_MAX_BYTES) {
+            return 0;
+        }
+        if (len <= BDM_BATCH_TEMP_MIN_BYTES) {
+            classIdx = 0;
+            return BDM_BATCH_TEMP_MIN_BYTES;
+        }
+        uint32_t shift = static_cast<uint32_t>(64 - __builtin_clzll(len - 1));
+        classIdx = shift - BDM_BATCH_TEMP_MIN_SHIFT;
+        return 1ULL << shift;
+    }
+
+    static char *AllocAligned(uint64_t size) noexcept
+    {
+        void *ptr = nullptr;
+        if (posix_memalign(&ptr, BDM_BATCH_TEMP_ALIGN, size) != 0) {
+            return nullptr;
+        }
+        return static_cast<char *>(ptr);
+    }
+
+    static void FreeList(FreeBlockHeader *head) noexcept
+    {
+        while (head != nullptr) {
+            FreeBlockHeader *next = head->bucketNext;
+            free(head);
+            head = next;
+        }
+    }
+
+    void PushCachedLocked(char *buffer, uint32_t classIdx, uint64_t bucketSize) noexcept
+    {
+        auto *node = new (buffer) FreeBlockHeader{ nullptr, mBuckets[classIdx], nullptr, mLruHead, classIdx };
+        if (mBuckets[classIdx] != nullptr) {
+            mBuckets[classIdx]->bucketPrev = node;
+        }
+        mBuckets[classIdx] = node;
+        if (mLruHead != nullptr) {
+            mLruHead->lruPrev = node;
+        } else {
+            mLruTail = node;
+        }
+        mLruHead = node;
+        mCachedBytes += bucketSize;
+        ++mCachedBlocks;
+    }
+
+    void UnlinkLocked(FreeBlockHeader *node) noexcept
+    {
+        if (node->bucketPrev != nullptr) {
+            node->bucketPrev->bucketNext = node->bucketNext;
+        } else {
+            mBuckets[node->classIdx] = node->bucketNext;
+        }
+        if (node->bucketNext != nullptr) {
+            node->bucketNext->bucketPrev = node->bucketPrev;
+        }
+
+        if (node->lruPrev != nullptr) {
+            node->lruPrev->lruNext = node->lruNext;
+        } else {
+            mLruHead = node->lruNext;
+        }
+        if (node->lruNext != nullptr) {
+            node->lruNext->lruPrev = node->lruPrev;
+        } else {
+            mLruTail = node->lruPrev;
+        }
+
+        mCachedBytes -= ClassSize(node->classIdx);
+        --mCachedBlocks;
+        node->bucketPrev = nullptr;
+        node->bucketNext = nullptr;
+        node->lruPrev = nullptr;
+        node->lruNext = nullptr;
+    }
+
+    char *PopBucketLocked(uint32_t classIdx) noexcept
+    {
+        FreeBlockHeader *node = mBuckets[classIdx];
+        if (node == nullptr) {
+            return nullptr;
+        }
+        UnlinkLocked(node);
+        return reinterpret_cast<char *>(node);
+    }
+
+    uint64_t EvictForLocked(uint64_t needBytes, FreeBlockHeader *&evictedHead) noexcept
+    {
+        uint64_t evictedBytes = 0;
+        while (mAllocatedBytes - evictedBytes > mHardLimitBytes - needBytes && mLruTail != nullptr) {
+            FreeBlockHeader *victim = mLruTail;
+            uint64_t victimSize = ClassSize(victim->classIdx);
+            UnlinkLocked(victim);
+            evictedBytes += victimSize;
+            ++mEvictCount;
+            victim->bucketNext = evictedHead;
+            evictedHead = victim;
+        }
+        return evictedBytes;
+    }
+
+    void Init()
+    {
+        const auto &daemonConfig = BioConfig::Instance()->GetDaemonConfig();
+        uint64_t configuredBytes = static_cast<uint64_t>(daemonConfig.bdmBatchReadTempPoolMb) * BDM_BATCH_READ_MB;
+        std::lock_guard<std::mutex> lock(mLock);
+        mHardLimitBytes = configuredBytes;
+        LOG_INFO("Init bdm batch temp buffer pool, hardLimitMb:" << daemonConfig.bdmBatchReadTempPoolMb <<
+            ", hardLimitBytes:" << mHardLimitBytes << ".");
+    }
+
     std::mutex mLock;
-    std::unordered_map<uint64_t, std::vector<char *>> mBuffers;
+    std::condition_variable mCv;
+    std::array<FreeBlockHeader *, BDM_BATCH_TEMP_CLASS_COUNT> mBuckets{};
+    FreeBlockHeader *mLruHead = nullptr;
+    FreeBlockHeader *mLruTail = nullptr;
     std::once_flag mInitFlag;
     uint64_t mCachedBytes = 0;
     uint64_t mAllocatedBytes = 0;
-    uint64_t mMaxCachedBytes = 0;
+    uint64_t mHardLimitBytes = 0;
+    uint64_t mCachedBlocks = 0;
+    uint64_t mEvictCount = 0;
+    uint64_t mWaitCount = 0;
+    uint64_t mLimitFailCount = 0;
+    uint64_t mWaitTimeoutMs = BDM_BATCH_TEMP_WAIT_TIMEOUT_MS;
+    uint64_t mUnpooledInUse = 0;
+    uint32_t mWaiters = 0;
 };
 
 BdmBatchTempBufferPool &GetBdmBatchTempBufferPool()
@@ -481,14 +758,47 @@ bool CanBatchDiskToTemp(const SlicePtr &from, const SlicePtr &to)
         from->GetFlowType() == FLOW_DISK && to->GetFlowType() == FLOW_MEMORY;
 }
 
-char *AllocBdmBatchTempBuffer(uint64_t len)
+char *AllocBdmBatchTempBuffer(uint64_t len, bool waitOnLimit = true)
 {
-    return GetBdmBatchTempBufferPool().Alloc(len);
+    return GetBdmBatchTempBufferPool().Alloc(len, waitOnLimit);
 }
 
 void FreeBdmBatchTempBuffer(char *buffer, uint64_t len)
 {
     GetBdmBatchTempBufferPool().Free(buffer, len);
+}
+
+constexpr size_t BDM_BATCH_NEW_WINDOW_INIT_CAP = 16;
+
+struct BatchWindowLimits {
+    uint32_t maxKeys;
+    uint64_t maxBytes;
+    uint64_t maxTempBytes;
+};
+
+// Overflow-safe addition that clamps to UINT64_MAX so window byte accumulation cannot wrap around.
+uint64_t SaturatingAdd(uint64_t lhs, uint64_t rhs) noexcept
+{
+    return lhs <= UINT64_MAX - rhs ? lhs + rhs : UINT64_MAX;
+}
+
+bool ExceedsLimit(uint64_t current, uint64_t added, uint64_t limit) noexcept
+{
+    return limit != 0 && (added > limit || current > limit - added);
+}
+
+template <typename T>
+void ReserveAtLeast(std::vector<T> &vec, size_t additional, size_t maxCap = 0)
+{
+    if (vec.capacity() - vec.size() >= additional) {
+        return;
+    }
+    const size_t required = vec.size() + additional;
+    size_t grown = std::max(required, vec.capacity() * 2U);
+    if (maxCap != 0 && grown > maxCap) {
+        grown = std::max(required, maxCap);
+    }
+    vec.reserve(grown);
 }
 
 }
@@ -500,13 +810,30 @@ void PrewarmBdmBatchTempBufferPool()
 
 char *AllocBatchReadScratchBuffer(uint64_t len)
 {
-    return GetBdmBatchTempBufferPool().Alloc(len);
+    return GetBdmBatchTempBufferPool().Alloc(len, true);
+}
+
+char *TryAllocBatchReadScratchBuffer(uint64_t len)
+{
+    return GetBdmBatchTempBufferPool().Alloc(len, false);
 }
 
 void FreeBatchReadScratchBuffer(char *buffer, uint64_t len)
 {
     GetBdmBatchTempBufferPool().Free(buffer, len);
 }
+
+BatchReadScratchPoolStats GetBatchReadScratchPoolStats()
+{
+    return GetBdmBatchTempBufferPool().GetStats();
+}
+
+#ifdef DEBUG_UT
+bool ResetBatchReadScratchPoolForTest(uint64_t limitBytes, uint64_t waitTimeoutMs)
+{
+    return GetBdmBatchTempBufferPool().ResetForTest(limitBytes, waitTimeoutMs);
+}
+#endif
 
 bool CacheSliceOperator::CanBatchDiskToMemory(const SlicePtr &from, const SlicePtr &to)
 {
@@ -546,6 +873,7 @@ struct BdmCopyBatchContext::SubmittedBatch {
     std::vector<uint32_t> requestToEntry;
     std::vector<uint8_t> entryFailed;
     BResult submitRet = BIO_OK;
+    BResult entryBuildRet = BIO_OK;
     BResult waitRet = BIO_OK;
     bool ioCompleted = false;
     bool resultCopied = false;
@@ -581,8 +909,11 @@ BResult BdmCopyBatchContext::EnqueueDiskToMemory(const SlicePtr &from, const Sli
         return BIO_INVALID_PARAM;
     }
 
-    Entry entry(from, to, result, std::move(sliceRef), !CanReadDirectly(from, to));
-    return EnqueueEntry(std::move(entry), from->GetLength());
+    bool useTemp = !CanReadDirectly(from, to);
+    uint64_t scratchLen = useTemp ? ScratchReadSize(from) : 0;
+    uint64_t entryLen = useTemp ? scratchLen : from->GetLength();
+    Entry entry(from, to, result, std::move(sliceRef), useTemp, scratchLen);
+    return EnqueueEntry(std::move(entry), entryLen);
 }
 
 BResult BdmCopyBatchContext::EnqueueDiskToTempThenCopy(const SlicePtr &from, const SlicePtr &to, BResult *result,
@@ -592,38 +923,70 @@ BResult BdmCopyBatchContext::EnqueueDiskToTempThenCopy(const SlicePtr &from, con
         return BIO_INVALID_PARAM;
     }
 
-    Entry entry(from, to, result, std::move(sliceRef), true);
-    return EnqueueEntry(std::move(entry), from->GetLength());
+    uint64_t scratchLen = ScratchReadSize(from);
+    Entry entry(from, to, result, std::move(sliceRef), true, scratchLen);
+    return EnqueueEntry(std::move(entry), scratchLen);
 }
 
 BResult BdmCopyBatchContext::EnqueueEntry(Entry &&entry, uint64_t entryLen)
 {
-    auto flushPending = [this]() {
+    auto flushCurrentWindow = [this]() {
         if (mEntries.empty()) {
             return;
         }
         mReadyWindows.emplace_back();
         mReadyWindows.back().swap(mEntries);
         mPendingBytes = 0;
+        mPendingTempBytes = 0;
     };
 
     try {
         std::lock_guard<std::mutex> lock(mLock);
-        uint32_t windowMaxKeys = GetBdmBatchReadWindowKeys();
-        uint64_t windowMaxBytes = GetBdmBatchReadWindowBytes();
-        if (!mEntries.empty() &&
-            (mEntries.size() >= windowMaxKeys || mPendingBytes + entryLen > windowMaxBytes)) {
-            flushPending();
+        const uint64_t tempLen = entry.useTemp ? entry.tempLen : 0;
+        const BatchWindowLimits limits = {
+            GetBdmBatchReadWindowKeys(),
+            GetBdmBatchReadWindowBytes(),
+            entry.useTemp ? GetBdmBatchTempBufferPool().MaxWindowBytes() : 0
+        };
+
+        // 1. Decide whether to seal the active window before and/or after inserting this entry.
+        const bool flushBefore = !mEntries.empty() &&
+            (mEntries.size() >= limits.maxKeys ||
+             ExceedsLimit(mPendingBytes, entryLen, limits.maxBytes) ||
+             ExceedsLimit(mPendingTempBytes, tempLen, limits.maxTempBytes));
+
+        const size_t nextKeys = flushBefore ? 1U : (mEntries.size() + 1U);
+        const uint64_t nextBytes = flushBefore ? entryLen : SaturatingAdd(mPendingBytes, entryLen);
+        const uint64_t nextTempBytes = flushBefore ? tempLen : SaturatingAdd(mPendingTempBytes, tempLen);
+        const bool flushAfter = nextKeys >= limits.maxKeys ||
+            nextBytes >= limits.maxBytes ||
+            (limits.maxTempBytes != 0 && nextTempBytes >= limits.maxTempBytes);
+
+        // 2. Pre-reserve all vector growth so the commit section below cannot throw std::bad_alloc.
+        const size_t readySlotsNeeded = (flushBefore ? 1U : 0U) + (flushAfter ? 1U : 0U);
+        if (readySlotsNeeded != 0) {
+            ReserveAtLeast(mReadyWindows, readySlotsNeeded);
+        }
+        std::vector<Entry> freshWindow;
+        if (flushBefore) {
+            freshWindow.reserve(flushAfter ? 1U : std::min<size_t>(limits.maxKeys, BDM_BATCH_NEW_WINDOW_INIT_CAP));
+        } else {
+            ReserveAtLeast(mEntries, 1U, limits.maxKeys);
         }
 
+        // 3. Commit window state without further heap allocations.
+        if (flushBefore) {
+            flushCurrentWindow();
+            mEntries.swap(freshWindow);
+        }
         mEntries.emplace_back(std::move(entry));
         if (mEntries.back().result != nullptr) {
             *mEntries.back().result = BDM_BATCH_PENDING;
         }
-        mPendingBytes += entryLen;
-
-        if (mEntries.size() >= windowMaxKeys || mPendingBytes >= windowMaxBytes) {
-            flushPending();
+        mPendingBytes = nextBytes;
+        mPendingTempBytes = nextTempBytes;
+        if (flushAfter) {
+            flushCurrentWindow();
         }
     } catch (const std::bad_alloc &) {
         return BIO_ALLOC_FAIL;
@@ -640,6 +1003,7 @@ void BdmCopyBatchContext::SubmitWindow(std::vector<Entry> &window)
 
     uint32_t pipelineDepth = GetBatchReadPipelineDepth();
     std::unique_ptr<SubmittedBatch> waitBatch;
+    bool hasInFlight = false;
     try {
         std::lock_guard<std::mutex> lock(mLock);
         mSubmitted.reserve(pipelineDepth);
@@ -647,6 +1011,7 @@ void BdmCopyBatchContext::SubmitWindow(std::vector<Entry> &window)
             waitBatch = std::move(mSubmitted.front());
             mSubmitted.erase(mSubmitted.begin());
         }
+        hasInFlight = !mSubmitted.empty();
     } catch (const std::bad_alloc &) {
         int32_t expected = BIO_OK;
         mResult.compare_exchange_strong(expected, BIO_ALLOC_FAIL);
@@ -661,26 +1026,51 @@ void BdmCopyBatchContext::SubmitWindow(std::vector<Entry> &window)
             int32_t expected = BIO_OK;
             mResult.compare_exchange_strong(expected, ret);
         }
+        WaitAndRecord(*waitBatch, false);
+        waitBatch.reset();
     }
 
-    auto batch = SubmitEntriesAsync(window);
+    bool poolExhausted = false;
+    auto batch = SubmitEntriesAsync(window, !hasInFlight, poolExhausted);
+    if (poolExhausted) {
+        std::vector<std::unique_ptr<SubmittedBatch>> drainBatches;
+        {
+            std::lock_guard<std::mutex> lock(mLock);
+            drainBatches.swap(mSubmitted);
+        }
+        for (auto &drainBatch : drainBatches) {
+            WaitAndRecord(*drainBatch, true);
+            drainBatch.reset();
+        }
+        drainBatches.clear();
+        try {
+            std::lock_guard<std::mutex> lock(mLock);
+            if (mSubmitted.empty()) {
+                mSubmitted.swap(drainBatches);
+            }
+            if (mSubmitted.capacity() < mSubmitted.size() + 1) {
+                mSubmitted.reserve(std::max<size_t>(pipelineDepth, mSubmitted.size() + 1));
+            }
+        } catch (const std::bad_alloc &) {
+            int32_t expected = BIO_OK;
+            mResult.compare_exchange_strong(expected, BIO_ALLOC_FAIL);
+            MarkPendingEntriesFailed(window, BIO_ALLOC_FAIL);
+            return;
+        }
+        poolExhausted = false;
+        batch = SubmitEntriesAsync(window, true, poolExhausted);
+    }
+
     if (batch == nullptr) {
         int32_t expected = BIO_OK;
         mResult.compare_exchange_strong(expected, BIO_ALLOC_FAIL);
         MarkPendingEntriesFailed(window, BIO_ALLOC_FAIL);
-        if (waitBatch != nullptr) {
-            WaitAndRecord(*waitBatch, false);
-        }
         return;
     }
 
     {
         std::lock_guard<std::mutex> lock(mLock);
         mSubmitted.emplace_back(std::move(batch));
-    }
-
-    if (waitBatch != nullptr) {
-        WaitAndRecord(*waitBatch, false);
     }
 }
 
@@ -694,24 +1084,51 @@ void BdmCopyBatchContext::MarkPendingEntriesFailed(std::vector<Entry> &entryList
 }
 
 std::unique_ptr<BdmCopyBatchContext::SubmittedBatch> BdmCopyBatchContext::SubmitEntriesAsync(
-    std::vector<Entry> &entries)
+    std::vector<Entry> &entries, bool allowWait, bool &poolExhausted)
 {
+    poolExhausted = false;
     std::unique_ptr<SubmittedBatch> submitted;
     try {
         submitted.reset(new SubmittedBatch());
-        submitted->entries.swap(entries);
     } catch (const std::bad_alloc &) {
         return nullptr;
     }
 
-    auto &submittedEntries = submitted->entries;
-    auto &requests = submitted->requests;
-    auto &requestToEntry = submitted->requestToEntry;
-    if (submittedEntries.empty()) {
+    if (entries.empty()) {
         return submitted;
     }
 
     BIO_TRACE_START(BDM_TRACE_READ_BATCH_WINDOW_BUILD);
+    uint64_t tempArenaOffset = 0;
+    for (const auto &entry : entries) {
+        if (!entry.useTemp || !CanBatchDiskToTemp(entry.from, entry.to) || entry.tempLen == 0) {
+            continue;
+        }
+        if (tempArenaOffset > UINT64_MAX - entry.tempLen) {
+            tempArenaOffset = 0;
+            break;
+        }
+        tempArenaOffset += entry.tempLen;
+    }
+    if (tempArenaOffset != 0) {
+        submitted->tempArena = AllocBdmBatchTempBuffer(tempArenaOffset, allowWait);
+        if (submitted->tempArena != nullptr) {
+            submitted->tempArenaLen = tempArenaOffset;
+        } else if (!allowWait) {
+            uint64_t poolMaxBytes = GetBdmBatchTempBufferPool().MaxWindowBytes();
+            if (poolMaxBytes == 0 || tempArenaOffset <= poolMaxBytes) {
+                poolExhausted = true;
+                BIO_TRACE_END(BDM_TRACE_READ_BATCH_WINDOW_BUILD, BIO_ALLOC_FAIL);
+                return nullptr;
+            }
+        }
+    }
+
+    submitted->entries.swap(entries);
+    auto &submittedEntries = submitted->entries;
+    auto &requests = submitted->requests;
+    auto &requestToEntry = submitted->requestToEntry;
+
     uint64_t requestCount = 0;
     for (const auto &entry : submittedEntries) {
         requestCount += entry.from->GetAddrs().size() + entry.to->GetAddrs().size();
@@ -721,49 +1138,30 @@ std::unique_ptr<BdmCopyBatchContext::SubmittedBatch> BdmCopyBatchContext::Submit
         submitted->entryFailed.assign(submittedEntries.size(), 0);
         requests.reserve(requestCount);
         requestToEntry.reserve(requestCount);
-        uint64_t tempArenaOffset = 0;
-        for (auto &entry : submittedEntries) {
-            if (!entry.useTemp || !CanBatchDiskToTemp(entry.from, entry.to)) {
-                continue;
-            }
-            entry.tempLen = ScratchReadSize(entry.from);
-            if (entry.tempLen == 0 || tempArenaOffset > UINT64_MAX - entry.tempLen) {
-                tempArenaOffset = 0;
-                break;
-            }
-            tempArenaOffset += entry.tempLen;
-        }
-        if (tempArenaOffset != 0) {
-            submitted->tempArena = AllocBdmBatchTempBuffer(tempArenaOffset);
-            if (submitted->tempArena != nullptr) {
-                submitted->tempArenaLen = tempArenaOffset;
-            }
-        }
-        tempArenaOffset = 0;
+        uint64_t arenaCursor = 0;
         for (uint32_t i = 0; i < submittedEntries.size(); i++) {
             if (submittedEntries[i].useTemp) {
                 if (!CanBatchDiskToTemp(submittedEntries[i].from, submittedEntries[i].to)) {
                     if (submittedEntries[i].result != nullptr) {
                         *submittedEntries[i].result = BIO_INVALID_PARAM;
                     }
-                    submitted->submitRet = BIO_INVALID_PARAM;
+                    if (submitted->entryBuildRet == BIO_OK) {
+                        submitted->entryBuildRet = BIO_INVALID_PARAM;
+                    }
                     continue;
                 }
-                if (submittedEntries[i].tempLen == 0) {
-                    submittedEntries[i].tempLen = ScratchReadSize(submittedEntries[i].from);
-                }
-                if (submitted->tempArena != nullptr) {
-                    submittedEntries[i].tempBuf = submitted->tempArena + tempArenaOffset;
+                if (submitted->tempArena != nullptr && submittedEntries[i].tempLen != 0) {
+                    submittedEntries[i].tempBuf = submitted->tempArena + arenaCursor;
                     submittedEntries[i].tempOwned = false;
-                    tempArenaOffset += submittedEntries[i].tempLen;
-                } else {
-                    submittedEntries[i].tempBuf = AllocBdmBatchTempBuffer(submittedEntries[i].tempLen);
+                    arenaCursor += submittedEntries[i].tempLen;
                 }
                 if (submittedEntries[i].tempBuf == nullptr) {
                     if (submittedEntries[i].result != nullptr) {
                         *submittedEntries[i].result = BIO_ALLOC_FAIL;
                     }
-                    submitted->submitRet = BIO_ALLOC_FAIL;
+                    if (submitted->entryBuildRet == BIO_OK) {
+                        submitted->entryBuildRet = BIO_ALLOC_FAIL;
+                    }
                     continue;
                 }
                 AppendDiskToBufferRequests(submittedEntries[i].from, submittedEntries[i].tempBuf, requests,
@@ -774,7 +1172,9 @@ std::unique_ptr<BdmCopyBatchContext::SubmittedBatch> BdmCopyBatchContext::Submit
                 if (submittedEntries[i].result != nullptr) {
                     *submittedEntries[i].result = BIO_INVALID_PARAM;
                 }
-                submitted->submitRet = BIO_INVALID_PARAM;
+                if (submitted->entryBuildRet == BIO_OK) {
+                    submitted->entryBuildRet = BIO_INVALID_PARAM;
+                }
                 continue;
             }
             AppendDiskMemoryRequests(submittedEntries[i].from, submittedEntries[i].to, requests, &requestToEntry, i);
@@ -786,7 +1186,8 @@ std::unique_ptr<BdmCopyBatchContext::SubmittedBatch> BdmCopyBatchContext::Submit
         BIO_TRACE_END(BDM_TRACE_READ_BATCH_WINDOW_BUILD, submitted->submitRet);
         return submitted;
     }
-    BIO_TRACE_END(BDM_TRACE_READ_BATCH_WINDOW_BUILD, submitted->submitRet);
+    BResult buildRet = submitted->entryBuildRet;
+    BIO_TRACE_END(BDM_TRACE_READ_BATCH_WINDOW_BUILD, buildRet);
 
     if (requests.empty()) {
         return submitted;
@@ -986,6 +1387,9 @@ BResult BdmCopyBatchContext::WaitSubmittedIo(SubmittedBatch &batch)
             }
         }
     }
+    if (ret == BIO_OK && batch.entryBuildRet != BIO_OK) {
+        ret = batch.entryBuildRet;
+    }
 
     BIO_TRACE_END(BDM_TRACE_READ_BATCH_RESULT_SCAN, ret);
     batch.waitRet = ret;
@@ -1137,6 +1541,7 @@ BResult BdmCopyBatchContext::Submit()
         entries.swap(mEntries);
         readyWindows.swap(mReadyWindows);
         mPendingBytes = 0;
+        mPendingTempBytes = 0;
     }
 
     for (auto &window : readyWindows) {
@@ -1153,6 +1558,7 @@ BResult BdmCopyBatchContext::Submit()
     BIO_TRACE_START(BDM_TRACE_READ_BATCH_FINAL_WAIT);
     for (auto &batch : submitted) {
         WaitAndRecord(*batch, true);
+        batch.reset();
     }
     BResult ret = mResult.load();
     BIO_TRACE_END(BDM_TRACE_READ_BATCH_FINAL_WAIT, ret);

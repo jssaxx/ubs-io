@@ -102,7 +102,7 @@ ubsio.batch_read.copy_workers = 4
 | `ubsio.bdm.sync.worker_num` | 整数 | 可选 | `16` | `1` 到 `64` | sync 引擎执行 BDM 批量阻塞 I/O 的内部线程数。 |
 | `ubsio.bdm.batch_read.window_keys` | 整数 | 可选 | `128` | `1` 到 `1024` | BatchGet 经 BDM 读盘时，单个窗口的 key 数上限。 |
 | `ubsio.bdm.batch_read.window_bytes_mb` | 整数 | 可选 | `64` | `1` 到 `1024` | BatchGet 经 BDM 读盘时，单个窗口的字节数上限，单位 MB。 |
-| `ubsio.bdm.batch_read.temp_pool_mb` | 整数 | 可选 | `0` | `0` 到 `65535` | BDM 批量读独立临时缓冲池大小，单位 MB；`0` 表示按需申请。 |
+| `ubsio.bdm.batch_read.temp_pool_mb` | 整数 | 可选 | `2048` | `0` 到 `65535` | BDM 批量读、standalone scratch 与非对齐同步读 SSD 共享的临时缓冲池硬上限，单位 MB；按 2 的幂（512 B 至 4 GiB）分桶并惰性分配、跨桶 LRU 淘汰，在途用满时最多等待 500 ms，超时返回 `BIO_ALLOC_FAIL`；多条目 scratch 窗口字节上限自动钳制为不超过池可容纳的最大 2 的幂桶（同时受 `ubsio.bdm.batch_read.window_bytes_mb` 约束），单个条目大于窗口阈值但其归整后的 2 的幂桶仍不超过池上限时独占一窗，归整后超出池上限时直接失败；`0` 表示关闭缓存、按 512 B 对齐直分直释。 |
 | `ubsio.work.io.timeout` | 整数 | 可选 | `60` | `60` 到 `300` | 通过单机 runtime config 传给 SDK 的 I/O 超时时间，单位为秒。 |
 | `ubsio.batchget.thread.num` | 整数 | 可选 | `32` | `8` 到 `512` | 非 standalone 模式下 MirrorServer BatchGet executor 的线程数。standalone 模式使用 `ubsio.batch_read.copy_workers`。 |
 | `ubsio.batch_read.standalone.use_scratch_pool` | 布尔值 | 可选 | `true` | `true` 或 `false` | standalone BatchGet 是否先将 SSD 或 UnderFS 数据读入内部 scratch buffer，再拷贝到上层目标 buffer。上层 buffer 不能直接用于存储 I/O 时必须开启。 |
