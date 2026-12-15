@@ -633,6 +633,26 @@ BResult BioConfig::Initialize()
     return Initialize(configPath);
 }
 
+bool BioConfig::LoadConfigFile(const std::string &path, const ConfigurationPtr &conf) const
+{
+    KVReader kv;
+    if (!Configuration::ReadConf(path, kv) || !conf->ApplyConfigItems(kv)) {
+        return false;
+    }
+
+    // Check the file itself: an explicit 16 must override the device-based default.
+    std::string value;
+    if (!kv.GetItem(BDM_SYNC_WORKER_NUM.first, value)) {
+        const int32_t deviceCount = conf->GetInt(STANDALONE_DEVICE_COUNT.first);
+        int32_t workers = BDM_SYNC_WORKER_NUM.second;
+        if (mStandaloneMode && deviceCount > 0) {
+            workers = deviceCount == 1 ? NO_32 : std::max(NO_8, std::min(NO_16, NO_64 / deviceCount));
+        }
+        conf->Set(BDM_SYNC_WORKER_NUM.first, workers);
+    }
+    return true;
+}
+
 BResult BioConfig::Initialize(const std::string &configPath)
 {
     auto dirEndPos = configPath.find_last_of('/');
@@ -642,7 +662,6 @@ BResult BioConfig::Initialize(const std::string &configPath)
     mConfigBakInitPath = homePath + CONF_INIT_BAK_SUFFIX;
     mConfigLockPath = configPath + ".lock";
     BakFileProcess(configPath);
-    std::string configurePath = configPath;
     if (mInited) {
         return BIO_OK;
     }
@@ -653,8 +672,8 @@ BResult BioConfig::Initialize(const std::string &configPath)
         return BIO_ERR;
     }
 
-    if (!conf->ReadConf<BioConfig>(configurePath)) {
-        BIO_LOG_STD_ERR("Read config file failed: " << configurePath << ".");
+    if (!LoadConfigFile(configPath, conf)) {
+        BIO_LOG_STD_ERR("Read config file failed: " << configPath << ".");
         return BIO_ERR;
     }
 

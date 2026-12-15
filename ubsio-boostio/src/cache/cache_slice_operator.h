@@ -23,9 +23,24 @@
 
 namespace ock {
 namespace bio {
+struct BatchReadScratchPoolStats {
+    uint64_t cachedBytes = 0;
+    uint64_t allocatedBytes = 0;
+    uint64_t hardLimitBytes = 0;
+    uint64_t cachedBlocks = 0;
+    uint64_t evictCount = 0;
+    uint64_t waitCount = 0;
+    uint64_t limitFailCount = 0;
+};
+
 void PrewarmBdmBatchTempBufferPool();
 char *AllocBatchReadScratchBuffer(uint64_t len);
+char *TryAllocBatchReadScratchBuffer(uint64_t len);
 void FreeBatchReadScratchBuffer(char *buffer, uint64_t len);
+BatchReadScratchPoolStats GetBatchReadScratchPoolStats();
+#ifdef DEBUG_UT
+bool ResetBatchReadScratchPoolForTest(uint64_t limitBytes, uint64_t waitTimeoutMs = 500);
+#endif
 
 class BdmCopyBatchContext {
 public:
@@ -41,12 +56,14 @@ private:
     struct SubmittedBatch;
 
     struct Entry {
-        Entry(const SlicePtr &src, const SlicePtr &dst, BResult *keyResult, WCacheSliceRefPtr &&lease, bool tempRead)
+        Entry(const SlicePtr &src, const SlicePtr &dst, BResult *keyResult, WCacheSliceRefPtr &&lease, bool tempRead,
+              uint64_t scratchLen = 0)
             : from(src),
               to(dst),
               result(keyResult),
               sliceRef(std::move(lease)),
-              useTemp(tempRead)
+              useTemp(tempRead),
+              tempLen(scratchLen)
         {
         }
         Entry(const Entry &) = delete;
@@ -82,7 +99,8 @@ private:
 
     BResult EnqueueEntry(Entry &&entry, uint64_t entryLen);
     void SubmitWindow(std::vector<Entry> &window);
-    std::unique_ptr<SubmittedBatch> SubmitEntriesAsync(std::vector<Entry> &entries);
+    std::unique_ptr<SubmittedBatch> SubmitEntriesAsync(std::vector<Entry> &entries, bool allowWait,
+                                                       bool &poolExhausted);
     static void MarkPendingEntriesFailed(std::vector<Entry> &entryList, BResult result);
     void WaitAndRecord(SubmittedBatch &batch, bool parallelCopyEnabled);
     bool PrepareCopyPipeline(SubmittedBatch &batch);
@@ -104,6 +122,7 @@ private:
     std::vector<std::unique_ptr<SubmittedBatch>> mSubmitted;
     ExecutorServicePtr mCopyExecutor;
     uint64_t mPendingBytes = 0;
+    uint64_t mPendingTempBytes = 0;
     std::atomic<int32_t> mResult{BIO_OK};
 };
 

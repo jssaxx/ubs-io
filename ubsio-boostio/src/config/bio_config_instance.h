@@ -94,7 +94,7 @@ const auto BDM_BATCH_READ_WINDOW_KEYS = std::make_pair("ubsio.bdm.batch_read.win
 const auto BDM_BATCH_READ_WINDOW_BYTES_MB = std::make_pair("ubsio.bdm.batch_read.window_bytes_mb", 64);
 const auto BATCH_READ_PIPELINE_DEPTH = std::make_pair("ubsio.batch_read.pipeline_depth", 4);
 const auto BATCH_READ_COPY_WORKERS = std::make_pair("ubsio.batch_read.copy_workers", 4);
-const auto BDM_BATCH_READ_TEMP_POOL_MB = std::make_pair("ubsio.bdm.batch_read.temp_pool_mb", 0);
+const auto BDM_BATCH_READ_TEMP_POOL_MB = std::make_pair("ubsio.bdm.batch_read.temp_pool_mb", 2048);
 const auto BATCH_READ_STANDALONE_USE_SCRATCH_POOL =
     std::make_pair("ubsio.batch_read.standalone.use_scratch_pool", "true");
 
@@ -199,7 +199,7 @@ public:
         uint32_t bdmBatchReadWindowBytesMb = 64;
         uint32_t batchReadPipelineDepth = 4;
         uint32_t batchReadCopyWorkers = 4;
-        uint32_t bdmBatchReadTempPoolMb = 0;
+        uint32_t bdmBatchReadTempPoolMb = 2048;
         bool batchReadStandaloneUseScratchPool = true;
         uint32_t underFsBatchReadWorkerNum = 8;
         bool enableCrc = false;
@@ -335,6 +335,8 @@ public:
     void AppendDaemonDisk(const std::string &diskPath, int64_t diskCapacity, int64_t physicalCapacity);
 
 private:
+    bool LoadConfigFile(const std::string &path, const ConfigurationPtr &conf) const;
+
     BResult AutoConfAfterLoadFromFile(const ConfigurationPtr &conf);
 
     BResult AutoConfigNet(const ConfigurationPtr &conf);
