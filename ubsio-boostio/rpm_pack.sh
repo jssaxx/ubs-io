@@ -6,4 +6,4 @@
 # ***********************************************************************
 
 set -euo pipefail
-exec bash "$(dirname -- "$0")/../../packaging/rpm/build.sh" boostio "$@"
+exec bash "$(dirname -- "$0")/../packaging/rpm/build.sh" boostio "$@"

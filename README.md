@@ -122,7 +122,7 @@ bash build.sh -t debug
 
 ```bash
 # UBSIO-BoostIO
-bash ubsio-boostio/build/rpm_pack.sh
+bash ubsio-boostio/rpm_pack.sh
 ```
 
 UBSIO-MemStore 需要支持新版组播接口的 HCOM。SP4 自带的 `ubs-comm-devel-1.0.1-10` 缺少该接口。若系统已有兼容的开发包，可以直接执行 `bash ubsio-memstore/rpm_pack.sh`。否则，在仓库根目录执行以下命令，使用已验证的 [ubs-comm](https://gitcode.com/openeuler/ubs-comm) 提交。编译 HCOM 还需 `rdma-core-devel`。

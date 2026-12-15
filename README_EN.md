@@ -122,7 +122,7 @@ Both builds require Git, `rpm-build`, `openEuler-rpm-config`, `digest-list-tools
 
 ```bash
 # UBSIO-BoostIO
-bash ubsio-boostio/build/rpm_pack.sh
+bash ubsio-boostio/rpm_pack.sh
 ```
 
 UBSIO-MemStore needs the newer HCOM multicast API. The stock SP4 `ubs-comm-devel-1.0.1-10` lacks this API. With a compatible development package installed, run `bash ubsio-memstore/rpm_pack.sh` directly. Otherwise, run the following commands from the repository root with `rdma-core-devel` installed to build the tested [ubs-comm](https://gitcode.com/openeuler/ubs-comm) revision.
