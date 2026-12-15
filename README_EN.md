@@ -114,6 +114,44 @@ See the component documents for prerequisites, deployment, and configuration:
 - [UBSIO-MemStore deployment guide](docs/ubsio-memstore/zh/memstore_deployment_guide.md)
 - [UBSIO-MemStore configuration guide](docs/ubsio-memstore/zh/memstore_configuration_guide.md)
 
+### Building RPMs
+
+Run either command from the repository root on an aarch64 openEuler 24.03 LTS SP4 host. Each entry point archives the local Git `HEAD` and runs the selected component's `build.sh -t release --cli`. Uncommitted source edits are excluded.
+
+Both builds require Git, `rpm-build`, `openEuler-rpm-config`, `digest-list-tools`, `gcc`, `gcc-c++`, `make`, `cmake`, `dos2unix`, `openssl-devel`, `libboundscheck`, `ubs-comm-devel` and `libzookeeper-mt-devel`. UBSIO-BoostIO also requires `librados-devel` and `libaio-devel`. The [shared spec](packaging/rpm/ubs-io.spec) targets `1.0.0-12.oe2403sp4`.
+
+```bash
+# UBSIO-BoostIO
+bash ubsio-boostio/rpm_pack.sh
+```
+
+UBSIO-MemStore needs the newer HCOM multicast API. The stock SP4 `ubs-comm-devel-1.0.1-10` lacks this API. With a compatible development package installed, run `bash ubsio-memstore/rpm_pack.sh` directly. Otherwise, run the following commands from the repository root with `rdma-core-devel` installed to build the tested [ubs-comm](https://gitcode.com/openeuler/ubs-comm) revision.
+
+```bash
+hcom="$PWD/dist/ubs-comm-fcb2933f"
+git clone https://gitcode.com/openeuler/ubs-comm.git "$hcom"
+git -C "$hcom" checkout --detach fcb2933fa1718338984cf42ee56e38d15e5bd787
+(cd "$hcom" && HCOM_BUILD_HW_CRC=on HCOM_BUILD_MULTICAST=on HCOM_ENABLE_ARM_KP=on bash build.sh -t release -j 16)
+UBSIO_HCOM_ROOT="$hcom/dist/hcom" bash ubsio-memstore/rpm_pack.sh
+```
+
+UBSIO-MemStore also needs a matching `libhcom.so.0` at runtime. The stock SP4 library lacks a required `Publisher::Call` symbol. The RPM requires `ubs-comm-lib` and does not bundle HCOM. For a separate HCOM build, prepend `$hcom/dist/hcom/lib` to `LD_LIBRARY_PATH` only for the relevant processes.
+
+| Entry point | Binary packages |
+| --- | --- |
+| UBSIO-BoostIO | `ubs-io` (empty metapackage recommending UBSIO-BoostIO), `ubs-io-boostio`, `ubs-io-boostio-devel`, `ubs-io-boostio-test-tools` |
+| UBSIO-MemStore | `ubs-io-memstore`, `ubs-io-memstore-devel` |
+
+Each run prints a unique `dist/rpm/<component>.<suffix>/` directory containing `RPMS/aarch64/` and `SRPMS/`. Keep the identically named source RPMs in separate directories. A source RPM rebuild builds both components by default. Pass `--without memstore` or `--without boostio` to build just one.
+
+For an offline comparison, supply a directory with all six reference binary RPMs from the same distribution and release, then the two binary RPM directories printed by the builds.
+
+```bash
+bash packaging/rpm/verify.sh "$REFERENCE_DIR" "$BOOSTIO_RPM_DIR" "$MEMSTORE_RPM_DIR"
+```
+
+This compares package names, versions, architectures, dependencies, scriptlets, file lists, permissions, ownership, configuration flags and symlink targets. Header and configuration digest differences are reported separately because they depend on the source revision. Compiled binaries, signatures and distribution-generated IMA metadata may vary across build environments.
+
 ## Tests
 
 ```bash
