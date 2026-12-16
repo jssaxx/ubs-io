@@ -249,6 +249,12 @@ BResult BioServer::StartStandalone()
     ret = ProcessService(BuildStandaloneModules());
     ChkTrue(ret == BIO_OK, ret, "Process standalone service failed, result:" << ret << ".");
 
+    const auto &daemonConfig = mConfig->GetDaemonConfig();
+    const auto alarmError = mDiskResources.StartAlarm(daemonConfig.hasDiskCache, daemonConfig.diskList,
+                                                      mStandaloneViewUpdateMutex, mConfig->GetStandaloneDeviceId());
+    if (alarmError != 0) {
+        LOG_WARN("Failed to start disk SMART sampling, error:" << alarmError);
+    }
     mStarted = true;
 
     LOG_INFO("Boostio standalone server start success.");
@@ -260,6 +266,9 @@ void BioServer::Exit()
     std::lock_guard<std::mutex> lock(mStartLock);
     if (!mStarted) {
         return;
+    }
+    if (mStandaloneMode) {
+        mDiskResources.StopAlarm();
     }
     if (mService != nullptr) {
         mService->Exit();

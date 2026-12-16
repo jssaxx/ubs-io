@@ -345,7 +345,11 @@ extern "C" CResult BioShowLocalCacheResource(CacheResourcesDesc *resource)
             disk.writeBandwidth = 200 + index;
             disk.totalBandwidth = 300 + index;
             disk.bandwidthValid = 1;
+            disk.health.sampleStatus = UBSIO_DISK_HEALTH_ABSENT;
             std::snprintf(disk.path, sizeof(disk.path), "/fake/disk%u", index);
+        }
+        if (fillCount != 0) {
+            resource->disks[0].health = {UBSIO_DISK_HEALTH_OK, 81, 100, 10, 0, UBSIO_DISK_ALARM_ENDURANCE_WARNING, 0};
         }
     }
     return static_cast<CResult>(result);
