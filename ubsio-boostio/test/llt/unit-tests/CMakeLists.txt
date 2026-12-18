@@ -19,6 +19,7 @@ set(GTEST_INSTALL_DIR "${TEST_TOOL_INSTALL_PATH}/googletest")
 if (NOT EXISTS ${GTEST_INSTALL_DIR})
     message(ERROR "GTEST_INSTALL_DIR(${GTEST_INSTALL_DIR}) is invalid")
 endif()
+unset(GTEST_LIBRARY CACHE)
 find_library(GTEST_LIBRARY
         NAMES gtest
         PATHS
@@ -27,11 +28,6 @@ find_library(GTEST_LIBRARY
         NO_DEFAULT_PATH)
 if (NOT GTEST_LIBRARY)
     message(FATAL_ERROR "libgtest was not found under ${GTEST_INSTALL_DIR}/lib64 or ${GTEST_INSTALL_DIR}/lib")
-endif()
-
-set(MOCKCPP_INSTALL_DIR "${TEST_TOOL_INSTALL_PATH}/mockcpp")
-if (NOT EXISTS ${MOCKCPP_INSTALL_DIR})
-    message(ERROR "MOCKCPP_INSTALL_DIR(${MOCKCPP_INSTALL_DIR}) is invalid")
 endif()
 
 aux_source_directory(mock BIO_TEST)
@@ -79,7 +75,7 @@ target_include_directories(bio_test PRIVATE
         ${SRC_DIR}/server
         ${SRC_DIR}/stream
         ${SRC_DIR}/underfs
-        ${PROJECT_OUTPUT_PATH}/boostio_test_tools/googletest/include/
+        ${GTEST_INSTALL_DIR}/include/
         ${PROJECT_OUTPUT_PATH}/boostio_test_tools/mockcpp/include/)
 
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|amd64|i[3-6]86)$")
