@@ -27,7 +27,7 @@
 namespace ock {
 namespace bio {
 struct FileRecord {
-    FileRecord() noexcept = default;
+    FileRecord() = default;
 
     FileRecord(std::string path, uint32_t valueSize, uint16_t extraBytes) noexcept
         : leaf(std::move(path)),
