@@ -20,6 +20,7 @@ usage() {
     echo " 8 ./build.sh -t release --pkg /tmp/boostio-lib // Copy built libraries to specified directory"
     echo " 9 ./build.sh --prepare_3rdparty // Download third-party sources for offline builds"
     echo "Environment: UBSIO_HCOM_ENABLE_RDMA=<ON|OFF> (default: ON; default with --pkg: OFF)"
+    echo "Environment: UBSIO_USE_CXX11_ABI=<ON|OFF> (default: OFF for MemCache compatibility)"
     echo
     exit 1;
 }
@@ -177,6 +178,12 @@ CUSTOM_PKG_LIB_DIR=OFF
 UBSIO_ENABLE_ORIGIN_RUNPATH=OFF
 PREPARE_3RDPARTY=OFF
 BUILD_TYPE=debug
+UBSIO_USE_CXX11_ABI=${UBSIO_USE_CXX11_ABI-OFF}
+case "${UBSIO_USE_CXX11_ABI^^}" in
+    OFF) BOOSTIO_CXX_ABI=0 ;;
+    ON)  BOOSTIO_CXX_ABI=1 ;;
+    *) echo "Invalid UBSIO_USE_CXX11_ABI value: ${UBSIO_USE_CXX11_ABI}" >&2; usage ;;
+esac
 if [[ "${UBSIO_HCOM_ENABLE_RDMA+x}" == "x" ]]; then
     UBSIO_HCOM_ENABLE_RDMA=${UBSIO_HCOM_ENABLE_RDMA^^}
     [[ "$UBSIO_HCOM_ENABLE_RDMA" != "ON" && "$UBSIO_HCOM_ENABLE_RDMA" != "OFF" ]] && \
@@ -324,10 +331,11 @@ else
 fi
 
 if [[ "$BUILD_UT" == 'ON' ]]; then
-    [[ -z "${TEST_TOOL_PATH}" ]] && TEST_TOOL_PATH="${PROJ_DIR}/dist/boostio_test_tools"
-    if [[ ! -d "${TEST_TOOL_PATH}" ]]; then
+    TEST_TOOL_PATH=${TEST_TOOL_PATH:-"${PROJ_DIR}/dist/boostio_test_tools/abi${BOOSTIO_CXX_ABI}"}
+    if [[ ! -d "${TEST_TOOL_PATH}/googletest" ]]; then
         echo "boostio test tools are not installed, installing..."
-        bash "${PROJ_DIR}/build/install_test_tools.sh"
+        BOOSTIO_TEST_TOOL_PATH="${TEST_TOOL_PATH}" BOOSTIO_CXX_ABI="${BOOSTIO_CXX_ABI}" \
+            bash "${PROJ_DIR}/build/install_test_tools.sh"
     fi
 
     CMAKE_FLAGS+="-DDEBUG_UT=ON "
@@ -349,6 +357,7 @@ else
 fi
 CMAKE_FLAGS+="-DUBSIO_ENABLE_ORIGIN_RUNPATH=${UBSIO_ENABLE_ORIGIN_RUNPATH} "
 CMAKE_FLAGS+="-DUBSIO_HCOM_ENABLE_RDMA=${UBSIO_HCOM_ENABLE_RDMA} "
+CMAKE_FLAGS+="-DUBSIO_USE_CXX11_ABI=${UBSIO_USE_CXX11_ABI^^} "
 
 CPU_PROCESSOR_NUM=$(($(grep processor /proc/cpuinfo | wc -l) -2)) # CI环境核数会波动, 个人使用时用这个变量
 CMAKE_CMD="cmake -DCMAKE_BUILD_TYPE=$BUILD_TYPE $CMAKE_FLAGS $PROJ_DIR"
