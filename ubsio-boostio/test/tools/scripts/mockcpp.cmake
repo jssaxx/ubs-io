@@ -90,6 +90,7 @@ execute_process(
         -S "${_mockcpp_src_SOURCE_DIR}"     # 子模块源码根
         -B "${SUB_BUILD}"                   # 子模块构建根
         -DCMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE}
+        -DCMAKE_CXX_FLAGS=-D_GLIBCXX_USE_CXX11_ABI=${BOOSTIO_CXX_ABI}
         -DBUILD_TESTING=OFF
         -DCMAKE_INSTALL_PREFIX=${CMAKE_BINARY_DIR}/_deps/mockcpp-install
         RESULT_VARIABLE res

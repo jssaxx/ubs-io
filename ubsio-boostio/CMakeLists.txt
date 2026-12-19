@@ -8,9 +8,17 @@ message(STATUS "CMAKE_BUILD_TYPE: ${CMAKE_BUILD_TYPE}")
 option(BOOSTIO_ENABLE_ASAN_UBSAN "Build BoostIO targets with ASan and UBSan" OFF)
 option(UBSIO_ENABLE_ORIGIN_RUNPATH "Use $ORIGIN RUNPATH for bundled runtime libraries" OFF)
 option(UBSIO_HCOM_ENABLE_RDMA "Enable HCOM's BUILD_WITH_RDMA option" ON)
+option(UBSIO_USE_CXX11_ABI "Use the libstdc++ C++11 ABI for BoostIO" OFF)
+
+if (UBSIO_USE_CXX11_ABI)
+    set(BOOSTIO_CXX_ABI 1)
+else()
+    set(BOOSTIO_CXX_ABI 0)
+endif()
 
 message(STATUS "UBSIO_ENABLE_ORIGIN_RUNPATH: ${UBSIO_ENABLE_ORIGIN_RUNPATH}")
 message(STATUS "UBSIO_HCOM_ENABLE_RDMA: ${UBSIO_HCOM_ENABLE_RDMA}")
+message(STATUS "BoostIO _GLIBCXX_USE_CXX11_ABI=${BOOSTIO_CXX_ABI}")
 
 set(BOOSTIO_COMMON_FLAGS "")
 set(BOOSTIO_TRAPV_FLAG "-ftrapv")
@@ -134,6 +142,8 @@ if ("${OPEN_TP}" STREQUAL "ON")
 endif()
 
 add_subdirectory(3rdparty)
+# MemCache and BoostIO can share spdlog's registry within a process.
+add_compile_definitions("$<$<COMPILE_LANGUAGE:CXX>:_GLIBCXX_USE_CXX11_ABI=${BOOSTIO_CXX_ABI}>")
 if (BOOSTIO_ENABLE_ASAN_UBSAN)
     message(STATUS "Enable ASan and UBSan for BoostIO targets.")
     add_compile_options(${BOOSTIO_SANITIZER_COMPILE_OPTIONS})
