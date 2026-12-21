@@ -132,8 +132,10 @@ void BioConfig::LoadDefaultConf()
     AddStrConf(UNDERFS_HDFS_NAMENODE);
     AddStrConf(UNDERFS_HDFS_WORKING_PATH);
     AddStrConf(UNDERFS_ROOT_PATH);
+    AddIntConf(UNDERFS_LOCAL_CAPACITY_GB, VIntRange::Create(UNDERFS_LOCAL_CAPACITY_GB.first, 0, INT32_MAX));
     AddStrConf(UNDERFS_EVICTION_POLICY, VStrEnum::Create(UNDERFS_EVICTION_POLICY.first, "lru"));
-    AddIntConf(UNDERFS_CHECK_INTERVAL, VIntRange::Create(UNDERFS_CHECK_INTERVAL.first, 1, 3600));
+    AddIntConf(UNDERFS_HIGH_WATER_LEVEL, VIntRange::Create(UNDERFS_HIGH_WATER_LEVEL.first, 1, NO_100));
+    AddIntConf(UNDERFS_CHECK_INTERVAL, VIntRange::Create(UNDERFS_CHECK_INTERVAL.first, 1, MAX_LOCAL_CHECK_INTERVAL));
     AddIntConf(UNDERFS_BATCH_READ_WORKER_NUM, VIntRange::Create(UNDERFS_BATCH_READ_WORKER_NUM.first, NO_1, NO_64));
 
     /* load net config for security */
@@ -544,6 +546,8 @@ BResult BioConfig::AutoConfigUnderFs(const ConfigurationPtr &conf)
     mUnderFsConfig.localConfig.rootPath = conf->GetStr(UNDERFS_ROOT_PATH.first);
     auto &local = mUnderFsConfig.localConfig;
     local.evictionPolicy = ParseFileEvictionPolicy(conf->GetStr(UNDERFS_EVICTION_POLICY.first).c_str());
+    local.capacityInGb = static_cast<uint32_t>(conf->GetInt(UNDERFS_LOCAL_CAPACITY_GB.first));
+    local.highWaterLevel = static_cast<uint32_t>(conf->GetInt(UNDERFS_HIGH_WATER_LEVEL.first));
     local.checkIntervalSeconds = static_cast<uint32_t>(conf->GetInt(UNDERFS_CHECK_INTERVAL.first));
     if (UNLIKELY(local.evictionPolicy != FileEvictionPolicyType::LRU)) {
         LOG_ERROR("Invalid UnderFS eviction policy: require lru.");

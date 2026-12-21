@@ -170,6 +170,8 @@ void UfsInitUnderFsConfig(UnderFsConfigInfo config)
         bioConfig.localConfig.deviceCount = config.localConfig.deviceCount;
         bioConfig.localConfig.evictionPolicy = ParseFileEvictionPolicy(config.localConfig.evictionPolicy);
         bioConfig.localConfig.checkIntervalSeconds = config.localConfig.checkIntervalSeconds;
+        bioConfig.localConfig.capacityInGb = config.localConfig.capacityInGb;
+        bioConfig.localConfig.highWaterLevel = config.localConfig.highWaterLevel;
     }
     UnderFs::InitUnderFsConfig(bioConfig);
 }

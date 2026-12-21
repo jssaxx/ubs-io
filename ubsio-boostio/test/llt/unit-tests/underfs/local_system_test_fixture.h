@@ -122,7 +122,6 @@ extern uint64_t mockFileSystemAvailableBytes;
 extern uint32_t fileSystemSpaceQueries;
 extern std::thread::id writeThread;
 extern ReadGate *readGate;
-extern ReadGate *spaceGate;
 
 ssize_t ObserveWrite(int fd, const iovec *iovs, int count, off_t offset) noexcept;
 
@@ -163,7 +162,6 @@ protected:
         GlobalMockObject::verify();
         spaceOwner = nullptr;
         readGate = nullptr;
-        spaceGate = nullptr;
         UnderFsConfig::Initialize(original);
         if (!root.empty()) {
             nftw(
@@ -181,16 +179,17 @@ protected:
     UnderFsConfigInfo MakeCConfig() const noexcept
     {
         const auto &local = config.localConfig;
-        return {UnderFsTypeName(config.underFsType),
-                {"", "", "", ""},
-                {"", ""},
-                {local.rootPath.c_str(), local.slotIndex, local.deviceCount,
-                 FileEvictionPolicyName(local.evictionPolicy), local.checkIntervalSeconds}};
+        return {
+            UnderFsTypeName(config.underFsType),
+            {"", "", "", ""},
+            {"", ""},
+            {local.rootPath.c_str(), local.slotIndex, local.deviceCount, FileEvictionPolicyName(local.evictionPolicy),
+             local.checkIntervalSeconds, local.capacityInGb, local.highWaterLevel}};
     }
 
     void Write(const char *key, char value, time_t age)
     {
-        alignas(LOCAL_FILE_IO_ALIGNMENT) std::array<char, NO_4096 + 1> data;
+        __attribute__((aligned(LOCAL_FILE_IO_ALIGNMENT))) std::array<char, NO_4096 + 1> data;
         data.fill(value);
         ASSERT_EQ(system.Put(key, data.data(), data.size()), BIO_OK);
         std::string path;
@@ -216,13 +215,11 @@ protected:
 
     void MockManagedCapacity(uint64_t capacity) noexcept
     {
-        const uint64_t total = capacity * config.localConfig.deviceCount;
-        MockFileSystemCapacity((total * 10 + 8) / 9);
+        MockFileSystemCapacity(capacity * config.localConfig.deviceCount);
     }
 
     void SetEvictionTarget(uint64_t capacity) noexcept
     {
-        MockManagedCapacity(capacity);
         std::lock_guard<std::mutex> lock(system.mEvictionMutex);
         system.mCapacityBytes = capacity;
     }

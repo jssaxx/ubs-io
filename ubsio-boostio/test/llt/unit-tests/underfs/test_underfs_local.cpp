@@ -131,14 +131,14 @@ TEST(TestUnderFsLocal, crud_with_aligned_and_unaligned_io)
     EXPECT_EQ(std::memcmp(alignedValue + TEST_IO_OFFSET, readBuffer, TEST_IO_OFFSET), 0);
 
     const char *unalignedKey = "local-unaligned-key";
-    alignas(LOCAL_FILE_IO_ALIGNMENT) const char unalignedValue[] = "unaligned-value";
+    __attribute__((aligned(LOCAL_FILE_IO_ALIGNMENT))) const char unalignedValue[] = "unaligned-value";
     const size_t unalignedLength = std::strlen(unalignedValue);
     ASSERT_EQ(fileSystem->Put(unalignedKey, unalignedValue, unalignedLength), BIO_OK);
     char unalignedRead[64] = {0};
     ASSERT_EQ(fileSystem->Get(unalignedKey, unalignedRead, unalignedLength, 0), BIO_OK);
     EXPECT_STREQ(unalignedRead, unalignedValue);
 
-    alignas(LOCAL_FILE_IO_ALIGNMENT) const char replacement[] = "replacement-value";
+    __attribute__((aligned(LOCAL_FILE_IO_ALIGNMENT))) const char replacement[] = "replacement-value";
     ASSERT_EQ(fileSystem->Put(unalignedKey, replacement, std::strlen(replacement)), BIO_OK);
     char existingRead[64] = {0};
     ASSERT_EQ(fileSystem->Get(unalignedKey, existingRead, unalignedLength, 0), BIO_OK);
@@ -161,7 +161,7 @@ TEST(TestUnderFsLocal, data_is_visible_after_restart)
     InitializeLocalConfig(root.Path());
 
     const char *key = "local-restart-key";
-    alignas(LOCAL_FILE_IO_ALIGNMENT) const char value[] = "persistent-value";
+    __attribute__((aligned(LOCAL_FILE_IO_ALIGNMENT))) const char value[] = "persistent-value";
     {
         auto fileSystem = CreateLocal();
         ASSERT_NE(fileSystem, nullptr);

@@ -62,12 +62,15 @@ ubsio.batch_read.copy_workers = 4
 
 ### 本地文件系统后端
 
-在上述最小配置的基础上，只需覆盖以下两项。`/path/to/local/kv` 为同一槽位分配域内各进程共用、已存在且可读写的父目录。
+在上述最小配置的基础上设置后端类型和根目录。`/path/to/local/kv` 为同一槽位分配域内各进程共用、已存在且可读写的父目录。
 基础示例的 `ubsio.disk.path` 为空，内存写缓存淘汰时直接下刷文件系统。
 
 ```ini
 ubsio.underfs.file_system_type = local
 ubsio.underfs.root_path = /path/to/local/kv
+ubsio.underfs.local.capacity_in_gb = 0
+ubsio.underfs.eviction.high_water_level = 90
+ubsio.underfs.eviction.check_interval_seconds = 10
 ```
 
 ### 共享文件系统后端
@@ -87,7 +90,7 @@ ubsio.underfs.root_path = /path/to/shared/kv
 | `ubsio.disk.path` | 字符串 | 可选 | 空 | standalone 模式最多 `16` 个有效块设备路径，以英文冒号分隔 | UBS IO 独占的整盘、分区或 loop 块设备。留空表示不使用裸盘；启用 `local` / `shared` UnderFS 时，wcache 数据直接淘汰到配置目录；未启用 UnderFS 时仅使用内存缓存。设备不能存在挂载点或需要保留的数据。 |
 | `ubsio.log.level` | 字符串 | 可选 | `info` | `error`、`warn`、`info`、`debug`、`trace` | 配置初始化后设置 BoostIO server 日志级别。                                                                                                  |
 | `ubsio.log.path` | 字符串 | 可选 | `/var/log/ubsio` | 非空且可创建或已存在的目录路径 | BoostIO server 普通日志目录；统计日志写入其 `trace` 子目录。                                                                                     |
-| `ubsio.standalone.device_count` | 整数 | 可选 | `1` | 使用块设备或 `local` 时为 `1` 到 `16`；纯内存或 `shared` 模式可为 `0` | 使用块设备或 `local` 的配置设备数及 slot 分配上限。LocalFS 按 slot 隔离目录，额度取文件系统总容量的 90% 再除以该配置值；slot 的按需分配和释放不改变分母，同一分配域使用相同配置值。                  |
+| `ubsio.standalone.device_count` | 整数 | 可选 | `1` | 使用块设备或 `local` 时为 `1` 到 `16`，纯内存或 `shared` 模式可为 `0` | 配置设备数及 slot 分配上限。LocalFS 按此值均分总配额，同一分配域使用相同配置值。 |
 | `ubsio.standalone.device_id_gather_timeout_sec` | 整数 | 可选 | `180` | `1` 到 `2147483647` | 配置缓存盘时，等待全部 standalone 逻辑 device ID 完成汇聚的超时时间，单位为秒。                                                                            |
 | `ubsio.standalone.force_new_disk` | 布尔值 | 可选 | `false` | `true`、`false` | 是否在启动时将目标设备初始化为新缓存盘。当前版本不恢复旧缓存盘，配置 SSD 时建议设置为 `true`；原缓存会失效。未配置 SSD 时不生效。                                                      |
 | `ubsio.segment.size_in_mb` | 整数 | 可选 | `4` | `1` 到 `16` | 缓存 segment 大小。单机内存池 block、BDM chunk 和 SDK data-message block 都使用该大小。                                                           |
@@ -117,7 +120,9 @@ ubsio.underfs.root_path = /path/to/shared/kv
 | `ubsio.cli_tools.enable` | 布尔值 | 可选 | `false` | `true` 或 `false` | 启用 CLI agent 诊断能力。使用 `cli_client --attach` 连接 `bio_console` 时应设为 `true`。                                                       |
 | `ubsio.underfs.file_system_type` | 字符串 | 启用 LocalFS 时需设置 | `none` | `ceph`、`hdfs`、`local`、`shared` 或 `none` | UnderFS 后端类型。`local` 使用节点本地目录，`shared` 使用所有相关存储 rank 可访问的共享存储挂载目录；不使用 UnderFS 时设置为 `none`。                                     |
 | `ubsio.underfs.root_path` | 字符串 | `local` / `shared` 部署时显式设置 | `/mnt/kv`（内置默认） | 已存在且可读写的目录 | 文件系统 KV 根目录。`shared` 使用所有相关存储 rank 可见的共享目录。                                                          |
-| `ubsio.underfs.eviction.policy` | 字符串 | 可选 | `lru` | `lru` | 指定 `underfs` 的淘汰策略，目前仅支持 `LRU`。仅在 `underfs` 为 `local` 时生效。                                                                     |
+| `ubsio.underfs.local.capacity_in_gb` | 整数 | 可选 | `0` | `0` 到 `2147483647` | LocalFS 所有 slot 的总配额，单位 GiB。`0` 使用初始化时的全部可用空间，正数须严格小于该空间的 99%。 |
+| `ubsio.underfs.eviction.policy` | 字符串 | 可选 | `lru` | `lru` | LocalFS 按 LRU 策略淘汰文件。 |
+| `ubsio.underfs.eviction.high_water_level` | 整数 | 可选 | `90` | `1` 到 `100` | LocalFS 每个 slot 的淘汰水位，单位为配额的百分比。 |
 | `ubsio.underfs.eviction.check_interval_seconds` | 整数 | 可选 | `10` | `1` 到 `3600` | 后台淘汰周期检测时间。单位为秒。仅在 `underfs` 为 `local` 时生效。                                                                                    |
 | `ubsio.underfs.batch_read.worker_num` | 整数 | 可选 | `8` | `1` 到 `64` | standalone BatchGet、BatchStat 和 BatchExist 并发访问 UnderFS 的 worker 数。                                                            |
 | `ubsio.underfs.ceph.cfg.path` | 字符串 | 可选 | `/etc/ceph/ceph.conf` | 当 `ubsio.underfs.file_system_type = ceph` 时必须是已存在路径 | Ceph 配置文件路径。当 UnderFS 类型为 `ceph` 且该路径无效时，配置初始化失败。                                                                              |
@@ -219,7 +224,7 @@ ubsio.wcache.evict_water_level = 85
 | 配置值 | 后端用途 | Memcache 元数据管理模式 |
 | --- | --- | --- |
 | `none` | 不使用 UnderFS。 | 聚合模式。 |
-| `local` | 各进程独占所属 slot 目录，额度取文件系统总容量的 90% 再除以配置设备数，自动执行 LRU 水位淘汰。 | 聚合模式。 |
+| `local` | 各进程独占所属 slot 目录，初始化时按配置设备数均分总配额，按实例水位执行 LRU 淘汰。 | 聚合模式。 |
 | `shared` | 通过挂载目录访问所有相关存储 rank 可见的同一共享存储命名空间，不探测容量、不淘汰。 | 分离模式。 |
 | `ceph` | 使用 Ceph 后端。 | 聚合模式。 |
 | `hdfs` | 使用 HDFS 后端。 | 聚合模式。 |
@@ -243,6 +248,33 @@ MetaService 由首次成功的存储注册确定模式，在当前 MetaManager �
 
 该项内置默认值为 `/mnt/kv`，随附的 `ubsio-boostio/configs/ubsio.conf` 将其设置为空。启用 `local` 或 `shared` 时，
 应在运行时配置中显式指定有效目录。使用 `shared` 时，该目录需指向所有相关存储 rank 共同访问的共享存储命名空间。
+
+### LocalFS 容量和自动淘汰
+
+部署时，BoostIO 服务端和 `libbio_underfs.so` 须使用同一版本的配置结构配套构建和升级。
+
+每个实例初始化时查询一次 slot 所在文件系统对运行用户的可用空间。所有 slot 的总配额由 `ubsio.underfs.local.capacity_in_gb` 确定。
+
+- 设为 `0` 时，总配额等于初始化时的全部可用空间。
+- 设为正整数时，总配额为指定的 GiB 数，每 GiB 为 2³⁰ 字节。指定值达到或超过初始可用空间的 99% 时，初始化返回 `BIO_INVALID_PARAM`，日志提示可用字节数和允许的最大整数 GiB 值。
+
+每个 slot 的配额等于总配额除以 `ubsio.standalone.device_count`，按字节向下取整。淘汰水位直接作用于该配额。
+例如初始可用空间为 100 GiB 时，自动总配额为 100 GiB。单个 slot 使用默认水位时，已用量与在途预留之和超过 90 GiB 才触发水位淘汰。
+
+以下配置将 80 GiB 总配额均分为 4 份。每个 slot 的配额为 20 GiB，每 15 秒检查一次，超过 16 GiB 时触发水位淘汰。
+
+```ini
+ubsio.standalone.device_count = 4
+ubsio.underfs.local.capacity_in_gb = 80
+ubsio.underfs.eviction.high_water_level = 80
+ubsio.underfs.eviction.check_interval_seconds = 15
+```
+
+实例配额在本次运行中固定。写入和后台淘汰只检查配额、已用量和在途预留。其他程序占用磁盘可能导致文件系统提前写满。
+底层写入返回 `ENOSPC` 时，本次写入返回 `BIO_UFS_IOERR` 并释放预留。
+
+重启时各实例按当时的可用空间重新计算或校验总配额。已有文件占用的空间已从可用空间中扣除，恢复后计入本 slot 的已用量。
+各实例启动时的可用空间可能不同，需要统一配额时，在同一分配域中使用相同的正整数配置并为重启预留空间。
 
 ### `ubsio.batch_read.standalone.use_scratch_pool`
 
