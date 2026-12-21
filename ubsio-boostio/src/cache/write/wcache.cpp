@@ -490,7 +490,7 @@ BResult WCache::Delete(const Key &key, const WCacheSliceRefPtr &sliceRef)
 
     LOG_DEBUG("Delete key:" << key << ", flowId:" << slice->GetFlowId() << ", flowIndex:" << slice->GetIndexInFlow()
                             << ", flowOffset:" << slice->GetOffsetInFlow());
-    alignas(CACHE_SLOT_ALIGNMENT) WFlowSliceMeta sliceMeta;
+    __attribute__((aligned(CACHE_SLOT_ALIGNMENT))) WFlowSliceMeta sliceMeta;
     auto ret = mSliceOperator.Copy(metaSlice.Get(), (char *)&sliceMeta, sizeof(WFlowSliceMeta));
     ChkTrue(ret == BIO_OK, ret, "Slice copy failed.");
 
@@ -712,7 +712,7 @@ BResult WCache::Recover(RecoverCallback recoverCallback)
     auto &diskCache = mCacheTiers[WCACHE_DISK];
     uint64_t truncateOffset = diskCache->GetMetaEvictOffset();
     uint64_t virCap = diskCache->GetMetaVirCapacity();
-    alignas(CACHE_SLOT_ALIGNMENT) WFlowSliceMeta sliceMeta;
+    __attribute__((aligned(CACHE_SLOT_ALIGNMENT))) WFlowSliceMeta sliceMeta;
     uint64_t sliceSize = sizeof(WFlowSliceMeta);
     uint64_t count = virCap / sliceSize;
     uint64_t startIndex = (truncateOffset + sliceSize - 1) / sliceSize;
@@ -991,7 +991,7 @@ void WCache::CompleteMemToDisk(const WCacheSliceRefPtr &sliceRef, const WCacheSl
         BResult ret = BIO_OK;
         try {
             // All users of the old memory slice have released it before SetSlice invokes us.
-            alignas(CACHE_SLOT_ALIGNMENT) WFlowSliceMeta meta;
+            __attribute__((aligned(CACHE_SLOT_ALIGNMENT))) WFlowSliceMeta meta;
             ret = mSliceOperator.Copy(memoryMeta.Get(), reinterpret_cast<char *>(&meta), sizeof(meta));
             if (ret == BIO_OK && meta.hasEvict == 1) {
                 // Never copy zero back: a newer Delete may already have marked the SSD record.
@@ -1216,7 +1216,7 @@ BResult WCache::EvictFromDiskToUnderFsImpl(WCacheSliceRefPtr sliceRef, bool isMa
                               << dataSlice->GetOffsetInFlow() << ", Glob:" << mFlowId << ", isFront:" << isFront);
 
     // 2. 读取Slice的元数据并校验元数据有效性.
-    alignas(CACHE_SLOT_ALIGNMENT) WFlowSliceMeta alignedMeta{};
+    __attribute__((aligned(CACHE_SLOT_ALIGNMENT))) WFlowSliceMeta alignedMeta{};
     ret = mSliceOperator.Copy(metaSlice.Get(), reinterpret_cast<char *>(&alignedMeta), sizeof(alignedMeta));
     ChkTrue(ret == BIO_OK, ret, "Slice copy failed, ret:" << ret << ".");
     ChkTrue(alignedMeta.length == dataSlice->GetLength(), BIO_INNER_ERR, "Check data slice length failed.");
@@ -1489,7 +1489,7 @@ BResult WCache::CreateDiskTombstone(const WCacheSlicePtr &slice)
 
     // Persist an already-evicted marker so recovery rebuilds the same INVALID
     // slice at the same index instead of seeing a gap in the disk flow.
-    alignas(CACHE_SLOT_ALIGNMENT) WFlowSliceMeta tombMeta{};
+    __attribute__((aligned(CACHE_SLOT_ALIGNMENT))) WFlowSliceMeta tombMeta{};
     tombMeta.magic = mFlowId;
     tombMeta.offset = offset;
     tombMeta.length = length;

@@ -51,8 +51,8 @@ constexpr char CORRUPT_FILE_PREFIX[] = ".corrupt.";
 constexpr char CRYPTO_LIBRARY[] = "libcrypto.so";
 constexpr char SHA256_SYMBOL[] = "SHA256";
 constexpr char HEX_DIGITS[] = "0123456789abcdef";
-constexpr uint32_t FILESYSTEM_CAPACITY_PERCENT = 90;
-constexpr uint32_t EVICTION_HIGH_WATER_LEVEL = 90;
+constexpr uint32_t CAPACITY_LIMIT_PERCENT = 99;
+constexpr uint64_t BYTES_PER_GIB = uint64_t{NO_1024} * NO_1024 * NO_1024;
 constexpr size_t EVICTION_KEY_COUNT_DIVISOR = 10;
 constexpr size_t MAX_BACKGROUND_EVICTION_BATCH_FILES = 128;
 constexpr size_t MAX_WRITE_EVICTION_BATCH_FILES = 1024;
@@ -112,7 +112,7 @@ bool IsHashPart(const std::string &name, size_t length) noexcept
 
 uint64_t PercentBytes(uint64_t capacity, uint32_t percent) noexcept
 {
-    return capacity / 100 * percent + capacity % 100 * percent / 100;
+    return capacity / NO_100 * percent + capacity % NO_100 * percent / NO_100;
 }
 
 bool ExceedsLimit(uint64_t used, uint64_t additional, uint64_t limit) noexcept
@@ -314,6 +314,7 @@ void LocalSystem::StopLocalSystem() noexcept
         mRootFd = -1;
     }
     mEvictionPolicy.reset();
+    mCapacityBytes = 0;
     mUsedBytes = 0;
     mReservedBytes = 0;
     StopFileSystem();
@@ -422,7 +423,8 @@ BResult LocalSystem::PutV(const char *key, const iovec *iovs, size_t iovCount) n
     if (writeLast) {
         *next++ = {last->iov_base, alignedLen};
     }
-    alignas(LOCAL_FILE_IO_ALIGNMENT) char tail[rem + padding + metadataSize];
+    // GCC 8.5 on AArch64 can limit alignas on stack buffers to 16 bytes.
+    __attribute__((aligned(LOCAL_FILE_IO_ALIGNMENT))) char tail[rem + padding + metadataSize];
     if (rem != 0) {
         std::memcpy(tail, static_cast<const char *>(last->iov_base) + alignedLen, rem);
     }
@@ -905,11 +907,51 @@ BResult LocalSystem::HandleOpenError(const char *operation, int32_t errorCode) c
     return BIO_UFS_IOERR;
 }
 
+BResult LocalSystem::InitializeCapacity(const BioConfig::LocalConfig &config) noexcept
+{
+    struct statvfs space {
+    };
+    if (UNLIKELY(fstatvfs(mRootFd, &space) != 0)) {
+        const int32_t errorCode = errno;
+        LOG_ERROR("Query local UnderFS filesystem capacity failed, errno:" << errorCode << ".");
+        return BIO_UFS_IOERR;
+    }
+    const uint64_t blockSize = space.f_frsize == 0 ? space.f_bsize : space.f_frsize;
+    if (UNLIKELY(blockSize == 0 || space.f_blocks == 0 || space.f_blocks > UINT64_MAX / blockSize)) {
+        return BIO_UFS_IOERR;
+    }
+    const uint64_t available = static_cast<uint64_t>(std::min(space.f_bavail, space.f_blocks)) * blockSize;
+    const uint64_t requested = config.capacityInGb * BYTES_PER_GIB;
+    // First rejected byte is ceil(available * 99 / 100), including when the product would overflow.
+    const uint64_t limit = available - PercentBytes(available, NO_100 - CAPACITY_LIMIT_PERCENT);
+    if (UNLIKELY(requested != 0 && requested >= limit)) {
+        const uint64_t maxGb = limit == 0 ? 0 : (limit - 1) / BYTES_PER_GIB;
+        LOG_ERROR("Local UnderFS " << UNDERFS_LOCAL_CAPACITY_GB.first << "=" << config.capacityInGb
+                                   << " GiB must be below " << CAPACITY_LIMIT_PERCENT << "% of available space ("
+                                   << available << " bytes). Reduce the total across all slots to at most " << maxGb
+                                   << " GiB or set 0 to use the available space.");
+        return BIO_INVALID_PARAM;
+    }
+    const uint64_t total = requested == 0 ? available : requested;
+    if (UNLIKELY(total < config.deviceCount)) {
+        LOG_ERROR("Local UnderFS has insufficient available space, availableBytes:" << available << ", deviceCount:"
+                                                                                    << config.deviceCount << ".");
+        return BIO_INVALID_PARAM;
+    }
+    mCapacityBytes = total / config.deviceCount;
+    LOG_INFO("Local UnderFS quota, mode:"
+             << (requested == 0 ? "auto" : "configured") << ", availableBytes:" << available << ", configuredLimit:<"
+             << CAPACITY_LIMIT_PERCENT << "%, totalQuotaBytes:" << total << ", slotIndex:" << config.slotIndex
+             << ", deviceCount:" << config.deviceCount << ", slotQuotaBytes:" << mCapacityBytes << ".");
+    return BIO_OK;
+}
+
 BResult LocalSystem::InitializeEviction() noexcept
 {
     const auto &config = UnderFsConfig::Instance()->GetUnderFsConfig().localConfig;
-    if (UNLIKELY(config.evictionPolicy != FileEvictionPolicyType::LRU || config.checkIntervalSeconds == 0 ||
-                 config.checkIntervalSeconds > 3600)) {
+    if (UNLIKELY(config.evictionPolicy != FileEvictionPolicyType::LRU || config.highWaterLevel == 0 ||
+                 config.highWaterLevel > NO_100 || config.checkIntervalSeconds == 0 ||
+                 config.checkIntervalSeconds > MAX_LOCAL_CHECK_INTERVAL)) {
         return BIO_INVALID_PARAM;
     }
     mRootFd = open(mRootPath.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW);
@@ -917,10 +959,11 @@ BResult LocalSystem::InitializeEviction() noexcept
         LOG_ERROR("Open local UnderFS eviction root failed, errno:" << errno << ".");
         return BIO_UFS_IOERR;
     }
-    mDeviceCount = config.deviceCount;
-    if (UNLIKELY(mDeviceCount == 0)) {
-        return BIO_INVALID_PARAM;
+    BResult ret = InitializeCapacity(config);
+    if (UNLIKELY(ret != BIO_OK)) {
+        return ret;
     }
+    mHighWaterLevel = config.highWaterLevel;
     mCheckIntervalSeconds = config.checkIntervalSeconds;
     mEvictionStopping.store(false);
     mEvictionPolicy = CreateFileEvictionPolicy(config.evictionPolicy);
@@ -928,42 +971,23 @@ BResult LocalSystem::InitializeEviction() noexcept
         return BIO_ALLOC_FAIL;
     }
     BIO_TRACE_START(UFS_TRACE_RECOVER);
-    BResult ret = RecoverEvictionState();
+    ret = RecoverEvictionState();
     BIO_TRACE_END(UFS_TRACE_RECOVER, ret);
     if (UNLIKELY(ret != BIO_OK)) {
         return ret;
     }
-    ret = CheckAndEvict();
+    // Initialization owns the lifecycle lock and the background worker has not started yet.
+    {
+        std::lock_guard<std::mutex> capacity(mEvictionMutex);
+        ret = EvictFiles(0);
+    }
     if (UNLIKELY(ret != BIO_OK)) {
         return ret;
     }
     mEvictionThread = std::thread(&LocalSystem::EvictionLoop, this);
-    LOG_INFO("Local UnderFS eviction enabled, capacity:"
-             << mCapacityBytes << ", slotIndex:" << config.slotIndex << ", deviceCount:" << mDeviceCount
-             << ", filesystemCapacityPercent:" << FILESYSTEM_CAPACITY_PERCENT
-             << ", highWaterLevel:" << EVICTION_HIGH_WATER_LEVEL
-             << ", evictionKeyPercent:" << 100 / EVICTION_KEY_COUNT_DIVISOR << ", policy:lru.");
-    return BIO_OK;
-}
-
-BResult LocalSystem::GetFileSystemSpace(uint64_t &total, uint64_t &available) const noexcept
-{
-    struct statvfs space {
-    };
-    BIO_TRACE_START(UFS_TRACE_OBTAIN_SPACE);
-    if (UNLIKELY(fstatvfs(mRootFd, &space) != 0)) {
-        const int32_t errorCode = errno;
-        BIO_TRACE_END(UFS_TRACE_OBTAIN_SPACE, BIO_UFS_IOERR);
-        LOG_ERROR("Query local UnderFS filesystem capacity failed, errno:" << errorCode << ".");
-        return BIO_UFS_IOERR;
-    }
-    BIO_TRACE_END(UFS_TRACE_OBTAIN_SPACE, BIO_OK);
-    uint64_t blockSize = space.f_frsize == 0 ? space.f_bsize : space.f_frsize;
-    if (UNLIKELY(blockSize == 0 || space.f_blocks == 0 || space.f_blocks > UINT64_MAX / blockSize)) {
-        return BIO_UFS_IOERR;
-    }
-    total = static_cast<uint64_t>(space.f_blocks) * blockSize;
-    available = static_cast<uint64_t>(std::min(space.f_bavail, space.f_blocks)) * blockSize;
+    LOG_INFO("Local UnderFS eviction enabled, highWaterLevel:"
+             << mHighWaterLevel << "%, checkIntervalSeconds:" << mCheckIntervalSeconds
+             << ", evictionKeyPercent:" << NO_100 / EVICTION_KEY_COUNT_DIVISOR << ", policy:lru.");
     return BIO_OK;
 }
 
@@ -1187,11 +1211,11 @@ BResult LocalSystem::ReserveWriteSpace(const std::string &key, uint64_t bytes) n
     if (ret != BIO_OK) {
         return ret;
     }
-    if (UNLIKELY(bytes > mCapacityBytes || mReservedBytes > mCapacityBytes - bytes)) {
+    if (UNLIKELY(ExceedsLimit(mReservedBytes, bytes, mCapacityBytes))) {
         mEvictionPolicy->RollbackWrite(key);
         return BIO_UFS_IOERR;
     }
-    const uint64_t highWatermark = PercentBytes(mCapacityBytes, EVICTION_HIGH_WATER_LEVEL);
+    const uint64_t highWatermark = PercentBytes(mCapacityBytes, mHighWaterLevel);
     const bool needsEviction = ExceedsLimit(mUsedBytes, mReservedBytes, highWatermark) ||
                                ExceedsLimit(mUsedBytes, mReservedBytes, mCapacityBytes - bytes);
     mReservedBytes += bytes;
@@ -1272,60 +1296,40 @@ BResult LocalSystem::CheckAndEvict(uint64_t requiredBytes) noexcept
     }
     // Exclude this write from the other in-flight reservations while calculating its space deficit.
     mReservedBytes -= requiredBytes;
-    uint64_t total = 0, available = 0;
-    BResult ret = GetFileSystemSpace(total, available);
-    if (ret == BIO_OK) {
-        const uint64_t totalCapacity = PercentBytes(total, FILESYSTEM_CAPACITY_PERCENT);
-        if (UNLIKELY(mDeviceCount == 0 || totalCapacity / mDeviceCount == 0)) {
-            ret = BIO_INVALID_PARAM;
-        } else {
-            mCapacityBytes = totalCapacity / mDeviceCount;
-            ret = EvictFiles(requiredBytes, available);
-        }
-    }
+    BResult ret = EvictFiles(requiredBytes);
     if (ret == BIO_OK && requiredBytes != 0 &&
-        (requiredBytes > mCapacityBytes || ExceedsLimit(mUsedBytes, mReservedBytes, mCapacityBytes - requiredBytes) ||
-         ExceedsLimit(mReservedBytes, requiredBytes, available))) {
+        ExceedsLimit(mUsedBytes, mReservedBytes, mCapacityBytes - requiredBytes)) {
         ret = BIO_UFS_IOERR;
     }
     mReservedBytes += requiredBytes;
     return ret;
 }
 
-BResult LocalSystem::EvictFiles(uint64_t requiredBytes, uint64_t &available) noexcept
+BResult LocalSystem::EvictFiles(uint64_t requiredBytes) noexcept
 {
     BResult ret;
-    if (requiredBytes != 0 && (requiredBytes > mCapacityBytes || mReservedBytes > mCapacityBytes - requiredBytes)) {
+    if (requiredBytes != 0 && ExceedsLimit(mReservedBytes, requiredBytes, mCapacityBytes)) {
         return BIO_UFS_IOERR;
     }
     const size_t limit = requiredBytes == 0 ? MAX_BACKGROUND_EVICTION_BATCH_FILES : MAX_WRITE_EVICTION_BATCH_FILES;
-    const uint64_t highWatermark = PercentBytes(mCapacityBytes, EVICTION_HIGH_WATER_LEVEL);
+    const uint64_t highWatermark = PercentBytes(mCapacityBytes, mHighWaterLevel);
     size_t remainingKeys = 0;
     size_t rounds = 0;
     size_t deletedCount = 0;
     size_t attempts = 0;
     uint64_t deletedFileBytes = 0;
     const uint64_t usedBefore = mUsedBytes;
-    const uint64_t availableBefore = available;
     const auto finishBatch = [&](BResult result) noexcept {
         LOG_DEBUG("Local UnderFS watermark eviction, foreground:"
                   << (requiredBytes != 0) << ", capacity:" << mCapacityBytes << ", usedBefore:" << usedBefore
-                  << ", usedAfter:" << mUsedBytes << ", reservedBytes:" << mReservedBytes
-                  << ", availableBefore:" << availableBefore << ", availableAfter:" << available
-                  << ", rounds:" << rounds << ", examinedFiles:" << attempts << ", deletedFiles:" << deletedCount
+                  << ", usedAfter:" << mUsedBytes << ", reservedBytes:" << mReservedBytes << ", rounds:" << rounds
+                  << ", examinedFiles:" << attempts << ", deletedFiles:" << deletedCount
                   << ", deletedFileBytes:" << deletedFileBytes << ", ret:" << result << ".");
         return result;
     };
+    const uint64_t usedLimit = requiredBytes == 0 ? UINT64_MAX : mCapacityBytes - mReservedBytes - requiredBytes;
     while (!mEvictionStopping.load()) {
-        uint64_t reclaimBytes = 0;
-        if (requiredBytes != 0) {
-            const uint64_t quotaUsed = mUsedBytes + mReservedBytes;
-            const uint64_t quotaLimit = mCapacityBytes - requiredBytes;
-            reclaimBytes = quotaUsed > quotaLimit ? quotaUsed - quotaLimit : 0;
-            if (ExceedsLimit(mReservedBytes, requiredBytes, available)) {
-                reclaimBytes = std::max(reclaimBytes, mReservedBytes + requiredBytes - available);
-            }
-        }
+        uint64_t reclaimBytes = mUsedBytes > usedLimit ? mUsedBytes - usedLimit : 0;
         // Finish the current round across batches before starting another rounded key-count target.
         if (remainingKeys == 0 && ExceedsLimit(mUsedBytes, mReservedBytes, highWatermark)) {
             const size_t count = mEvictionPolicy->Size();
@@ -1339,7 +1343,6 @@ BResult LocalSystem::EvictFiles(uint64_t requiredBytes, uint64_t &available) noe
             break;
         }
         const uint64_t batchUsedBefore = mUsedBytes;
-        const size_t deletedBefore = deletedCount;
         std::vector<EvictionCandidate> candidates;
         const std::function<bool(const FileRecord &)> keepSelecting = [&](const FileRecord &file) noexcept {
             if (remainingKeys != 0) {
@@ -1377,13 +1380,6 @@ BResult LocalSystem::EvictFiles(uint64_t requiredBytes, uint64_t &available) noe
             if (deleted) {
                 ++deletedCount;
                 deletedFileBytes += candidate.record.GetFileSize();
-            }
-        }
-        if (deletedCount != deletedBefore) {
-            uint64_t total = 0;
-            ret = GetFileSystemSpace(total, available);
-            if (UNLIKELY(ret != BIO_OK)) {
-                return finishBatch(ret);
             }
         }
         if (mUsedBytes == batchUsedBefore) {
