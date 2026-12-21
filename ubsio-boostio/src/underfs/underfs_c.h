@@ -40,6 +40,8 @@ typedef struct {
     uint32_t deviceCount;
     const char *evictionPolicy;
     uint32_t checkIntervalSeconds;
+    uint32_t capacityInGb;
+    uint32_t highWaterLevel;
 } LocalConfig;
 
 typedef struct {

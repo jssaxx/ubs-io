@@ -84,6 +84,8 @@ public:
         underFsConfigInfo.localConfig.deviceCount = config.localConfig.deviceCount;
         underFsConfigInfo.localConfig.evictionPolicy = FileEvictionPolicyName(config.localConfig.evictionPolicy);
         underFsConfigInfo.localConfig.checkIntervalSeconds = config.localConfig.checkIntervalSeconds;
+        underFsConfigInfo.localConfig.capacityInGb = config.localConfig.capacityInGb;
+        underFsConfigInfo.localConfig.highWaterLevel = config.localConfig.highWaterLevel;
         initUnderFsConfigOp(underFsConfigInfo);
         if (config.underFsType == BIO_UNDERFS_LOCAL) {
             auto result = InitLocalExtensions();

@@ -110,9 +110,16 @@ const auto UNDERFS_CEPH_POOL = std::make_pair("ubsio.underfs.ceph.pool", "0:jfsp
 const auto UNDERFS_HDFS_NAMENODE = std::make_pair("ubsio.underfs.hdfs.name_node", "default:0");
 const auto UNDERFS_HDFS_WORKING_PATH = std::make_pair("ubsio.underfs.hdfs.working_path", "/hdfs");
 const auto UNDERFS_ROOT_PATH = std::make_pair("ubsio.underfs.root_path", "/mnt/kv");
+const auto UNDERFS_LOCAL_CAPACITY_GB = std::make_pair("ubsio.underfs.local.capacity_in_gb", 0);
 const auto UNDERFS_EVICTION_POLICY =
     std::make_pair("ubsio.underfs.eviction.policy", FileEvictionPolicyName(FileEvictionPolicyType::LRU));
-const auto UNDERFS_CHECK_INTERVAL = std::make_pair("ubsio.underfs.eviction.check_interval_seconds", 10);
+constexpr int DEFAULT_LOCAL_HIGH_WATER_LEVEL = 90;
+constexpr int DEFAULT_LOCAL_CHECK_INTERVAL = 10;
+constexpr int MAX_LOCAL_CHECK_INTERVAL = 3600;
+const auto UNDERFS_HIGH_WATER_LEVEL =
+    std::make_pair("ubsio.underfs.eviction.high_water_level", DEFAULT_LOCAL_HIGH_WATER_LEVEL);
+const auto UNDERFS_CHECK_INTERVAL =
+    std::make_pair("ubsio.underfs.eviction.check_interval_seconds", DEFAULT_LOCAL_CHECK_INTERVAL);
 const auto UNDERFS_BATCH_READ_WORKER_NUM = std::make_pair("ubsio.underfs.batch_read.worker_num", 8);
 
 const auto PROMETHEUS_ENABLE = std::make_pair("ubsio.prometheus.enable", "false");
@@ -239,7 +246,10 @@ public:
         // Configured ubsio.standalone.device_count, independent of lazily allocated slots.
         uint32_t deviceCount = 1;
         FileEvictionPolicyType evictionPolicy = FileEvictionPolicyType::LRU;
-        uint32_t checkIntervalSeconds = 10;
+        uint32_t checkIntervalSeconds{DEFAULT_LOCAL_CHECK_INTERVAL};
+        // Total across all configured slots. Zero selects automatic sizing at initialization.
+        uint32_t capacityInGb{0};
+        uint32_t highWaterLevel{DEFAULT_LOCAL_HIGH_WATER_LEVEL};
     };
 
     struct UnderFsConfig {

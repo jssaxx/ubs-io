@@ -186,6 +186,8 @@ TEST_F(TestSharedSystem, shared_initialization_uses_only_the_root_path)
     options.localConfig.deviceCount = 0;
     options.localConfig.evictionPolicy = nullptr;
     options.localConfig.checkIntervalSeconds = 0;
+    options.localConfig.capacityInGb = INT32_MAX;
+    options.localConfig.highWaterLevel = 0;
     UfsInitUnderFsConfig(options);
     EXPECT_EQ(UfsSetLocalMetaEventCallback(nullptr, nullptr), BIO_INVALID_PARAM);
     ASSERT_EQ(system.Init(), BIO_OK);
@@ -319,7 +321,7 @@ TEST_F(TestLocalEviction, session_arguments_use_ordinary_local_file_format)
 {
     Start();
     const std::string session(UBSIO_KV_MAX_SESSION_BYTES + 1, 'x');
-    alignas(LOCAL_FILE_IO_ALIGNMENT) const char value[] = "abc";
+    __attribute__((aligned(LOCAL_FILE_IO_ALIGNMENT))) const char value[] = "abc";
     const size_t valueSize = sizeof(value) - 1;
     const UbsioKvObjectPut request{"key", value, valueSize, session.data(), static_cast<uint32_t>(session.size()), 0};
     ASSERT_EQ(system.PutWithSession(request), BIO_OK);

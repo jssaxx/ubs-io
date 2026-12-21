@@ -9,8 +9,8 @@ Put 将数据写入内存，缓存淘汰时下刷文件，缓存未命中时从�
 
 LocalFS 使用按 slot 隔离的缓存目录、进程内文件元数据索引和 LRU 淘汰。
 LocalFS 与块设备缓存互斥，部署 local 时将 `ubsio.disk.path` 留空。
-LocalFS 文件淘汰在本实例占用超过 90% 时触发，每轮按索引条目数量的 10% 向上取整回收，
-轮次结束后重新判断水位；内存淘汰按内存配置执行。
+LocalFS 文件淘汰在本实例占用超过配置水位时触发。水位默认为实例配额的 90%。
+每轮按索引条目数量的 10% 向上取整回收，轮次结束后重新判断水位。内存淘汰按内存配置执行。
 
 ## 架构
 
@@ -28,7 +28,7 @@ local 管理文件索引、容量和淘汰，shared 在共享目录保存 value 
 | 目录归属 | 本实例管理分配到的 `slot_<id>` | 由部署方保证相关 rank 可见 `v1` 目录 |
 | 文件内容 | `[value][补零][完整 key][11 字节固定尾部]` | `[value][128 字节 Session 槽][14 字节尾部]` |
 | 写入方式 | 通过 `O_DIRECT` 向量直写目标 `.kv`，关闭后提交索引 | `mkostemp` 创建临时文件，向量写入 value 和尾部，关闭后用 `rename` 原子发布 |
-| 容量管理 | 文件系统总容量的 90% 按配置设备数均分，预留写入空间，按水位回收 | 由共享存储管理容量 |
+| 容量管理 | 初始化时按配置设备数均分手动或自动总配额，预留写入空间，按水位回收 | 由共享存储管理容量 |
 | 文件定位 | 按原始 key 查询索引，再计算哈希文件名 | 按 key 计算哈希路径 |
 | value 偏移与长度 | 从文件偏移 0 开始，Stat 返回 value 长度 | 从文件偏移 0 开始，Stat 返回 value 长度 |
 | 执行方式 | 调用线程同步执行，上层控制并发 | 调用线程同步执行，上层控制并发 |
@@ -37,7 +37,7 @@ local 管理文件索引、容量和淘汰，shared 在共享目录保存 value 
 同一 standalone 槽位分配域中的多个 local 进程共用配置文件和 root_path，
 通过 StandaloneSlotLease 申请不同 slot，在各自的 `slot_<id>` 目录管理文件、索引、容量与回收。
 `ubsio.standalone.device_count` 指定槽位数量，取值为 1–16，应与使用 LocalFS 的 local_service 进程数一致。
-同一分配域使用相同的 `ubsio.standalone.device_count`；各实例按该配置值均分文件系统总容量，
+同一分配域使用相同的 `ubsio.standalone.device_count`，各实例按该配置值均分 LocalFS 总配额。
 slot 按需分配和释放时，容量分母保持稳定，未启动进程对应的份额保留。
 不同容器命名空间中的分配域独立，应使用不同 root_path。
 
@@ -115,7 +115,7 @@ Mooncake 的上述行为可由
 
 | 模块 | 管理内容 |
 | --- | --- |
-| LocalSystem | 容量额度、正式文件已用字节、在途写入预留、文件系统空间与回收目标 |
+| LocalSystem | 实例配额、正式文件已用字节、在途写入预留与回收目标 |
 | FileEvictionPolicy | 常驻文件 map、原子引用计数和 LRU 队列 |
 | MemCache | 聚合元数据、文件副本路由和 Master 上报 |
 
@@ -127,7 +127,7 @@ Mooncake 的上述行为可由
 
 LocalSystem 初始化按以下顺序恢复：
 
-1. 创建并打开当前获分配的 `slot_<id>` 数据目录。
+1. 创建并打开当前获分配的 `slot_<id>` 数据目录，查询可用空间，校验总配额并确定本实例配额。
 2. 在容量锁内确认写入预留为零，通过目录 fd 扫描匹配分片布局的普通 `.kv` 文件。
    读取文件尾部并校验 key、长度和哈希路径，用临时 FileIndex 收集有效文件及总字节数。
    扫描一个分片目录后，将该目录内的损坏文件隔离到 `.corrupt.` 前缀路径。
@@ -151,8 +151,8 @@ WCache 通过 `UfsPutV(key, iovs, iovCount)` 提交只读分片数组。SharedFS
    LocalSystem 跳过零长度分片，校验每个非空段的首地址及累计长度上限。所有非空段的首地址和除最后一个非空段外的各段长度须按 512 字节对齐。
    参数无效时返回 `BIO_INVALID_PARAM`。校验通过后进入容量准入，已有 key 移到 LRU 热端并返回 `BIO_OK`，保留原 value、容量和引用数。
 2. 新 key 以未发布记录插入 map 和 LRU 热端，并持有一个写入引用。
-   使用缓存额度、已用量和在途预留完成准入，预留整个新文件长度。
-   超过缓存水位或剩余额度不足时，先计入本次预留，释放容量锁后调用 CheckAndEvict 查询实际空间并按需回收。准入失败时回滚新条目及本次预留。
+   按固定配额、已用量和在途预留判断能否写入，预留整个新文件长度。
+   当前占用超过配置水位或本次写入需要回收额度时，先计入本次预留，释放容量锁后调用 CheckAndEvict 按需回收。准入失败时回滚新条目及本次预留。
 3. 预留成功后，LocalFS 按实际写入向量数创建栈数组。每个含完整 512 字节块的分片占一个槽位，按输入顺序直接引用原始数据，尾块另占一个槽位。
    末段余量复制到按 512 字节对齐的栈缓冲区，随后补零，并用 `LocalFilePack::Serialize` 写入完整 key 和 11 字节固定尾部。尾块共占 512 或 1024 字节，空 value 仅提交包含补零和元数据的尾块。
    在容量锁和策略锁外用 `open(O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC | O_DIRECT, 0600)` 直接打开目标 `<hash>.kv`。
@@ -169,7 +169,7 @@ WCache 通过 `UfsPutV(key, iovs, iovCount)` 提交只读分片数组。SharedFS
    WCache 下刷失败时将 slice 放回淘汰队列，由上层重新发起写入。
 
 重复 Put 以 map 中存在 key 为成功条件，包括尚在写入的 key；重复请求只提升热度。
-已有 key 路径复用预分配的查找字符串，直接完成容量准入，无需容量探测、写入缓冲区分配、value 拷贝、序列化、路径哈希或文件 I/O。
+已有 key 路径复用预分配的查找字符串，直接完成容量准入，无需写入缓冲区分配、value 拷贝、序列化、路径哈希或文件 I/O。
 Get、Exist 和 Stat 在该 key 首次写入提交前返回 `BIO_NOT_EXISTS`。ScanKeys 的快照仅包含已提交记录。
 
 ```mermaid
@@ -262,7 +262,7 @@ TakeCandidates 在元数据锁内选择引用数为 0 的冷端条目，形成�
 | 锁 | 保护范围 |
 | --- | --- |
 | 生命周期读写锁 | 数据和元数据调用持读锁，Init、Stop 持写锁 |
-| 容量锁 mEvictionMutex | 恢复、空间检查、写入预留、提交记账、回滚及文件删除 |
+| 容量锁 mEvictionMutex | 恢复、配额检查、写入预留、提交记账、回滚及文件删除 |
 | 策略元数据锁 | 文件 map、引用获取、LRU 链表结构、写入索引提交、热度更新及候选摘除 |
 | 回调锁 | 回调注册、暂存事件投递和直接回调调用 |
 
@@ -272,8 +272,9 @@ TakeCandidates 在元数据锁内选择引用数为 0 的冷端条目，形成�
 显式删除和淘汰的文件删除在策略锁外执行。
 
 每个 LocalSystem 通过原子变量 mEvictionInProgress 控制一次容量检查与淘汰任务。
-初始化、Put 准入压力路径和后台循环共用 CheckAndEvict，先 CAS 获取执行权，再获取容量锁。
-已有任务时返回 BIO_INNER_RETRY，不等待容量锁或重复查询文件系统；后台跳过本轮，前台回滚本次新写入并返回上层。
+初始化持有生命周期写锁，在启动后台线程前按固定配额和恢复的已用量完成首次水位检查。
+Put 准入压力路径和后台循环共用 CheckAndEvict，先 CAS 获取执行权，再获取容量锁。
+已有任务时返回 BIO_INNER_RETRY，不等待容量锁；后台跳过本轮，前台回滚本次新写入并返回上层。
 只有获取执行权的调用通过作用域守卫释放标志；错误、停止和提前返回均释放该调用持有的执行权。
 原子变量控制任务准入，容量锁继续保护预留、记账和候选摘除后的 key 复用边界。
 
@@ -283,49 +284,48 @@ Stop 等待在途调用退出，结束后台水位线程，再释放目录、文
 
 ## 容量与水位
 
-文件系统总量 T 和当前用户可用量 A 通过 fstatvfs 获取。
-N 为配置项 `ubsio.standalone.device_count` 的值，经 BioServer、UfsHelper 和 UnderFS C 接口以 deviceCount 传入。
-可管理总容量 M 为 `floor(T × 90 / 100)`，每个 LocalSystem 的额度 C 为 `floor(M / N)`。
-初始化、前台空间复查和后台容量检查均通过 CheckAndEvict 按此公式更新 C，totalCapacity 上报缓存的 C。
-容量折算比例由 FILESYSTEM_CAPACITY_PERCENT 控制，淘汰触发水位由 EVICTION_HIGH_WATER_LEVEL 控制，
-两者是 LocalSystem 内部的独立常量，均为 90%；前者作用于 T，后者作用于 C。
-slot 目录按需分配，当前已分配或占用的 slot 数量不参与额度计算。
+每个实例仅在初始化时调用一次 `fstatvfs`，读取 slot 目录所在文件系统的当前用户可用字节数 A₀。
+块数取 `f_bavail`，块大小优先取 `f_frsize`，为零时使用 `f_bsize`。
+总配额 M 由 `ubsio.underfs.local.capacity_in_gb` 决定。
+
+- 自动模式（配置为 0）取 `M = A₀`。
+- 正整数配置 G 指定 `M = G × 2³⁰` 字节。必须满足 `M < A₀ × 99 / 100`。
+  第一个被拒绝的字节数为 `A₀ - floor(A₀ / 100)`，在总配额均分前校验。
+
+N 为 `ubsio.standalone.device_count`，实例配额 `C = floor(M / N)`。显式配置超限或 C 为零时，
+初始化在文件恢复前返回 `BIO_INVALID_PARAM`。槽位按需分配，运行期间 C 固定。
+重启时各实例重新读取 A₀，已有文件已占用的空间从 A₀ 中扣除，恢复成功后计入本实例已用量。
+
 U 表示正式文件已用字节，R 表示在途预留，S 表示本次新文件长度，三者均按包含补零和元数据的完整文件长度计算。
 
 | 配置 | 生效行为 |
 | --- | --- |
 | `ubsio.standalone.device_count` | 容量均分的配置设备数及 slot 分配上限，默认 1，取值 1–16 |
-| `ubsio.underfs.eviction.check_interval_seconds` | 后台检查间隔，默认 10 秒 |
+| `ubsio.underfs.local.capacity_in_gb` | 所有 slot 的总配额，单位 GiB，默认 0 表示自动模式 |
+| `ubsio.underfs.eviction.high_water_level` | 淘汰水位 H，默认 90，取值 1–100，单位为百分比 |
+| `ubsio.underfs.eviction.check_interval_seconds` | 后台检查间隔，默认 10 秒，取值 1–3600 秒 |
 
-每个 LocalSystem 在 `U + R > floor(C × 90 / 100)` 时启动一轮淘汰，等于阈值时保留文件。
-例如文件系统总容量为 100 GiB、配置设备数为 1 时，totalCapacity 为 90 GiB，淘汰触发阈值为 81 GiB。
+每个 LocalSystem 在 `U + R > floor(C × H / 100)` 时启动一轮水位淘汰，等于阈值时保留文件。
+例如初始化可用空间为 100 GiB、配置设备数为 1 时，默认 totalCapacity 为 100 GiB，淘汰触发阈值为 90 GiB。
 轮次开始时调用 FileEvictionPolicy::Size() 获取当前 map 条目数 K，目标为 `ceil(K / 10)` 个 key；
 K 大于零时至少选取一个。K 包含在途写入占位，已摘除候选不计入 K。
 LRU 从冷端尽量选满数量目标，跳过引用中的文件；在途新写入由写入引用保护。
 
-每轮结束后重新计算本实例占用。仍超过 90% 时，按当前索引条目数开始下一轮；
-达到 90% 及以下、候选耗尽、停止或本批没有回收进展时结束本次检查。
+每轮结束后重新计算本实例占用。仍超过配置水位时，按当前索引条目数开始下一轮。
+达到水位及以下、候选耗尽、停止或本批没有回收进展时结束本次检查。
 单轮目标按 key 数量计算，文件大小不同会影响释放的字节数；本次调用中的轮次按实际结果连续推进。
 每个实例的写入预留、已用记账和回收目标均由本进程管理。
 
-正常新增 key 使用缓存 C 检查 `U + R + S <= C`，不调用 fstatvfs。
-`U + R` 超过 90% 水位或 `U + R + S > C` 时，前台先预留 S，再释放容量锁并进入 CheckAndEvict。
-该入口统一查询 T、A，刷新 C、判断水位、执行回收并校验写入空间。
-持有容量锁期间临时排除本次预留，以下计算中的 R 仅包含其他在途写入。
-检查结束后恢复本次预留，失败由写入路径释放；本次 S 不重复计入 R。
-前台压力路径同时回收满足 `U + R + S <= C` 和 `R + S <= A` 所需的字节数。
-`R + S > A` 时，物理空间缺口为 `R + S - A`。
-本批选择持续到本轮数量目标及本次写入字节缺口均已满足，或达到单批上限，
-回收数量可因写入缺口超过本轮比例目标。
-U、R 是按文件长度计算的逻辑记账，A 是整个文件系统的瞬时可用量。
-底层文件 I/O 返回 ENOSPC 时，本次 Put 返回 `BIO_UFS_IOERR` 并释放预留。
+前台写入按以下规则检查配额。R 仅包含其他在途写入，S 为本次预留。
 
-前台单批至多选取 1024 个文件，后台单批至多选取 128 个；一轮可以分成多个批次完成。
-每批生成有限候选快照并完成文件处理，控制临时 key 副本数量。
-初始化、后台检查和前台准入压力路径查询文件系统空间。
-每个正常完成且实际删除文件的批次刷新一次 A，前台压力路径复用快照完成额度与物理空间检查。
-S 大于 C，或 R 加 S 已超过 C 时，直接返回 `BIO_UFS_IOERR`；
-空间检查失败或回收后仍无法容纳时，写入返回错误码并回滚本次新条目。
+1. 若 `R + S > C`，即使回收全部已用文件也无法满足本次预留，直接返回 `BIO_UFS_IOERR`。
+2. 若 `U + R` 超过水位或 `U + R + S > C`，先预留 S，释放容量锁后进入 CheckAndEvict。
+3. 持有容量锁时临时排除本次预留 S，根据水位确定本轮回收数量，根据 `max(0, U + R + S - C)` 确定写入所需回收字节数。
+   选择候选直到同时满足数量和字节目标，或达到单批上限。前台每批至多 1024 个文件，后台每批至多 128 个文件。
+4. 检查结束后恢复本次预留。回收后仍有 `U + R + S > C` 时返回 `BIO_UFS_IOERR`，写入路径回滚新条目和本次预留。
+
+运行期间可用空间的变化不会调整实例配额或触发额外淘汰。底层文件 I/O 返回 `ENOSPC` 时，本次 Put 返回 `BIO_UFS_IOERR`，
+回滚未提交的文件和预留，已完成的淘汰保持生效。
 
 ## 淘汰与显式删除
 
@@ -337,16 +337,12 @@ LocalSystem 管理本轮剩余 key 数与本次写入字节缺口，策略按数
 删除失败或停止时，未完成候选恢复到索引和 LRU 冷端，其容量记账继续保留。
 显式 Delete 调用 Remove，再执行文件删除；失败时通过 ColdInsert(candidate) 恢复记录和查询可见性。
 
-本批正常结束且至少实际删除一个文件时，刷新一次实际可用空间。
-`deletedFileBytes` 统计成功 unlink 的文件长度之和，包含 value、完整 key 和固定尾部；
-物理空间释放以文件系统可用量为准。其他程序占用和仍被打开的已删除文件均体现在实际空间检查中。
-回收范围为本实例索引中的文件。
+回收范围为本实例索引中的文件。`deletedFileBytes` 统计成功 unlink 的文件长度之和，包含 value、补零和元数据。
 
 前台准入压力和后台水位检查共用以下单批候选摘除与文件删除流程。
-CheckAndEvict 的原子执行权覆盖容量探测与完整回收过程，直到写入空间校验结束。
-LocalSystem 在同次调用中分批完成本轮数量目标，轮次结束后重新判断 90% 水位，决定是否开始下一轮。
-本轮剩余 key 数和写入空间缺口属于本次调用的局部计算；物理空间检查用于本次前台写入。
-容量锁贯穿空间检查、候选摘除、文件删除与记账；策略元数据锁覆盖候选选择与索引、链表变更。
+CheckAndEvict 的原子执行权覆盖候选回收和配额校验。LocalSystem 在同次调用中分批完成本轮数量目标，
+轮次结束后重新判断配置水位。前台额外检查本次写入的配额缺口。
+容量锁贯穿配额检查、候选摘除、文件删除与记账。策略元数据锁覆盖候选选择与索引、链表变更。
 候选摘除后立即不可查，文件访问与上层回调在策略锁外执行。
 删除失败时恢复当前及后续未完成候选，已完成的删除与容量扣减保持生效。
 
@@ -363,9 +359,7 @@ sequenceDiagram
     else 获得执行权
         Note over L,U: 容量锁贯穿本次检查、候选摘除、删除与记账
         L->>L: 获取容量锁，临时排除本次写入预留
-        L->>F: 查询总容量与实际可用空间
-        F-->>L: T / A
-        L->>L: 更新实例额度，计算水位与写入缺口
+        L->>L: 按固定配额计算水位与写入缺口
         loop 存在本轮数量目标或前台空间缺口
             L->>P: TakeCandidates(limit, keepSelecting)
             P->>P: 持有元数据锁，从尾部向头部选择，跳过引用中的 key
@@ -385,14 +379,10 @@ sequenceDiagram
                     end
                 end
             end
-            opt 正常完成本批且实际删除文件
-                L->>F: 刷新实际可用空间
-                F-->>L: A
-            end
-            L->>L: 完成本轮后重判 90% 水位，按需开始下一轮
+            L->>L: 完成本轮后重判配置水位，按需开始下一轮
             Note over L,P: 候选耗尽、无回收进展、停止或错误时退出
         end
-        L->>L: 前台校验额度与物理空间，恢复本次预留
+        L->>L: 前台校验配额，恢复本次预留
         L->>L: 释放容量锁与原子执行权
     end
 ```
@@ -427,10 +417,12 @@ SDK、server、UnderFS 和 bio_common 使用配套构建，libbio_underfs 显式
 LocalFS 扩展 `UfsPutV(key, iovs, iovCount)` 接收 `const struct iovec *iovs` 和实际输入分片数 `iovCount`。空 value 可传 `nullptr, 0`。
 调用方在同步写入期间保持数组及分片数据有效。LocalFS 只读访问描述符和数据，调用返回后可直接复用输入数组。
 调用方与动态加载的 `libbio_underfs.so` 使用同一三参数签名配套构建和部署。
-UfsInitUnderFsConfig 通过 UnderFsConfigInfo.localConfig 一次传入 rootPath、slotIndex、deviceCount、
-evictionPolicy 和 checkIntervalSeconds，复制路径并将策略字符串转换为内部枚举，不保留调用方字符串指针。
-配置在初始化前传入，调用顺序为 UfsInitUnderFsConfig、注册 local 元数据回调、UfsInit。
-UfsInit 完成 local 的设备数、slot、检查间隔和策略校验；非法值返回 `BIO_INVALID_PARAM`。
+`UfsHelper` 调用 `UfsInitUnderFsConfig`，通过 `UnderFsConfigInfo.localConfig` 一次传入
+`rootPath`、`slotIndex`、`deviceCount`、`evictionPolicy`、`checkIntervalSeconds`、`capacityInGb` 和 `highWaterLevel`。
+该接口按值接收结构体，复制路径和数值并将策略字符串转换为内部枚举。调用方与 `libbio_underfs.so` 须使用同一版
+`underfs_c.h` 编译并配套部署。
+LocalFS 的初始化顺序为 `UfsInitUnderFsConfig`、注册元数据回调、`UfsInit`。
+`UfsInit` 校验设备数、slot、总配额、淘汰策略、水位和检查间隔，非法值返回 `BIO_INVALID_PARAM`。
 evictionPolicy 当前为 `"lru"`，空指针、空字符串和不支持的策略名称均不能通过 local 初始化。
 local 初始化加载 UfsPutV、UfsSetLocalMetaEventCallback、UfsScanLocalKeys 和 UfsGetStorageMetrics，并自动启用淘汰。
 shared 仅使用 localConfig.rootPath，其他 local 参数不参与 shared 初始化。
@@ -455,11 +447,11 @@ LocalSystem::GetStorageMetrics 返回本实例的容量快照，单位均为字�
 
 | 字段 | 来源与含义 |
 | --- | --- |
-| totalCapacity | 缓存字段 mCapacityBytes，即文件系统总容量先取 90%，再除以配置的 ubsio.standalone.device_count，逐步向下取整 |
+| totalCapacity | mCapacityBytes，初始化时确定的总配额除以配置的 ubsio.standalone.device_count，向下取整 |
 | usedBytes | 本实例的 mUsedBytes，已提交文件的完整长度之和，包含 value、补零、完整 key 和固定尾部 |
 
 接口在生命周期读锁和容量锁保护下读取这两个字段，不扫描目录，也不查询文件系统容量。
-容量缓存由初始化和容量管理流程维护。写入提交、删除、淘汰和恢复更新本实例使用量。
+实例配额在初始化时确定。写入提交、删除、淘汰和恢复更新本实例使用量。
 淘汰候选在物理删除完成前仍计入 usedBytes。实例未初始化或已停止时返回 BIO_NOT_READY，输出保持不变。
 UfsGetStorageMetrics 仅接受 local 类型，空输出指针或其他类型返回 BIO_INVALID_PARAM。
 
@@ -472,9 +464,10 @@ SDK/KV 的公共资源结构保持现有布局，server 与 libbio_underfs 使�
 
 ## 观测与验证入口
 
-初始化与恢复的 INFO 日志输出文件数、已用字节、slot 编号、配置设备数、实例额度、文件系统容量折算比例、固定触发水位、每轮 key 比例和策略。
+初始化与恢复的 INFO 日志输出可用字节数、配额模式、总配额、slot 编号、配置设备数、实例配额、文件数、已用字节、淘汰水位、检查间隔、每轮 key 比例和策略。
+手动配额达到或超过可用空间的 99% 时，ERROR 日志提示配置值、可用字节数、99% 限制、允许的最大整数 GiB 值和自动模式配置。
 读写阶段通过返回码和 trace 观测。实际回收批次使用 DEBUG 日志，字段包括 foreground、
-capacity、usedBefore/usedAfter、reservedBytes、availableBefore/availableAfter、rounds、
+capacity、usedBefore/usedAfter、reservedBytes、rounds、
 examinedFiles、deletedFiles、deletedFileBytes 和 ret。
 
 UfsTracerType 统一定义入口与核心操作，在实际耗时操作前后使用 BIO_TRACE_START/END 记录耗时和返回码。
@@ -489,7 +482,6 @@ UfsTracerType 统一定义入口与核心操作，在实际耗时操作前后使
 | SharedFS 文件发布 | UFS_TRACE_PUT_RENAME 统计 `rename` |
 | 索引定位与候选选择 | UFS_TRACE_LOOKUP、UFS_TRACE_EVICT_SELECT |
 | key 哈希 | UFS_TRACE_HASH_KEY 仅统计 SHA256 调用 |
-| 文件系统空间 | UFS_TRACE_OBTAIN_SPACE 统计 fstatvfs |
 | 数据读取 | UFS_TRACE_GET_READ 统计 ReadValue 调用 ReadAvailable 的耗时及返回码 |
 | 删除与淘汰 | UFS_TRACE_UNLINK 统计 unlink。UFS_TRACE_EVICT_FILE 仅统计 DeleteEvictionCandidate 调用 |
 | 恢复 | UFS_TRACE_RECOVER 统计恢复扫描和索引重建的总耗时 |

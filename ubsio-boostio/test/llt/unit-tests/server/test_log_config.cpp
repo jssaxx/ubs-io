@@ -215,6 +215,29 @@ TEST(TestLogConfig, underfs_config_strings_map_to_enum_before_cache_defaults)
     EXPECT_EQ(UnderFsTypeName(BIO_UNDERFS_BUTT), nullptr);
 }
 
+TEST(TestLogConfig, local_capacity_and_eviction_settings_validate_defaults_and_ranges)
+{
+    auto conf = MakeLogConfiguration();
+    EXPECT_EQ(conf->GetInt(UNDERFS_LOCAL_CAPACITY_GB.first), 0);
+    EXPECT_EQ(conf->GetInt(UNDERFS_HIGH_WATER_LEVEL.first), DEFAULT_LOCAL_HIGH_WATER_LEVEL);
+    EXPECT_EQ(conf->GetInt(UNDERFS_CHECK_INTERVAL.first), DEFAULT_LOCAL_CHECK_INTERVAL);
+    const auto invalid = [&](const char *name, int value) {
+        conf->Set(name, value);
+        const auto errors = conf->Validate();
+        return std::any_of(errors.begin(), errors.end(),
+                           [&](const std::string &error) { return error.find(name) != std::string::npos; });
+    };
+    EXPECT_TRUE(invalid(UNDERFS_LOCAL_CAPACITY_GB.first, -1));
+    EXPECT_FALSE(invalid(UNDERFS_LOCAL_CAPACITY_GB.first, 0));
+    EXPECT_TRUE(invalid(UNDERFS_HIGH_WATER_LEVEL.first, 0));
+    EXPECT_TRUE(invalid(UNDERFS_HIGH_WATER_LEVEL.first, NO_100 + 1));
+    EXPECT_FALSE(invalid(UNDERFS_HIGH_WATER_LEVEL.first, 1));
+    EXPECT_FALSE(invalid(UNDERFS_HIGH_WATER_LEVEL.first, NO_100));
+    EXPECT_TRUE(invalid(UNDERFS_CHECK_INTERVAL.first, 0));
+    EXPECT_TRUE(invalid(UNDERFS_CHECK_INTERVAL.first, MAX_LOCAL_CHECK_INTERVAL + 1));
+    EXPECT_FALSE(invalid(UNDERFS_CHECK_INTERVAL.first, MAX_LOCAL_CHECK_INTERVAL));
+}
+
 TEST(TestLogConfig, common_underfs_options_are_loaded_and_validated_from_config_file)
 {
     char directoryTemplate[] = "ubsio-underfs-conf-XXXXXX";
@@ -239,7 +262,9 @@ TEST(TestLogConfig, common_underfs_options_are_loaded_and_validated_from_config_
             ASSERT_TRUE(file.is_open());
             file << "ubsio.underfs.file_system_type=" << item.first << "\n"
                  << "ubsio.underfs.root_path=" << directory << "\n"
+                 << "ubsio.underfs.local.capacity_in_gb=" << NO_50 << "\n"
                  << "ubsio.underfs.eviction.policy=lru\n"
+                 << "ubsio.underfs.eviction.high_water_level=" << NO_80 << "\n"
                  << "ubsio.underfs.eviction.check_interval_seconds=17\n";
         }
         ASSERT_TRUE(Configuration::ReadConf<UnderFsFileConfig>(path));
@@ -253,6 +278,8 @@ TEST(TestLogConfig, common_underfs_options_are_loaded_and_validated_from_config_
         EXPECT_EQ(config->GetUnderFsConfig().underFsType, item.second);
         const auto &fileConfig = config->GetUnderFsConfig().localConfig;
         EXPECT_EQ(fileConfig.rootPath, canonicalRoot);
+        EXPECT_EQ(fileConfig.capacityInGb, NO_50);
+        EXPECT_EQ(fileConfig.highWaterLevel, NO_80);
         EXPECT_EQ(fileConfig.evictionPolicy, FileEvictionPolicyType::LRU);
         EXPECT_EQ(fileConfig.checkIntervalSeconds, 17U);
     }

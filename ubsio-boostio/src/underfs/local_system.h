@@ -90,6 +90,8 @@ private:
 
     BResult InitializeEviction() noexcept;
 
+    BResult InitializeCapacity(const BioConfig::LocalConfig &config) noexcept;
+
     BResult RecoverEvictionState() noexcept;
 
     BResult ReserveWriteSpace(const std::string &key, uint64_t bytes) noexcept;
@@ -99,16 +101,14 @@ private:
 
     void ReleaseWriteSpace(const std::string &key, uint64_t bytes) noexcept;
 
-    BResult GetFileSystemSpace(uint64_t &total, uint64_t &available) const noexcept;
-
     // Quarantine requires exclusive directory ownership and no reserved writes under mEvictionMutex.
     BResult CollectRecoveryFiles(FileIndex &index, uint64_t &used) const noexcept;
 
     BResult CollectLeafFiles(int firstFd, const std::string &firstName, FileIndex &index,
                              uint64_t &used) const noexcept;
 
-    // Caller holds mEvictionMutex and supplies a space snapshot; deletion refreshes available bytes.
-    BResult EvictFiles(uint64_t requiredBytes, uint64_t &available) noexcept;
+    // Caller holds mEvictionMutex.
+    BResult EvictFiles(uint64_t requiredBytes) noexcept;
 
     BResult DeleteEvictionCandidate(const EvictionCandidate &candidate, bool &deleted) noexcept;
 
@@ -144,14 +144,13 @@ private:
     void *mCryptoHandle{nullptr};
     Sha256Function mSha256{nullptr};
     int mRootFd{-1};
-    // Configured ubsio.standalone.device_count; lazy slot allocation does not change capacity division.
-    uint32_t mDeviceCount{1};
-    // 90% of filesystem total divided by configured device count, refreshed during space checks.
+    // Per-slot quota fixed at initialization.
     uint64_t mCapacityBytes{0};
+    uint32_t mHighWaterLevel{DEFAULT_LOCAL_HIGH_WATER_LEVEL};
     // Protected by mEvictionMutex; detached files remain used until physical deletion completes.
     uint64_t mUsedBytes{0};
     uint64_t mReservedBytes{0};
-    uint32_t mCheckIntervalSeconds{10};
+    uint32_t mCheckIntervalSeconds{DEFAULT_LOCAL_CHECK_INTERVAL};
     std::unique_ptr<FileEvictionPolicy> mEvictionPolicy;
     std::atomic<bool> mEvictionStopping{true};
     // One capacity check and eviction pass per instance; concurrent triggers return BIO_INNER_RETRY.
