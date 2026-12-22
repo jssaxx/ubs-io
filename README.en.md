@@ -6,8 +6,13 @@ UBS IO is an I/O acceleration suite for Ascend/NPU inference scenarios. The curr
 
 ## Latest News
 
-- [2026/06] UBS IO completed G2.5 feature integration, supporting cache read/write and optional SSD cache.
-- [2026/06] UBS IO builds an L3 distributed KV Cache layer on compute-side SSDs and supports the Mooncake open-source ecosystem for HBM+DRAM+SSD three-tier cache architecture.
+- [2026/12] Added NVMe cache disk SMART health and alarm queries, as well as upper-layer Session metadata passthrough and persistence.
+- [2026/11] Added NDS (NPU Direct Storage) support, enabling data to bypass host DDR directly from storage to NPU HBM (S2D) and reducing memory copy overhead.
+- [2026/11] Added LocalFS backend support, eliminating the need for dedicated raw disks and improving cluster deployment usability.
+- [2026/09] Added shared file system backend support for external POSIX shared storage.
+- [2026/08] Added standalone disk fault failover, online disk addition, and disk metadata scanning for cache recovery after restart.
+- [2026/06] Completed G2.5 feature integration, supporting cache read/write and optional SSD cache.
+- [2026/06] Built an L3 distributed KV Cache layer on compute-side SSDs with Mooncake open-source ecosystem integration for HBM+DRAM+SSD three-tier cache architecture.
 
 ## Overview
 

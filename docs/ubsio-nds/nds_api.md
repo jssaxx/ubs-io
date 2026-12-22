@@ -1,6 +1,6 @@
 # NDS API
 
-> NDS 原语以 openEuler 内核仓 `openEuler-26.09` 分支的 `tools/lib/nds/file_p2p/nds_api.h` 和 `nds_api.c` 为准。GDS（GPUDirect Storage）接口以 `libcufile-dev_1.9.1.3~12.4.1-8.2` 中的 `cufile.h` 为准。[XDS 构建](../../ubsio-nds/README.md#构建)
+> NDS 原语以 openEuler 内核仓 [提交 `47fcb3e85f`](https://gitcode.com/openeuler/kernel/commit/47fcb3e85f045db51d836625e1f88e79eca08a78)的 `tools/lib/nds/file_p2p/nds_api.h` 和 `nds_api.c` 为准。GDS（GPUDirect Storage）接口以 `libcufile-dev_1.9.1.3~12.4.1-8.2` 中的 `cufile.h` 为准。[XDS 构建](../../ubsio-nds/README.md#构建)
 
 目录
 
@@ -15,7 +15,7 @@
 ## 参考
 
 - GDS 侧来源：NVIDIA cuFile C API（`cufile.h` v1.9.1.3）。
-- NDS 用户态库通过 `linux/nds_p2p.h` 定义的内核 UAPI 执行 NPU HBM/CMB 与 NVMe 之间的 P2P I/O。[XDS UAPI](https://atomgit.com/openeuler/kernel/blob/openEuler-26.09/tools/include/uapi/linux/nds_p2p.h)
+- NDS 用户态库通过 `linux/nds_p2p.h` 定义的内核 UAPI 执行 NPU HBM/CMB 与 NVMe 之间的 P2P I/O。[XDS UAPI](https://gitcode.com/openeuler/kernel/blob/47fcb3e85f045db51d836625e1f88e79eca08a78/tools/include/uapi/linux/nds_p2p.h)
 
 | Purpose（用途）                              | GDS API                                                                                                                                                 | NDS API                                                                                                                   |
 | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |

@@ -22,14 +22,14 @@ diff --git a/src/hcom/3rdparty/urma/CMakeLists.txt b/src/hcom/3rdparty/urma/CMak
 -        # 假设 umdk-urma 仓库包含 urma 的头文件
 -        FetchContent_Declare(
 -                umdk
--                GIT_REPOSITORY https://atomgit.com/openeuler/umdk.git
+-                GIT_REPOSITORY https://gitcode.com/openeuler/umdk.git
 -                GIT_TAG        br_openEuler_24.03_LTS_SP3
 -        )
 -        FetchContent_MakeAvailable(umdk)
 +            # 假设 umdk-urma 仓库包含 urma 的头文件
 +            FetchContent_Declare(
 +                    umdk
-+                    GIT_REPOSITORY https://atomgit.com/openeuler/umdk.git
++                    GIT_REPOSITORY https://gitcode.com/openeuler/umdk.git
 +                    GIT_TAG        br_openEuler_24.03_LTS_SP3
 +            )
 +            FetchContent_MakeAvailable(umdk)
@@ -47,7 +47,7 @@ diff --git a/src/ubsocket/3rdparty/boundscheck/CMakeLists.txt b/src/ubsocket/3rd
 @@ -41,8 +45,9 @@
 -FetchContent_Declare(
 -  openeuler_libboundscheck
--  GIT_REPOSITORY https://atomgit.com/openeuler/libboundscheck.git
+-  GIT_REPOSITORY https://gitcode.com/openeuler/libboundscheck.git
 -  GIT_TAG        v1.1.16
 -  GIT_SHALLOW    true
 -  GIT_PROGRESS   true
@@ -55,7 +55,7 @@ diff --git a/src/ubsocket/3rdparty/boundscheck/CMakeLists.txt b/src/ubsocket/3rd
 -FetchContent_MakeAvailable(openeuler_libboundscheck)
 +  FetchContent_Declare(
 +    openeuler_libboundscheck
-+    GIT_REPOSITORY https://atomgit.com/openeuler/libboundscheck.git
++    GIT_REPOSITORY https://gitcode.com/openeuler/libboundscheck.git
 +    GIT_TAG        v1.1.16
 +    GIT_SHALLOW    true
 +    GIT_PROGRESS   true
