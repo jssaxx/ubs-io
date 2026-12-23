@@ -645,6 +645,115 @@ TEST_F(TestLocalEviction, reads_never_expose_key_or_footer_bytes)
     EXPECT_EQ(output[513], '?');
 }
 
+TEST_F(TestLocalEviction, direct_vector_read_retries_interrupt_and_isolates_the_last_sector)
+{
+    Start();
+    const std::string value = std::string(512, 'a') + std::string(4096, 'b') + std::string(256, 'c');
+    ASSERT_EQ(PutAligned(system, "vector", value.data(), value.size()), BIO_OK);
+    __attribute__((aligned(LOCAL_FILE_IO_ALIGNMENT))) static char output[4608];
+    memset(output, '?', sizeof(output));
+    static unsigned attempts;
+    attempts = 0;
+    MOCKER(preadv).expects(exactly(2)).will(invoke(+[](int fd, const iovec *iov, int count, off_t off) -> ssize_t {
+        EXPECT_NE(fcntl(fd, F_GETFL) & O_DIRECT, 0);
+        EXPECT_EQ(off, 512);
+        if (++attempts == 1) {
+            errno = EINTR;
+            return -1;
+        }
+        if (count != 2 || iov[0].iov_len != 4096 || iov[1].iov_len != 512) {
+            errno = EIO;
+            return -1;
+        }
+        EXPECT_EQ(iov[0].iov_base, static_cast<void *>(output));
+        EXPECT_NE(iov[1].iov_base, static_cast<void *>(output + 4096));
+        EXPECT_EQ(reinterpret_cast<uintptr_t>(iov[1].iov_base) % LOCAL_FILE_IO_ALIGNMENT, 0U);
+        memset(iov[0].iov_base, 'b', iov[0].iov_len);
+        memset(iov[1].iov_base, 'c', iov[1].iov_len);
+        return static_cast<ssize_t>(FileBytes("vector", 4096 + 256));
+    }));
+    size_t realLen = 0;
+    ASSERT_EQ(system.GetWithRealLen("vector", output, sizeof(output), 512, realLen), BIO_OK);
+    ASSERT_EQ(realLen, value.size() - 512);
+    EXPECT_EQ(std::string(output, realLen), value.substr(512));
+    EXPECT_EQ(std::string(output + realLen, sizeof(output) - realLen), std::string(256, '?'));
+}
+
+TEST_F(TestLocalEviction, direct_vector_read_limits_the_tail_to_live_value_bytes)
+{
+    Start();
+    const std::string value = std::string(4096, 'p') + std::string(256, 't');
+    ASSERT_EQ(PutAligned(system, "vector", value.data(), value.size()), BIO_OK);
+    __attribute__((aligned(LOCAL_FILE_IO_ALIGNMENT))) char output[4608];
+    memset(output, '?', sizeof(output));
+    EXPECT_EQ(system.Get("vector", output, sizeof(output), 0), BIO_READ_EXCEED);
+    EXPECT_EQ(std::string(output, value.size()), value);
+    EXPECT_EQ(output[value.size()], '?');
+
+    std::string path;
+    ASSERT_EQ(BuildTestFilePath(system, "vector", path), BIO_OK);
+    ASSERT_EQ(truncate(path.c_str(), 4097), 0);
+    memset(output, '?', sizeof(output));
+    size_t realLen = 0;
+    ASSERT_EQ(system.GetWithRealLen("vector", output, sizeof(output), 0, realLen), BIO_OK);
+    ASSERT_EQ(realLen, 4097U);
+    EXPECT_EQ(std::string(output, realLen), value.substr(0, realLen));
+    EXPECT_EQ(output[realLen], '?');
+}
+
+TEST_F(TestLocalEviction, short_vector_read_resumes_after_the_bytes_already_copied)
+{
+    Start();
+    const std::string value = std::string(512, 'a') + std::string(4096, 'b') + std::string(256, 'c');
+    ASSERT_EQ(PutAligned(system, "vector", value.data(), value.size()), BIO_OK);
+    MOCKER(preadv).expects(once()).will(invoke(+[](int, const iovec *iov, int count, off_t) -> ssize_t {
+        if (count != 2 || iov[0].iov_len != 4096 || iov[1].iov_len < 128) {
+            errno = EIO;
+            return -1;
+        }
+        memset(iov[0].iov_base, 'b', 4096);
+        memset(iov[1].iov_base, 'c', 128);
+        return 4096 + 128;
+    }));
+    MOCKER(pread).expects(once()).will(invoke(ObserveRead));
+
+    __attribute__((aligned(LOCAL_FILE_IO_ALIGNMENT))) char output[4608];
+    memset(output, '?', sizeof(output));
+    size_t realLen = 0;
+    ASSERT_EQ(system.GetWithRealLen("vector", output, sizeof(output), 512, realLen), BIO_OK);
+    EXPECT_FALSE(directRead);
+    EXPECT_EQ(lastReadOffset, 512 + 4096 + 128);
+    EXPECT_EQ(lastReadLength, 128U);
+    EXPECT_EQ(realLen, value.size() - 512);
+    EXPECT_EQ(std::string(output, realLen), value.substr(512));
+    EXPECT_EQ(output[realLen], '?');
+}
+
+TEST_F(TestLocalEviction, direct_vector_read_falls_back_only_for_unsupported_io)
+{
+    Start();
+    const std::string value(4097, 'v');
+    ASSERT_EQ(PutAligned(system, "vector", value.data(), value.size()), BIO_OK);
+    static int readError;
+    MOCKER(preadv).stubs().will(invoke(+[](int, const iovec *, int, off_t) -> ssize_t {
+        errno = readError;
+        return -1;
+    }));
+    MOCKER(pread).expects(exactly(3)).will(invoke(ObserveRead));
+    __attribute__((aligned(LOCAL_FILE_IO_ALIGNMENT))) char output[4608];
+    for (int error : {EINVAL, EOPNOTSUPP, ENOSYS}) {
+        readError = error;
+        memset(output, '?', sizeof(output));
+        ASSERT_EQ(system.Get("vector", output, value.size(), 0), BIO_OK);
+        EXPECT_FALSE(directRead);
+        EXPECT_EQ(lastReadLength, value.size());
+        EXPECT_EQ(std::string(output, value.size()), value);
+        EXPECT_EQ(output[value.size()], '?');
+    }
+    readError = EIO;
+    EXPECT_EQ(system.Get("vector", output, value.size(), 0), BIO_UFS_IOERR);
+}
+
 TEST_F(TestLocalEviction, aligned_short_write_resumes_inside_the_next_span_after_eintr)
 {
     Start();

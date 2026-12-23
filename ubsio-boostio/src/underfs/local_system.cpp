@@ -34,6 +34,7 @@
 #include "bio_log.h"
 #include "bio_trace.h"
 #include "bio_types.h"
+#include "securec.h"
 #include "underfs_config.h"
 
 #include "local_system.h"
@@ -57,6 +58,12 @@ constexpr size_t EVICTION_KEY_COUNT_DIVISOR = 10;
 constexpr size_t MAX_BACKGROUND_EVICTION_BATCH_FILES = 128;
 constexpr size_t MAX_WRITE_EVICTION_BATCH_FILES = 1024;
 constexpr size_t MAX_FILE_EXTRA_BYTES = LOCAL_FILE_MAX_METADATA_SIZE + LOCAL_FILE_IO_ALIGNMENT - 1;
+constexpr size_t MIN_DIRECT_VECTOR_READ = 4096;
+
+bool DirectReadUnsupported(int error) noexcept
+{
+    return error == EINVAL || error == EOPNOTSUPP || error == ENOSYS;
+}
 
 int32_t DirectOpenFile(const std::string &path, int32_t &fd) noexcept
 {
@@ -572,12 +579,15 @@ BResult LocalSystem::ReadValue(const char *key, char *value, size_t len, uint64_
         }
         readLength = static_cast<size_t>(std::min<uint64_t>(len, off < valueSize ? valueSize - off : 0));
     }
-    bool useDirectIo = IsDirectIoAligned(value, readLength, off);
-    int32_t flags = O_RDONLY | O_CLOEXEC;
-    if (useDirectIo) {
-        flags |= O_DIRECT;
+    const bool aligned = IsDirectIoAligned(value, readLength, off);
+    bool vectorRead = !aligned && reference.IsValid() && readLength >= MIN_DIRECT_VECTOR_READ &&
+                      IsDirectIoAligned(value, LOCAL_FILE_IO_ALIGNMENT, off);
+    const int32_t flags = O_RDONLY | O_CLOEXEC;
+    int32_t fd = open(filePath.c_str(), (aligned || vectorRead) ? flags | O_DIRECT : flags);
+    if (UNLIKELY(fd < 0 && vectorRead && DirectReadUnsupported(errno))) {
+        vectorRead = false;
+        fd = open(filePath.c_str(), flags);
     }
-    int32_t fd = open(filePath.c_str(), flags);
     const int32_t openError = fd < 0 ? errno : 0;
     if (UNLIKELY(fd < 0)) {
         ret = HandleOpenError("Open local underfs value file", openError);
@@ -585,7 +595,8 @@ BResult LocalSystem::ReadValue(const char *key, char *value, size_t len, uint64_
     }
 
     BIO_TRACE_START(UFS_TRACE_GET_READ);
-    ret = ReadAvailable(fd, value, readLength, off, realLen, useDirectIo);
+    ret = vectorRead ? ReadWithTail(fd, value, readLength, off, realLen) :
+                       ReadAvailable(fd, value, readLength, off, realLen, aligned);
     BIO_TRACE_END(UFS_TRACE_GET_READ, ret);
     const int32_t closeRet = close(fd);
     const int32_t closeError = closeRet != 0 ? errno : 0;
@@ -872,10 +883,45 @@ BResult LocalSystem::DeleteFile(const std::string &filePath) const noexcept
     return HandleOpenError("Delete local underfs value file", errorCode);
 }
 
+BResult LocalSystem::ReadWithTail(int32_t fd, char *value, size_t len, uint64_t off, size_t &realLen) const noexcept
+{
+    // The last sector can contain the key and footer. Never let the kernel write it into the caller's buffer.
+    __attribute__((aligned(LOCAL_FILE_IO_ALIGNMENT))) char tail[LOCAL_FILE_IO_ALIGNMENT];
+    const size_t prefix = len - len % LOCAL_FILE_IO_ALIGNMENT;
+    iovec parts[] = {{value, prefix}, {tail, sizeof(tail)}};
+    ssize_t n;
+    do {
+        n = preadv(fd, parts, 2, static_cast<off_t>(off));
+    } while (n < 0 && errno == EINTR);
+    const int error = n < 0 ? errno : 0;
+    if (UNLIKELY(n < 0 && !DirectReadUnsupported(error))) {
+        LOG_ERROR("Read local underfs value vector failed, errno:" << error << ".");
+        return BIO_UFS_IOERR;
+    }
+    if (n == 0) {
+        return BIO_READ_EXCEED;
+    }
+    realLen = n < 0 ? 0 : std::min(len, static_cast<size_t>(n));
+    if (realLen > prefix && memcpy_s(value + prefix, len - prefix, tail, realLen - prefix) != EOK) {
+        LOG_ERROR("Copy local underfs value tail failed.");
+        return BIO_INNER_ERR;
+    }
+    if (realLen == len) {
+        return BIO_OK;
+    }
+
+    // ReadValue opens this private fd with O_DIRECT as its only mutable status flag.
+    if (UNLIKELY(fcntl(fd, F_SETFL, 0) < 0)) {
+        const int flagError = errno;
+        LOG_ERROR("Restore buffered local underfs read failed, errno:" << flagError << ".");
+        return BIO_UFS_IOERR;
+    }
+    return ReadAvailable(fd, value, len, off, realLen, false);
+}
+
 BResult LocalSystem::ReadAvailable(int32_t fd, char *value, size_t len, uint64_t off, size_t &realLen,
                                    bool useDirectIo) const noexcept
 {
-    realLen = 0;
     while (realLen < len) {
         ssize_t readLen = pread(fd, value + realLen, len - realLen, static_cast<off_t>(off + realLen));
         const int32_t errorCode = readLen < 0 ? errno : 0;
