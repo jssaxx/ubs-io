@@ -19,6 +19,10 @@ fetch_repo() {
 
     echo "Preparing ${name} at ${dst}"
     if [[ -d "${dst}/.git" ]]; then
+        if [[ "$repo" == https://gitcode.com/openeuler/* &&
+              "$(git -C "$dst" remote get-url origin)" == https://*/openeuler/"${repo##*/}" ]]; then
+            git -C "$dst" remote set-url origin "$repo"
+        fi
         git -C "${dst}" fetch --tags origin
         git -C "${dst}" reset --hard HEAD
         git -C "${dst}" clean -fd
@@ -51,10 +55,10 @@ apply_patch_once() {
 
     echo "Applying ${name} patch at ${dst}"
     # Upstream CMake files may use CRLF while the patch uses LF.
-    if git -C "${dst}" apply --ignore-space-change --unidiff-zero -p1 --check "${patch_file}"; then
-        git -C "${dst}" apply --ignore-space-change --unidiff-zero -p1 "${patch_file}"
-    elif git -C "${dst}" apply --ignore-space-change --unidiff-zero -p1 --reverse --check "${patch_file}"; then
+    if git -C "${dst}" apply --ignore-space-change --unidiff-zero -p1 --reverse --check "${patch_file}" 2>/dev/null; then
         echo "  ${name} patch already applied."
+    elif git -C "${dst}" apply --ignore-space-change --unidiff-zero -p1 --check "${patch_file}"; then
+        git -C "${dst}" apply --ignore-space-change --unidiff-zero -p1 "${patch_file}"
     else
         echo "Failed to apply ${name} patch: ${patch_file}" >&2
         exit 1
@@ -96,8 +100,12 @@ fi
 
 fetch_repo "ubs-comm libboundscheck" "https://gitcode.com/openeuler/libboundscheck.git" \
     "v1.1.16" "${UBS_COMM_OFFLINE_DIR}/libboundscheck"
-fetch_repo "ubs-comm umdk" "https://atomgit.com/openeuler/umdk.git" \
+fetch_repo "ubs-comm umdk" "https://gitcode.com/openeuler/umdk.git" \
     "br_openEuler_24.03_LTS_SP3" "${UBS_COMM_OFFLINE_DIR}/umdk"
+# Normalize upstream CMake URLs before checking either direction of the offline patch.
+sed -i -E 's#(GIT_REPOSITORY[[:space:]]+)https://[^/]+/openeuler/(umdk|libboundscheck)\.git#\1https://gitcode.com/openeuler/\2.git#g' \
+    "${UBS_COMM_DIR}"/src/hcom/3rdparty/{securec,urma}/CMakeLists.txt \
+    "${UBS_COMM_DIR}/src/ubsocket/3rdparty/boundscheck/CMakeLists.txt"
 apply_patch_once "ubs-comm offline internal dependencies" \
     "${SCRIPT_DIR}/patches/ubs-comm-offline-internal-deps.patch" "${UBS_COMM_DIR}"
 

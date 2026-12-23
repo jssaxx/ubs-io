@@ -14,7 +14,7 @@
 | liburing | LGPL-2.1 | [COPYING](https://gitcode.com/gh_mirrors/li/liburing/blob/liburing-2.6/COPYING) |
 | spdlog | MIT | [LICENSE](https://gitcode.com/GitHub_Trending/sp/spdlog/blob/v1.15.3/LICENSE) |
 | ubs-comm | Mulan PSL v2 | [LICENSE](https://gitcode.com/openeuler/ubs-comm/blob/master/LICENSE) |
-| umdk | MIT（核心库）；GPL-2.0（内核模块） | [LICENSES/README](https://atomgit.com/openeuler/umdk/blob/br_openEuler_24.03_LTS_SP3/LICENSES/README) |
+| umdk | MIT（核心库）；GPL-2.0（内核模块） | [LICENSES/README](https://gitcode.com/openeuler/umdk/blob/br_openEuler_24.03_LTS_SP3/LICENSES/README) |
 | Apache ZooKeeper C client headers | Apache License 2.0 | [LICENSE](https://gitcode.com/gh_mirrors/zo/zookeeper/blob/release-3.9.3/LICENSE.txt) |
 | Apache Hadoop HDFS header | Apache License 2.0 | [LICENSE](https://github.com/apache/hadoop/blob/rel/release-3.4.0/LICENSE.txt) |
 | prometheus-cpp | MIT | [LICENSE](https://gitcode.com/gh_mirrors/pr/prometheus-cpp/blob/v1.2.4/LICENSE) |
@@ -27,7 +27,7 @@
 | liburing | Linux `io_uring` 异步 I/O 依赖；优先使用系统安装，缺失时从源码构建；系统安装时运行库会复制到交付包。 | `https://gitcode.com/gh_mirrors/li/liburing.git`，`liburing-2.6` | 以上游 liburing 的 LICENSE、COPYING 声明为准。 |
 | spdlog | 日志库，作为 BoostIO 三方依赖构建。 | `https://gitcode.com/GitHub_Trending/sp/spdlog.git`，`v1.15.3` | 以上游 spdlog 许可证声明为准。 |
 | ubs-comm | HCOM 通信依赖；从源码构建 HCOM 动态库（`libhcom.so.0`），通过 `dlopen`/`dlsym` 调用其 C 接口。 | `https://gitcode.com/openeuler/ubs-comm.git`；源码缺失时拉取 `master`，已有源码允许使用其他分支或提交。 | 以上游 ubs-comm 许可证声明为准。 |
-| umdk | ubs-comm 离线构建所需依赖源码。 | `https://atomgit.com/openeuler/umdk.git`，`br_openEuler_24.03_LTS_SP3` | 以上游 umdk 许可证声明为准。 |
+| umdk | ubs-comm 离线构建所需依赖源码。 | `https://gitcode.com/openeuler/umdk.git`，`br_openEuler_24.03_LTS_SP3` | 以上游 umdk 许可证声明为准。 |
 
 `ubsio-boostio/3rdparty/prepare_sources.sh` 会准备 libboundscheck、liburing、spdlog 和 ubs-comm，并为 ubs-comm 的离线构建额外准备 libboundscheck 和 umdk。脚本会将四个顶层依赖源码打包为 `ubsio-boostio/dist/BoostIO_3rdparty_sources.tar.gz`，供离线环境随工程代码一起带入目标环境。
 
