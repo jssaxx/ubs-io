@@ -50,13 +50,16 @@ const auto BIO_TRACE_ENABLE = std::make_pair("bio.trace.enable", "true");
 
 const auto DATA_CRC_ENABLE = std::make_pair("bio.data.crc.enable", "false");
 
-const auto BIO_SSU_ENABLE = std::make_pair("bio.ssu.enable", "false");
-const auto BIO_SSU_DISK_SIZE_MB = std::make_pair("bio.ssu.disk.size_mb", 1024);
-const auto BIO_SSU_NS_NUM = std::make_pair("bio.ssu.ns_num", 1);
-const auto BIO_SSU_LBA_FORMAT = std::make_pair("bio.ssu.lba_format", 512);
-const auto BIO_SSU_ALLOC_STRATEGY = std::make_pair("bio.ssu.alloc_strategy", 1);
-const auto BIO_SSU_HOST_NQN = std::make_pair("bio.ssu.host_nqn", "");
-const auto BIO_SSU_SRC_EID = std::make_pair("bio.ssu.src_eid", "");
+/* kvu 文件块语义模式 */
+const auto BIO_KVU_FILE_ENABLE = std::make_pair("bio.kvu.file.enable", "false");
+const auto BIO_KVU_FILE_DISK_SIZE_MB = std::make_pair("bio.kvu.file.disk.size_mb", 1024);
+const auto BIO_KVU_FILE_NS_NUM = std::make_pair("bio.kvu.file.ns_num", 1);
+const auto BIO_KVU_FILE_LBA_FORMAT = std::make_pair("bio.kvu.file.lba_format", 512);
+const auto BIO_KVU_FILE_ALLOC_STRATEGY = std::make_pair("bio.kvu.file.alloc_strategy", 1);
+const auto BIO_KVU_FILE_HOST_NQN = std::make_pair("bio.kvu.file.host_nqn", "");
+const auto BIO_KVU_FILE_SRC_EID = std::make_pair("bio.kvu.file.src_eid", "");
+/* kvu KV 语义模式开关，与 bio.kvu.file.enable 互斥 */
+const auto BIO_KVU_KV_ENABLE = std::make_pair("bio.kvu.kv.enable", "false");
 
 const auto BIO_CACHE_QOS_ENABLE = std::make_pair("bio.cache.qos.enable", "true");
 
@@ -66,7 +69,7 @@ const auto SEGMENT_SIZE_MB = std::make_pair("bio.segment.size_in_mb", 4);
 
 const auto MEM_CAPACITY_SIZE_GB = std::make_pair("bio.mem.size_in_gb", 50);
 
-const auto DISK_CONF_PATH = std::make_pair("bio.disk.path", "xxx:xxx:xxx");
+const auto DISK_CONF_PATH = std::make_pair("bio.disk.path", "");
 const auto BDM_IO_ENGINE = std::make_pair("bio.bdm.io_engine", "sync");
 const auto STANDALONE_DEVICE_COUNT = std::make_pair("bio.standalone.device_count", 0);
 const auto SDK_MEM_CAPACITY_SIZE_MB = std::make_pair("bio.sdkmem.size_in_mb", 5120);
@@ -98,7 +101,8 @@ const auto BDM_BATCH_READ_STANDALONE_USE_SCRATCH_POOL =
 const auto WCACHE_PARTITION_COUNT = std::make_pair("bio.wcache.partition_count", 1);
 const auto WCACHE_COMPACTION_THRESHOLD = std::make_pair("bio.wcache.compaction_threshold", 30);
 
-const auto UNDERFS_FILE_SYSTEM_TYPE = std::make_pair("bio.underfs.file_system_type", "ceph");
+/* 默认值 "auto" 为内部哨兵，表示未显式配置；用户显式配置 auto 会被拒绝 */
+const auto UNDERFS_FILE_SYSTEM_TYPE = std::make_pair("bio.underfs.file_system_type", "auto");
 const auto UNDERFS_CEPH_CFG_PATH = std::make_pair("bio.underfs.ceph.cfg.path", "/etc/ceph/ceph.conf");
 const auto UNDERFS_CEPH_CLUSTER = std::make_pair("bio.underfs.ceph.cluster", "ceph");
 const auto UNDERFS_CEPH_USER = std::make_pair("bio.underfs.ceph.user", "client.admin");
@@ -106,6 +110,11 @@ const auto UNDERFS_CEPH_POOL = std::make_pair("bio.underfs.ceph.pool", "0:jfspoo
 
 const auto UNDERFS_HDFS_NAMENODE = std::make_pair("bio.underfs.hdfs.name_node", "default:0");
 const auto UNDERFS_HDFS_WORKING_PATH = std::make_pair("bio.underfs.hdfs.working_path", "/hdfs");
+
+/* Underfs-kvu 配置 */
+const auto UNDERFS_KVU_DEVICE = std::make_pair("bio.underfs.kvu.device", "/dev/kvsim");
+const auto UNDERFS_KVU_LIB_PATH = std::make_pair("bio.underfs.kvu.lib_path", "");
+const auto UNDERFS_KVU_KEYSPACE = std::make_pair("bio.underfs.kvu.keyspace", "ubsio");
 
 const auto PROMETHEUS_ENABLE = std::make_pair("bio.prometheus.enable", "false");
 const auto PROMETHEUS_LISTEN_ADDRESS = std::make_pair("bio.prometheus.exposer", "127.0.0.1:7204");
@@ -186,7 +195,8 @@ public:
         bool enableCrc = false;
         bool enableTrace = true;
         bool enableQos = true;
-        bool enableSsu = true;
+        bool enableKvuFile = false; /* kvu 文件块语义模式 */
+        bool enableKvuKv = false;   /* kvu KV 语义模式，与 enableKvuFile 互斥 */
         uint64_t ssuDiskSizeMb = 1024;
         int32_t ssuNsNum = 1;
         int32_t ssuLbaFormat = 512;
@@ -219,10 +229,20 @@ public:
         std::string workingPath;
     };
 
+    /* Underfs-kvu 配置；libPath 为空时按默认路径搜索设备库 */
+    struct KvuConfig {
+        /* 设备 URI；多设备用逗号分隔（如 "/dev/kvsim0,/dev/kvsim1"），书写顺序即设备编号 */
+        std::string device = "/dev/kvsim";
+        std::string libPath;
+        std::string keyspace = "ubsio";
+        bool enable = false;
+    };
+
     struct UnderFsConfig {
         std::string underFsType;
         CephConfig cephConfig;
         HdfsConfig hdfsConfig;
+        KvuConfig kvuConfig;
     };
 
 public:

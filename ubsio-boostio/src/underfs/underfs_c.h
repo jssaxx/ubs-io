@@ -34,9 +34,17 @@ typedef struct {
 } HdfsConfig;
 
 typedef struct {
+    const char *device;
+    const char *libPath;
+    const char *keyspace;
+    int32_t enable; /* KV 语义模式开关（bio.kvu.kv.enable） */
+} KvuConfig;
+
+typedef struct {
     const char *underFsType;
     CephConfig cephConfig;
     HdfsConfig hdfsConfig;
+    KvuConfig kvuConfig;
 } UnderFsConfigInfo;
 
 int32_t UfsInit();
@@ -54,6 +62,29 @@ int32_t UfsStat(const char *key, ObjStatInfo *objStat);
 int32_t UfsList(const char *prefix, ObjStatInfo **objStat, int *objNum);
 
 void UfsInitUnderFsConfig(UnderFsConfigInfo config);
+
+/* ---- KV 直连通道：通道未开启（UfsKvEnabled 返回 0）时各方法返回 BIO_UFS_KV_UNSUPPORTED ---- */
+
+/* List 流式回调：key 保证 '\0' 结尾；回调返回非 0 提前终止 */
+typedef int32_t (*UfsKvListCb)(void *user, const char *key, uint64_t size, uint64_t mtime);
+
+/* 能力查询：通道可用返回 1，不可用返回 0 */
+int32_t UfsKvEnabled();
+
+/* 整对象覆盖写 */
+int32_t UfsKvPut(const char *key, const char *value, const size_t len);
+
+/* 自 off 起读 len 字节至 value */
+int32_t UfsKvGet(const char *key, char *value, const size_t len, const uint64_t off);
+
+/* 删除对象；不存在返回 BIO_NOT_EXISTS */
+int32_t UfsKvDelete(const char *key);
+
+/* 元数据：对象总长与写入时刻 */
+int32_t UfsKvStat(const char *key, uint64_t *size, uint64_t *mtime);
+
+/* 枚举：前缀匹配的对象逐个回调，返回非 0 终止 */
+int32_t UfsKvList(const char *prefix, UfsKvListCb cb, void *user);
 
 #ifdef __cplusplus
 }

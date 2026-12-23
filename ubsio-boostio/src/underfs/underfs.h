@@ -17,7 +17,9 @@
 #include "bio_ref.h"
 #include "file_system.h"
 #include "file_system_factory.h"
+#include "ufs_kv_direct.h"
 #include "underfs_c.h"
+#include "underfs_config.h"
 
 namespace ock {
 namespace bio {
@@ -35,6 +37,16 @@ public:
     {
         static std::shared_ptr<FileSystem> instance = FileSystemFactory::CreateFileSystem(GetUnderFsType());
         return instance;
+    }
+
+    /* KV 语义模式开启且后端支持时返回 KV 直连通道，否则返回空。 */
+    static std::shared_ptr<UfsKvDirect> KvDirect()
+    {
+        auto conf = UnderFsConfig::Instance();
+        if (conf == nullptr || !conf->GetUnderFsConfig().kvuConfig.enable) {
+            return nullptr;
+        }
+        return std::dynamic_pointer_cast<UfsKvDirect>(Instance());
     }
 
 private:

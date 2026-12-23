@@ -65,9 +65,15 @@ public:
         underFsConfigInfo.cephConfig.cfgPath = config.cephConfig.cfgPath.c_str();
         underFsConfigInfo.cephConfig.cluster = config.cephConfig.cluster.c_str();
         underFsConfigInfo.cephConfig.user = config.cephConfig.user.c_str();
-        underFsConfigInfo.cephConfig.poolName = config.cephConfig.pools.at(0).c_str();
+        /* 非 ceph 后端（none/kvu/hdfs）不配置 pool，避免 at(0) 抛异常 */
+        underFsConfigInfo.cephConfig.poolName = config.cephConfig.pools.empty() ? "" :
+                                                                                  config.cephConfig.pools.at(0).c_str();
         underFsConfigInfo.hdfsConfig.nameNode = config.hdfsConfig.nameNode.c_str();
         underFsConfigInfo.hdfsConfig.workingPath = config.hdfsConfig.workingPath.c_str();
+        underFsConfigInfo.kvuConfig.device = config.kvuConfig.device.c_str();
+        underFsConfigInfo.kvuConfig.libPath = config.kvuConfig.libPath.c_str();
+        underFsConfigInfo.kvuConfig.keyspace = config.kvuConfig.keyspace.c_str();
+        underFsConfigInfo.kvuConfig.enable = config.kvuConfig.enable ? 1 : 0;
         initUnderFsConfigOp(underFsConfigInfo);
         auto ret = initOp();
         if (ret != BIO_OK) {
@@ -84,6 +90,83 @@ public:
             return;
         }
         stopOp();
+    }
+
+    /* ---- KV 直连通道：通道未开启时各方法返回 BIO_UFS_KV_UNSUPPORTED ---- */
+
+    bool KvEnabled()
+    {
+        return kvEnabledOp != nullptr && kvEnabledOp() == 1;
+    }
+
+    BResult KvPut(const char *key, const char *value, const size_t len)
+    {
+        if (kvPutOp == nullptr) {
+            return BIO_UFS_KV_UNSUPPORTED;
+        }
+        auto ret = kvPutOp(key, value, len);
+        if (UNLIKELY(ret != BIO_OK)) {
+            LOG_ERROR("UfsHelper kv put failed, ret: " << ret << ", key: " << key << ", len: " << len << ".");
+            return ret;
+        }
+        LOG_DEBUG("UfsHelper kv put success, key: " << key << ", len: " << len << ".");
+        return ret;
+    }
+
+    BResult KvGet(const char *key, char *value, const size_t len, const uint64_t off)
+    {
+        if (kvGetOp == nullptr) {
+            return BIO_UFS_KV_UNSUPPORTED;
+        }
+        auto ret = kvGetOp(key, value, len, off);
+        if (UNLIKELY(ret != BIO_OK)) {
+            LOG_ERROR("UfsHelper kv get failed, ret: " << ret << ", key: " << key << ", len: " << len << ".");
+            return ret;
+        }
+        LOG_DEBUG("UfsHelper kv get success, key: " << key << ", len: " << len << ", offset: " << off << ".");
+        return ret;
+    }
+
+    BResult KvDelete(const char *key)
+    {
+        if (kvDeleteOp == nullptr) {
+            return BIO_UFS_KV_UNSUPPORTED;
+        }
+        auto ret = kvDeleteOp(key);
+        if (UNLIKELY(ret != BIO_OK)) {
+            LOG_ERROR("UfsHelper kv delete failed, ret: " << ret << ", key: " << key << ".");
+            return ret;
+        }
+        LOG_DEBUG("UfsHelper kv delete success, key: " << key << ".");
+        return ret;
+    }
+
+    BResult KvStat(const char *key, uint64_t &size, uint64_t &mtime)
+    {
+        if (kvStatOp == nullptr) {
+            return BIO_UFS_KV_UNSUPPORTED;
+        }
+        auto ret = kvStatOp(key, &size, &mtime);
+        if (UNLIKELY(ret != BIO_OK)) {
+            LOG_ERROR("UfsHelper kv stat failed, ret: " << ret << ", key: " << key << ".");
+            return ret;
+        }
+        LOG_DEBUG("UfsHelper kv stat success, key: " << key << ".");
+        return ret;
+    }
+
+    BResult KvList(const char *prefix, UfsKvListCb cb, void *user)
+    {
+        if (kvListOp == nullptr) {
+            return BIO_UFS_KV_UNSUPPORTED;
+        }
+        auto ret = kvListOp(prefix, cb, user);
+        if (UNLIKELY(ret != BIO_OK)) {
+            LOG_ERROR("UfsHelper kv list failed, ret: " << ret << ", prefix: " << prefix << ".");
+            return ret;
+        }
+        LOG_DEBUG("UfsHelper kv list success, prefix: " << prefix << ".");
+        return ret;
     }
 
     BResult Put(const char *key, const char *value, const size_t len)
@@ -194,6 +277,24 @@ private:
             nullptr) {
             return BIO_INNER_ERR;
         }
+        /* KV 直连通道为可选增强能力：绑定失败（如旧版 underfs so 无符号）仅告警并整体
+         * 置空（避免半绑定状态），不影响文件语义路径；KvEnabled() 返回 false（第 3.1 节） */
+        kvPutOp = reinterpret_cast<KvPutFuncPtr>(LoadFunction("UfsKvPut"));
+        kvGetOp = reinterpret_cast<KvGetFuncPtr>(LoadFunction("UfsKvGet"));
+        kvDeleteOp = reinterpret_cast<KvDeleteFuncPtr>(LoadFunction("UfsKvDelete"));
+        kvStatOp = reinterpret_cast<KvStatFuncPtr>(LoadFunction("UfsKvStat"));
+        kvListOp = reinterpret_cast<KvListFuncPtr>(LoadFunction("UfsKvList"));
+        kvEnabledOp = reinterpret_cast<KvEnabledFuncPtr>(LoadFunction("UfsKvEnabled"));
+        if (kvPutOp == nullptr || kvGetOp == nullptr || kvDeleteOp == nullptr || kvStatOp == nullptr ||
+            kvListOp == nullptr || kvEnabledOp == nullptr) {
+            LOG_WARN("KV direct channel operations not available in underfs library, kv direct mode is disabled.");
+            kvPutOp = nullptr;
+            kvGetOp = nullptr;
+            kvDeleteOp = nullptr;
+            kvStatOp = nullptr;
+            kvListOp = nullptr;
+            kvEnabledOp = nullptr;
+        }
         return BIO_OK;
     }
 
@@ -205,6 +306,12 @@ private:
     using StatFuncPtr = int32_t (*)(const char *, ObjStatInfo *);
     using ListFuncPtr = int (*)(const char *, ObjStatInfo **, int *);
     using InitUnderFsConfigFuncPtr = void (*)(UnderFsConfigInfo);
+    using KvPutFuncPtr = int (*)(const char *, const char *, size_t);
+    using KvGetFuncPtr = int (*)(const char *, char *, const size_t, const uint64_t);
+    using KvDeleteFuncPtr = int (*)(const char *);
+    using KvStatFuncPtr = int (*)(const char *, uint64_t *, uint64_t *);
+    using KvListFuncPtr = int (*)(const char *, UfsKvListCb, void *);
+    using KvEnabledFuncPtr = int (*)();
 
     void *handler = nullptr;
     InitFuncPtr initOp = nullptr;
@@ -215,6 +322,12 @@ private:
     StatFuncPtr statOp = nullptr;
     ListFuncPtr listOp = nullptr;
     InitUnderFsConfigFuncPtr initUnderFsConfigOp = nullptr;
+    KvPutFuncPtr kvPutOp = nullptr;
+    KvGetFuncPtr kvGetOp = nullptr;
+    KvDeleteFuncPtr kvDeleteOp = nullptr;
+    KvStatFuncPtr kvStatOp = nullptr;
+    KvListFuncPtr kvListOp = nullptr;
+    KvEnabledFuncPtr kvEnabledOp = nullptr;
 
     BioConfig::UnderFsConfig mConfig;
 

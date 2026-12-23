@@ -19,6 +19,7 @@
 #include "dl_ceph_system.h"
 #include "file_system.h"
 #include "hdfs_system.h"
+#include "kvu_system.h"
 #include "local_system.h"
 
 namespace ock {
@@ -27,6 +28,7 @@ using FileSystemCreator = std::function<std::shared_ptr<FileSystem>()>;
 const std::string CEPH_SYSTEM = "ceph";
 const std::string HDFS_SYSTEM = "hdfs";
 const std::string LOCAL_SYSTEM = "local";
+const std::string KVU_SYSTEM = "kvu";
 
 class FileSystemFactory {
 public:
@@ -53,8 +55,12 @@ private:
              []() {
                  return std::make_shared<HdfsSystem>();
              }},
-            {LOCAL_SYSTEM, []() {
+            {LOCAL_SYSTEM,
+             []() {
                  return std::make_shared<LocalSystem>();
+             }},
+            {KVU_SYSTEM, []() {
+                 return std::make_shared<KvuSystem>();
              }}};
         return fileSystemMap;
     }

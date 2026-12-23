@@ -759,6 +759,16 @@ BResult WCache::EvictFromMemToDiscard(WCacheSliceRefPtr sliceRef, const UbsIoMet
         DecreaseRef();
     };
 
+    /* KV 直连模式无盘：淘汰前先把整对象写入 underfs，失败则保留数据；已删除的数据块只回收内存，不回写。 */
+    if (sliceRef->GetState() == SLICE_VALID && mUfsEnable && mUnderFs != nullptr && mUnderFs->KvEnabled()) {
+        BResult ufsRet = EvictToUnderFS(sliceMeta->key, slice, slice->GetLength());
+        if (UNLIKELY(ufsRet != BIO_OK)) {
+            LOG_ERROR("Evict to kvu underfs failed, key:" << sliceMeta->key << ", ret:" << ufsRet << ".");
+            return ufsRet;
+        }
+        LOG_DEBUG("Evict to kvu underfs success, key:" << sliceMeta->key << ", length:" << slice->GetLength() << ".");
+    }
+
     sliceRef->SetSlice(nullptr, callback);
     return BIO_OK;
 }
@@ -770,7 +780,7 @@ BResult WCache::EvictToUnderFS(const char *key, WCacheSlicePtr &slice, const siz
     if (LIKELY(addrVec.size() == 1)) {
         ret = mUnderFs->Put(key, reinterpret_cast<char *>(addrVec[0].chunkId + addrVec[0].chunkOffset), length);
     } else {
-        void *value = aligned_alloc(NO_4096, NO_4194304);
+        void *value = aligned_alloc(NO_4096, ((length + NO_4096 - 1) / NO_4096) * NO_4096);
         ChkTrue(value != nullptr, BIO_ALLOC_FAIL, "Alloc memory aligned failed.");
         ret = mSliceOperator.Copy(slice.Get(), reinterpret_cast<char *>(value), length);
         if (UNLIKELY(ret != BIO_OK)) {

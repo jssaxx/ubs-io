@@ -33,6 +33,7 @@ void KvcAtexitExit(void);
 
 int32_t KvcOperationInit(int32_t devId)
 {
+    gKvcExited.store(false);
     // 1. init acl stream
     if (devId >= 0) {
         if (ACLApi::LoadLibrary() != UBSIO_KVC_OK) {
@@ -85,6 +86,9 @@ void KvcExit(void)
     }
     KvcInstance::Instance().UnInitialize();
     KvcStreamManager::DestroyAclStream();
+    /* 释放 standalone 侧 cache 实例：否则第二次 initialize 命中 EXISTS，
+     * 复用已被 Stop 的淘汰执行器，首次 put 触发 UAF。 */
+    (void)DlBioSdkApi::DestroyCache(1);
     DlBioSdkApi::Exit();
     DlBioSdkApi::CleanupLibrary();
 }

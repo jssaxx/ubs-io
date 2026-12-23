@@ -29,6 +29,7 @@ using BioExitFunc = void (*)(void);
 using BioInitFunc = CResult (*)(WorkerMode mode, ClientOptionsConfig *optConf);
 using BioSetStandaloneDeviceFunc = void (*)(uint32_t deviceId);
 using BioCreateCacheFunc = CResult (*)(CacheDescriptor desc);
+using BioDestroyCacheFunc = CResult (*)(uint64_t tenantId);
 using BioCalLocationFunc = CResult (*)(uint64_t tenantId, uint64_t objectId, ObjLocation *location);
 using BioGetFunc = CResult (*)(uint64_t tenantId, const char *key, uint64_t offset, uint64_t length,
                                ObjLocation location, char *value, uint64_t *realLength);
@@ -67,6 +68,14 @@ public:
     static CResult CreateCache(CacheDescriptor desc)
     {
         return static_cast<CResult>(pBioCreateCache(desc));
+    }
+
+    static CResult DestroyCache(uint64_t tenantId)
+    {
+        if (pBioDestroyCache == nullptr) {
+            return RET_CACHE_NOT_READY;
+        }
+        return static_cast<CResult>(pBioDestroyCache(tenantId));
     }
 
     static CResult CalcLocation(uint64_t tenantId, uint64_t objectId, ObjLocation *location)
@@ -154,6 +163,7 @@ private:
     static BioPutFunc pBioPut;
     static BioStatFunc pBioStat;
     static BioCreateCacheFunc pBioCreateCache;
+    static BioDestroyCacheFunc pBioDestroyCache;
     static BioCalLocationFunc pBioCalcLocation;
     static BioBatchGetFunc pBioBatchGet;
     static BioBatchExistFunc pBioBatchExist;

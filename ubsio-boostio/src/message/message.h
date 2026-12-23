@@ -627,10 +627,18 @@ typedef struct {
     char workingPath[KEY_MAX_SIZE];
 } HdfsConfigResponse;
 
+/* kvu 后端配置下发：字符串字段定长数组，与 KvuConfig 逐字段对应 */
+typedef struct {
+    char device[KEY_MAX_SIZE];
+    char libPath[KEY_MAX_SIZE];
+    char keyspace[KEY_MAX_SIZE];
+} KvuConfigResponse;
+
 typedef struct {
     char underFsType[KEY_MAX_SIZE];
     CephConfigResponse cephConfig;
     HdfsConfigResponse hdfsConfig;
+    KvuConfigResponse kvuConfig;
 } GetUnderFsConfigResponse;
 
 /* Cache Resource */

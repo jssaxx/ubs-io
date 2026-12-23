@@ -156,13 +156,14 @@ void BioConfig::LoadDefaultConf()
     AddStrConf(DATA_CRC_ENABLE, VStrBoolRange::Create(DATA_CRC_ENABLE.first));
     AddStrConf(BIO_TRACE_ENABLE, VStrBoolRange::Create(BIO_TRACE_ENABLE.first));
     AddStrConf(BIO_CACHE_QOS_ENABLE, VStrBoolRange::Create(BIO_CACHE_QOS_ENABLE.first));
-    AddStrConf(BIO_SSU_ENABLE, VStrBoolRange::Create(BIO_SSU_ENABLE.first));
-    AddIntConf(BIO_SSU_DISK_SIZE_MB, VIntRange::Create(BIO_SSU_DISK_SIZE_MB.first, NO_1, NO_4194304));
-    AddIntConf(BIO_SSU_NS_NUM, VIntRange::Create(BIO_SSU_NS_NUM.first, 1, 128));
-    AddIntConf(BIO_SSU_LBA_FORMAT, VIntRange::Create(BIO_SSU_LBA_FORMAT.first, 512, 4096));
-    AddIntConf(BIO_SSU_ALLOC_STRATEGY, VIntRange::Create(BIO_SSU_ALLOC_STRATEGY.first, 0, 1));
-    AddStrConf(BIO_SSU_HOST_NQN);
-    AddStrConf(BIO_SSU_SRC_EID);
+    AddStrConf(BIO_KVU_FILE_ENABLE, VStrBoolRange::Create(BIO_KVU_FILE_ENABLE.first));
+    AddIntConf(BIO_KVU_FILE_DISK_SIZE_MB, VIntRange::Create(BIO_KVU_FILE_DISK_SIZE_MB.first, NO_1, NO_4194304));
+    AddIntConf(BIO_KVU_FILE_NS_NUM, VIntRange::Create(BIO_KVU_FILE_NS_NUM.first, 1, 128));
+    AddIntConf(BIO_KVU_FILE_LBA_FORMAT, VIntRange::Create(BIO_KVU_FILE_LBA_FORMAT.first, 512, 4096));
+    AddIntConf(BIO_KVU_FILE_ALLOC_STRATEGY, VIntRange::Create(BIO_KVU_FILE_ALLOC_STRATEGY.first, 0, 1));
+    AddStrConf(BIO_KVU_FILE_HOST_NQN);
+    AddStrConf(BIO_KVU_FILE_SRC_EID);
+    AddStrConf(BIO_KVU_KV_ENABLE, VStrBoolRange::Create(BIO_KVU_KV_ENABLE.first));
     AddIntConf(WCACHE_EVICT_WATER_LEVEL, VIntRange::Create(WCACHE_EVICT_WATER_LEVEL.first, 0, NO_100));
     AddIntConf(WCACHE_DISK_EVICT_WATER_LEVEL, VIntRange::Create(WCACHE_DISK_EVICT_WATER_LEVEL.first, 0, NO_100));
     AddIntConf(RCACHE_EVICT_WATER_LEVEL, VIntRange::Create(RCACHE_EVICT_WATER_LEVEL.first, 0, NO_100));
@@ -193,13 +194,19 @@ void BioConfig::LoadDefaultConf()
     AddStrConf(CM_ZK_HOST, VIpv4PortListValidator::Create(CM_ZK_HOST.first));
 
     /* load underfs config */
-    AddStrConf(UNDERFS_FILE_SYSTEM_TYPE, VStrEnum::Create(UNDERFS_FILE_SYSTEM_TYPE.first, "ceph||hdfs||none"));
+    AddStrConf(UNDERFS_FILE_SYSTEM_TYPE,
+               VStrEnum::Create(UNDERFS_FILE_SYSTEM_TYPE.first, "auto||ceph||hdfs||kvu||none"));
     AddStrConf(UNDERFS_CEPH_CFG_PATH);
     AddStrConf(UNDERFS_CEPH_CLUSTER, VStrNotNull::Create(UNDERFS_CEPH_CLUSTER.first));
     AddStrConf(UNDERFS_CEPH_USER, VStrNotNull::Create(UNDERFS_CEPH_USER.first));
     AddStrConf(UNDERFS_CEPH_POOL, VStrCephPool::Create(UNDERFS_CEPH_POOL.first));
     AddStrConf(UNDERFS_HDFS_NAMENODE);
     AddStrConf(UNDERFS_HDFS_WORKING_PATH);
+
+    /* load underfs kvu config */
+    AddStrConf(UNDERFS_KVU_DEVICE, VStrNotNull::Create(UNDERFS_KVU_DEVICE.first));
+    AddStrConf(UNDERFS_KVU_LIB_PATH);
+    AddStrConf(UNDERFS_KVU_KEYSPACE, VStrNotNull::Create(UNDERFS_KVU_KEYSPACE.first));
 
     /* load net config for security */
     AddStrConf(NET_TLS_ENABLE_SWITCH, VStrBoolRange::Create(NET_TLS_ENABLE_SWITCH.first));
@@ -361,13 +368,21 @@ BResult BioConfig::AutoConfigDaemonLogAndOther(const ConfigurationPtr &conf)
     mDaemonConfig.enableCrc = conf->GetStr(DATA_CRC_ENABLE.first) == "true";
     mDaemonConfig.enableTrace = conf->GetStr(BIO_TRACE_ENABLE.first) == "true";
     mDaemonConfig.enableQos = conf->GetStr(BIO_CACHE_QOS_ENABLE.first) == "true";
-    mDaemonConfig.enableSsu = conf->GetStr(BIO_SSU_ENABLE.first) == "true";
-    mDaemonConfig.ssuDiskSizeMb = static_cast<uint64_t>(conf->GetInt(BIO_SSU_DISK_SIZE_MB.first));
-    mDaemonConfig.ssuNsNum = static_cast<int32_t>(conf->GetInt(BIO_SSU_NS_NUM.first));
-    mDaemonConfig.ssuLbaFormat = static_cast<int32_t>(conf->GetInt(BIO_SSU_LBA_FORMAT.first));
-    mDaemonConfig.ssuAllocStrategy = static_cast<int32_t>(conf->GetInt(BIO_SSU_ALLOC_STRATEGY.first));
-    mDaemonConfig.ssuHostNqn = conf->GetStr(BIO_SSU_HOST_NQN.first);
-    mDaemonConfig.ssuSrcEid = conf->GetStr(BIO_SSU_SRC_EID.first);
+    mDaemonConfig.enableKvuFile = conf->GetStr(BIO_KVU_FILE_ENABLE.first) == "true";
+    mDaemonConfig.enableKvuKv = conf->GetStr(BIO_KVU_KV_ENABLE.first) == "true";
+    mDaemonConfig.ssuDiskSizeMb = static_cast<uint64_t>(conf->GetInt(BIO_KVU_FILE_DISK_SIZE_MB.first));
+    mDaemonConfig.ssuNsNum = static_cast<int32_t>(conf->GetInt(BIO_KVU_FILE_NS_NUM.first));
+    mDaemonConfig.ssuLbaFormat = static_cast<int32_t>(conf->GetInt(BIO_KVU_FILE_LBA_FORMAT.first));
+    mDaemonConfig.ssuAllocStrategy = static_cast<int32_t>(conf->GetInt(BIO_KVU_FILE_ALLOC_STRATEGY.first));
+    mDaemonConfig.ssuHostNqn = conf->GetStr(BIO_KVU_FILE_HOST_NQN.first);
+    mDaemonConfig.ssuSrcEid = conf->GetStr(BIO_KVU_FILE_SRC_EID.first);
+
+    /* 文件块语义模式与 KV 语义模式互斥 */
+    if (mDaemonConfig.enableKvuFile && mDaemonConfig.enableKvuKv) {
+        LOG_ERROR("bio.kvu.file.enable conflicts with bio.kvu.kv.enable; "
+                  "file mode and kv direct mode are mutually exclusive.");
+        return BIO_INVALID_PARAM;
+    }
     mDaemonConfig.enableCli = conf->GetStr(BIO_CLI_TOOLS_ENABLE.first) == "true";
     mDaemonConfig.enablePrometheus = conf->GetStr(PROMETHEUS_ENABLE.first) == "true";
     mDaemonConfig.listenAddress = conf->GetStr(PROMETHEUS_LISTEN_ADDRESS.first);
@@ -410,10 +425,10 @@ BResult BioConfig::AutoConfigDaemonCache(const ConfigurationPtr &conf)
     mDaemonConfig.hasDiskCache = !diskMask.empty();
     mDaemonConfig.bdmIoEngine = conf->GetStr(BDM_IO_ENGINE.first);
 
-    /* SSU 模式与静态磁盘配置互斥:同时开启时忽略静态磁盘路径 */
-    if (mDaemonConfig.enableSsu && mDaemonConfig.hasDiskCache) {
-        LOG_WARN("ubsio.ssu.enable=true conflicts with ubsio.disk.path; "
-                 "static disk configuration will be ignored, using SSU dynamic allocation.");
+    /* kvu 模式与静态磁盘配置互斥：任一 kvu 模式开启时忽略静态磁盘路径 */
+    if ((mDaemonConfig.enableKvuFile || mDaemonConfig.enableKvuKv) && mDaemonConfig.hasDiskCache) {
+        LOG_WARN("kvu mode is enabled and conflicts with bio.disk.path; "
+                 "static disk configuration will be ignored, using kvu mode.");
         mDaemonConfig.hasDiskCache = false;
         mDaemonConfig.diskList.clear();
     }
@@ -497,18 +512,46 @@ BResult BioConfig::AutoConfigClient(const ConfigurationPtr &conf)
 
 BResult BioConfig::AutoConfigUnderFs(const ConfigurationPtr &conf)
 {
-    mUnderFsConfig.underFsType = conf->GetStr(UNDERFS_FILE_SYSTEM_TYPE.first);
+    /* "auto" 为注册默认值，表示未显式配置，类型在下方推导 */
+    const std::string fsTypeRaw = conf->GetStr(UNDERFS_FILE_SYSTEM_TYPE.first);
     mUnderFsConfig.cephConfig.cfgPath = conf->GetStr(UNDERFS_CEPH_CFG_PATH.first);
+    mUnderFsConfig.cephConfig.cluster = conf->GetStr(UNDERFS_CEPH_CLUSTER.first);
+    mUnderFsConfig.cephConfig.user = conf->GetStr(UNDERFS_CEPH_USER.first);
+    mUnderFsConfig.hdfsConfig.nameNode = conf->GetStr(UNDERFS_HDFS_NAMENODE.first);
+    mUnderFsConfig.hdfsConfig.workingPath = conf->GetStr(UNDERFS_HDFS_WORKING_PATH.first);
+
+    mUnderFsConfig.kvuConfig.device = conf->GetStr(UNDERFS_KVU_DEVICE.first);
+    mUnderFsConfig.kvuConfig.libPath = conf->GetStr(UNDERFS_KVU_LIB_PATH.first);
+    mUnderFsConfig.kvuConfig.keyspace = conf->GetStr(UNDERFS_KVU_KEYSPACE.first);
+    mUnderFsConfig.kvuConfig.enable = conf->GetStr(BIO_KVU_KV_ENABLE.first) == "true";
+
+    if (fsTypeRaw == "auto") {
+        /* 未显式配置时：任一 kvu 开关开启即 kvu，否则为 ceph */
+        mUnderFsConfig.underFsType = (mDaemonConfig.enableKvuFile || mUnderFsConfig.kvuConfig.enable) ? "kvu" : "ceph";
+        LOG_INFO("bio.underfs.file_system_type not configured, auto select: " << mUnderFsConfig.underFsType << ".");
+    } else {
+        mUnderFsConfig.underFsType = fsTypeRaw;
+        /* KV 直连通道依赖 kvu 后端，显式配置其他后端时报错 */
+        if (mUnderFsConfig.kvuConfig.enable && mUnderFsConfig.underFsType != "kvu") {
+            LOG_ERROR("bio.kvu.kv.enable requires bio.underfs.file_system_type=kvu, current type: "
+                      << mUnderFsConfig.underFsType << ".");
+            return BIO_INVALID_PARAM;
+        }
+        /* 文件块语义模式与 file_system_type=none 矛盾 */
+        if (mDaemonConfig.enableKvuFile && mUnderFsConfig.underFsType == "none") {
+            LOG_ERROR("bio.kvu.file.enable conflicts with file_system_type=none.");
+            return BIO_INVALID_PARAM;
+        }
+        /* 显式配置 ceph/hdfs 时尊重显式值 */
+    }
+
+    /* ceph cfg.path 存在性校验，按推导后的类型判定 */
     if (mUnderFsConfig.underFsType == "ceph") {
         if (!FileUtil::CanonicalPath(mUnderFsConfig.cephConfig.cfgPath)) {
             LOG_ERROR("Ceph config path not exist, value:" << mUnderFsConfig.cephConfig.cfgPath);
             return BIO_ERR;
         }
     }
-    mUnderFsConfig.cephConfig.cluster = conf->GetStr(UNDERFS_CEPH_CLUSTER.first);
-    mUnderFsConfig.cephConfig.user = conf->GetStr(UNDERFS_CEPH_USER.first);
-    mUnderFsConfig.hdfsConfig.nameNode = conf->GetStr(UNDERFS_HDFS_NAMENODE.first);
-    mUnderFsConfig.hdfsConfig.workingPath = conf->GetStr(UNDERFS_HDFS_WORKING_PATH.first);
 
     std::vector<std::string> idWithPoolNames;
     StrUtil::Split(conf->GetStr(UNDERFS_CEPH_POOL.first), ",", idWithPoolNames);

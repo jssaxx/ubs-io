@@ -566,7 +566,7 @@ BResult BioServer::BioBdmInit()
 {
     auto &daemonConfig = mConfig->GetDaemonConfig();
 
-    if (!daemonConfig.hasDiskCache && !daemonConfig.enableSsu) {
+    if (!daemonConfig.hasDiskCache && !daemonConfig.enableKvuFile) {
         DiskAllocator diskAllocator;
         diskAllocator.alloc = [](uint32_t, uint64_t, uint64_t, uint64_t, uint64_t *) {
             return BIO_ERR;
@@ -575,7 +575,12 @@ BResult BioServer::BioBdmInit()
             return;
         };
         FlowManager::RegisterDiskAllocator(diskAllocator);
-        LOG_INFO("Disk cache is disabled, skip BDM initialization.");
+        /* KV 语义模式无块设备，跳过 BDM 初始化 */
+        if (daemonConfig.enableKvuKv) {
+            LOG_INFO("KV direct mode is enabled, skip BDM initialization.");
+        } else {
+            LOG_INFO("Disk cache is disabled, skip BDM initialization.");
+        }
         return BIO_OK;
     }
 
@@ -587,7 +592,7 @@ BResult BioServer::BioBdmInit()
     BdmSetDiskStartupInfo(mStandaloneMode ? 1U : 0U, mStandaloneMode ? mConfig->GetStandaloneDeviceId() : 0U);
     DiskDevices diskList = {};
 
-    if (daemonConfig.enableSsu) {
+    if (daemonConfig.enableKvuFile) {
         auto ssuRet = BioSsuInit(diskList);
         ChkTrue(ssuRet == BIO_OK, BIO_ERR, "Failed to init SSU.");
     } else {
@@ -610,7 +615,7 @@ BResult BioServer::BioBdmInit()
     if (UNLIKELY(ret != BDM_CODE_OK)) {
         LOG_ERROR("Failed to start BDM, result:" << ret << ".");
         // BdmStart 失败(如 open 盘文件失败)时,BDM 不会走到 BdmDiskDestroy
-        if (daemonConfig.enableSsu) {
+        if (daemonConfig.enableKvuFile) {
             BioSsuUnmountCb(diskList.list[0].path);
             BdmRegSsuUnmountCb(nullptr);
         }
@@ -619,7 +624,7 @@ BResult BioServer::BioBdmInit()
 
     /* SSU 磁盘分配成功,回填 daemonConfig 使上层 Cache 感知磁盘的存在。
        hasDiskCache 在配置解析阶段因无静态磁盘路径被置为 false,此处修正。 */
-    if (daemonConfig.enableSsu) {
+    if (daemonConfig.enableKvuFile) {
         std::vector<std::string> diskPaths;
         std::vector<int64_t> diskCaps;
         for (uint16_t i = 0; i < diskList.num; i++) {
@@ -685,7 +690,7 @@ BResult BioServer::BioDiskReset(uint16_t diskId)
 
 void BioServer::BioBdmExit()
 {
-    if (mConfig->GetDaemonConfig().enableSsu) {
+    if (mConfig->GetDaemonConfig().enableKvuFile) {
         BdmRegSsuUnmountCb(nullptr);
         DlSsuApi::UnloadSsuApiDl();
     }
@@ -1041,6 +1046,10 @@ void BioServer::BioCacheExit()
         gMetaEventCallbackApplicable = false;
     }
     Cache::Instance().Exit();
+    /* Cache::Exit() already tore down WCacheManager and stopped its executor
+     * services. Reset the guard, otherwise the next Start()/Initialize() reuses
+     * a stopped ExecutorService and the first put hits use-after-free. */
+    mCacheInited = false;
 }
 
 BResult BioServer::BioFlowInit()
@@ -1529,7 +1538,7 @@ int32_t GetSlice(GetSliceRequest *req, GetSliceResponse **rsp)
     }
     std::vector<FlowAddr> addrVec = sliceP->GetAddrs();
     if (addrVec.size() > SLICE_ADDR_MAX_SIZE) {
-        LOG_ERROR("Slice addr num " << addrVec.size() << " exceed 32.");
+        LOG_ERROR("Slice addr num " << addrVec.size() << " exceed " << SLICE_ADDR_MAX_SIZE << ".");
         return static_cast<int32_t>(BIO_INNER_ERR);
     }
 

@@ -71,6 +71,7 @@ BioExitFunc DlBioSdkApi::pBioExit = nullptr;
 BioInitFunc DlBioSdkApi::pBioInitialize = nullptr;
 BioSetStandaloneDeviceFunc DlBioSdkApi::pBioSetStandaloneDevice = nullptr;
 BioCreateCacheFunc DlBioSdkApi::pBioCreateCache = nullptr;
+BioDestroyCacheFunc DlBioSdkApi::pBioDestroyCache = nullptr;
 BioCalLocationFunc DlBioSdkApi::pBioCalcLocation = nullptr;
 BioGetFunc DlBioSdkApi::pBioGet = nullptr;
 BioPutFunc DlBioSdkApi::pBioPut = nullptr;
@@ -104,6 +105,7 @@ int32_t DlBioSdkApi::LoadLibrary()
     DL_LOAD_SYM(pBioPut, BioPutFunc, bioSdkHandle, "BioPut");
     DL_LOAD_SYM(pBioStat, BioStatFunc, bioSdkHandle, "BioStat");
     DL_LOAD_SYM(pBioCreateCache, BioCreateCacheFunc, bioSdkHandle, "BioCreateCache");
+    DL_LOAD_SYM(pBioDestroyCache, BioDestroyCacheFunc, bioSdkHandle, "BioDestroyCache");
     DL_LOAD_SYM(pBioCalcLocation, BioCalLocationFunc, bioSdkHandle, "BioCalcLocation");
     DL_LOAD_SYM(pBioBatchGet, BioBatchGetFunc, bioSdkHandle, "BioBatchGet");
     DL_LOAD_SYM(pBioBatchExist, BioBatchExistFunc, bioSdkHandle, "BioBatchExist");
@@ -131,6 +133,7 @@ void DlBioSdkApi::CleanupLibrary()
     pBioPut = nullptr;
     pBioStat = nullptr;
     pBioCreateCache = nullptr;
+    pBioDestroyCache = nullptr;
     pBioCalcLocation = nullptr;
     pBioBatchGet = nullptr;
     pBioBatchExist = nullptr;

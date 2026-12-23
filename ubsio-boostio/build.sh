@@ -7,7 +7,7 @@
 
 set -e
 usage() {
-    echo "Usage: $0 [ -h | -help ] [ -t | -type <build_type> ] [--ut=UT] [--cli=Diagnose] [--tp=tracepoint] [--pms=prometheus] [--san=asan] [--build_kv <ON|OFF>] [--pkg [pkg_dir]] [--prepare_3rdparty]"
+    echo "Usage: $0 [ -h | -help ] [ -t | -type <build_type> ] [--ut=UT] [--cli=Diagnose] [--tp=tracepoint] [--pms=prometheus] [--san=asan] [--zk] [--kvu-sim] [--build_kv <ON|OFF>] [--pkg [pkg_dir]] [--prepare_3rdparty]"
     echo "build_type: [debug, release, clean]"
     echo "Examples:"
     echo " 1 ./build.sh -t release // 禁止添加tp功能, 对外发布包禁止添加cli功能"
@@ -112,6 +112,8 @@ BUILD_PKG=OFF
 PKG_LIB_DIR=""
 CUSTOM_PKG_LIB_DIR=OFF
 PREPARE_3RDPARTY=OFF
+ZK_FLAG=OFF
+KVU_SIM_FLAG=OFF
 BUILD_TYPE=debug
 arch=$(uname -m)
 if [ ! -d "${BUILD_DIR}" ]; then
@@ -184,6 +186,9 @@ while true; do
             [[ "$2" != "asan" && "$2" != "asan-ubsan" ]] && echo "Invalid sanitizer $2" && usage
             SANITIZER_FLAG=ON
             shift 2 ;;
+        --kvu-sim )
+            KVU_SIM_FLAG=ON
+            shift ;;
 		    -h | -help )
             usage
             exit 0
@@ -262,6 +267,12 @@ else
     CMAKE_FLAGS+="-DBOOSTIO_ENABLE_ASAN_UBSAN=OFF "
 fi
 
+if [[ "$KVU_SIM_FLAG" == 'ON' ]]; then
+    CMAKE_FLAGS+="-DOPEN_KVU_SIM=ON "
+else
+    CMAKE_FLAGS+="-DOPEN_KVU_SIM=OFF "
+fi
+
 CPU_PROCESSOR_NUM=$(($(grep processor /proc/cpuinfo | wc -l) -2)) # CI环境核数会波动, 个人使用时用这个变量
 CMAKE_CMD="cmake -DCMAKE_BUILD_TYPE=$BUILD_TYPE $CMAKE_FLAGS $PROJ_DIR"
 BUILD_CMD="make install -j 16" # CI环境核数会波动, 默认只用16
@@ -306,6 +317,13 @@ fi
 
 rm -rf boostio
 mv bio boostio
+# 发布包自包含：补齐 3rdparty 运行库，避免现场 ldd not found
+if [[ -d 3rdparty/liburing/lib ]]; then
+    \cp -a 3rdparty/liburing/lib/liburing.so* boostio/lib/. 2>/dev/null || true
+fi
+if [[ -d 3rdparty/libboundscheck/lib ]]; then
+    \cp -a 3rdparty/libboundscheck/lib/libboundscheck.so boostio/lib/. 2>/dev/null || true
+fi
 if [[ "$BUILD_KV" == "ON" ]]; then
     mkdir -p ${PROJ_DIR}/dist/boostio/kv
     mkdir -p ${PROJ_DIR}/dist/boostio/kv/lib
