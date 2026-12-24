@@ -17,8 +17,13 @@
 
 ## 🔄Latest News
 
-- [2026/06] UBS IO 完成 G2.5 特性合入，支持缓存读写和 SSD 可选化缓存
-- [2026/06] UBS IO 基于计算侧 SSD 构建 L3 级分布式 KV Cache 缓存，支持对接 Mooncake 开源生态，使能 HBM+DRAM+SSD 三级缓存架构需求
+- [2026/12] 支持 NVMe 缓存盘 SMART 健康状态与告警查询，支持上层 Session 元数据透传与持久化
+- [2026/11] 支持 NDS（NPU Direct Storage），数据绕过主机 DDR 由存储直达 NPU HBM（S2D），降低内存拷贝开销
+- [2026/11] 支持 LocalFS 本地文件系统后端，无需独占裸盘，提升集群部署易用性
+- [2026/09] 支持共享文件系统后端，可对接外置 POSIX 共享存储
+- [2026/08] 支持单机磁盘故障隔离、在线动态加盘及磁盘元数据扫描，支撑重启后缓存恢复
+- [2026/06] 完成 G2.5 特性合入，支持缓存读写和 SSD 可选化缓存
+- [2026/06] 基于计算侧 SSD 构建 L3 级分布式 KV Cache 缓存，支持对接 Mooncake 开源生态，使能 HBM+DRAM+SSD 三级缓存架构需求
 
 ## 🔜 Roadmap&发布策略
 
@@ -79,15 +84,18 @@ UBS IO 的性能收益来自 KV Cache 层级容量扩展和本地访问路径收
 
 ## 🚀快速入门
 
-- 统一构建（Linux）：`bash scripts/build.sh` 默认构建 BoostIO、KV、NDS；产物汇总到 `output/lib` 与 `output/bin`。例如：
+- **统一构建（Linux）**
+
+  `bash scripts/build.sh` 默认构建 BoostIO、KV 和 NDS 用户态库，产物汇总到 `output/lib` 与 `output/bin`。
 
   ```bash
   bash scripts/build.sh
   bash scripts/build.sh --components kv
   bash scripts/build.sh -t debug --components boostio,nds
+  bash scripts/build.sh --components nds
   ```
 
-  BoostIO 默认构建 CLI，CLI 库和程序分别汇总到 `output/lib` 和 `output/bin`。NDS 构建使用 openEuler 内核仓的 `openEuler-26.09` 分支，将静态链接 XDS 的 `libascend_nds.so` 及其版本文件汇总到 `output/lib`。使用 `--nds-bench ON` 可同时构建 NDS benchmark。[NDS 构建与运行](ubsio-nds/README.md)
+  BoostIO 默认构建 CLI。`--components nds` 构建 NDS 用户态库 `output/lib/libascend_nds.so`，可加 `--nds-bench ON` 同时构建读性能测试程序。NDS 内核模块通过 `ubsio-nds/kernel/build.sh` 独立构建，详见 [NDS 构建与运行](ubsio-nds/README.md)。
 - [安装使用](docs/ubsio-boostio/inference_three_level_pooling_deployment_guide.md#部署库包)
 - [配置文件](docs/ubsio-boostio/inference_three_level_pooling_deployment_guide.md#配置文件)
 - [样例执行](examples/ubsio-kv/README.md)

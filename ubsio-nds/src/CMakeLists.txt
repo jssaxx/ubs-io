@@ -1,7 +1,21 @@
-add_library(xds_runtime STATIC
-    "${XDS_RUNTIME_DIR}/nds_api.c"
-    "${XDS_RUNTIME_DIR}/p2p_common.c"
+# Let GNU Make expand the upstream source list without building libnds.so.
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${XDS_RUNTIME_DIR}/Makefile")
+execute_process(
+    COMMAND make -s --no-print-directory -f Makefile
+        "--eval=ubsio-nds-sources: ; @$(info $(NDS_SRCS))" ubsio-nds-sources
+    WORKING_DIRECTORY "${XDS_RUNTIME_DIR}"
+    RESULT_VARIABLE xds_make_result
+    OUTPUT_VARIABLE xds_sources
+    OUTPUT_STRIP_TRAILING_WHITESPACE
 )
+if (NOT xds_make_result STREQUAL "0" OR xds_sources STREQUAL "")
+    message(FATAL_ERROR "Failed to read NDS_SRCS from ${XDS_RUNTIME_DIR}/Makefile")
+endif()
+separate_arguments(xds_sources UNIX_COMMAND "${xds_sources}")
+list(TRANSFORM xds_sources PREPEND "${XDS_RUNTIME_DIR}/")
+
+add_library(xds_runtime STATIC ${xds_sources})
+target_link_libraries(xds_runtime PRIVATE ${CMAKE_DL_LIBS})
 set_target_properties(xds_runtime PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(xds_runtime PUBLIC "${XDS_RUNTIME_DIR}" PRIVATE "${XDS_UAPI_DIR}")
 target_compile_options(xds_runtime PRIVATE

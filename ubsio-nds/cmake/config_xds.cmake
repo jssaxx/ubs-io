@@ -9,17 +9,17 @@ if(NOT FETCHCONTENT_SOURCE_DIR_XDS)
 endif()
 
 set(xds_repository https://gitcode.com/openeuler/kernel.git)
-set(xds_branch openEuler-26.09)
+set(xds_commit 47fcb3e85f045db51d836625e1f88e79eca08a78)
 FetchContent_Declare(xds
     SOURCE_DIR "${FETCHCONTENT_BASE_DIR}/xds-openeuler-src"
-    DOWNLOAD_COMMAND "${GIT_EXECUTABLE}" clone --depth=1 --single-branch --filter=blob:none
-        --no-tags --no-checkout --branch "${xds_branch}" "${xds_repository}" <SOURCE_DIR>
+    DOWNLOAD_COMMAND "${GIT_EXECUTABLE}" init --quiet <SOURCE_DIR>
+        COMMAND "${GIT_EXECUTABLE}" -C <SOURCE_DIR> config remote.origin.url "${xds_repository}"
+        COMMAND "${GIT_EXECUTABLE}" -C <SOURCE_DIR> fetch --depth=1 --no-tags --filter=blob:none
+            origin "${xds_commit}"
         COMMAND "${GIT_EXECUTABLE}" -C <SOURCE_DIR> sparse-checkout set --no-cone
             /tools/lib/nds/file_p2p/ /tools/include/uapi/linux/nds_p2p.h
-        COMMAND "${GIT_EXECUTABLE}" -C <SOURCE_DIR> checkout "${xds_branch}"
-    UPDATE_COMMAND "${GIT_EXECUTABLE}" -C <SOURCE_DIR> fetch --depth=1 --no-tags --filter=blob:none
-        origin "refs/heads/${xds_branch}"
-        COMMAND "${GIT_EXECUTABLE}" -C <SOURCE_DIR> checkout --detach FETCH_HEAD
+        COMMAND "${GIT_EXECUTABLE}" -C <SOURCE_DIR> checkout --detach "${xds_commit}"
+    UPDATE_COMMAND ""
 )
 FetchContent_MakeAvailable(xds)
 

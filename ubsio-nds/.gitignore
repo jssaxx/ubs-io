@@ -1,2 +1,7 @@
 /Build/
 /dist/
+/kernel/work/
+/kernel/ko/
+/kernel/ko_test/
+/kernel/packages/
+/kernel/**/*.swp
