@@ -12,6 +12,7 @@ on:
       - br_UnifiedBus
       - develop_memStore
       - develop
+      - release/1.5
 
 defaults:
   run:
