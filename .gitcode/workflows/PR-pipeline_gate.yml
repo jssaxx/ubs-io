@@ -12,6 +12,7 @@ on:
       - br_UnifiedBus
       - develop_memStore
       - develop
+      - release/1.5
 
   pr_comment:
     types: [created]
@@ -22,6 +23,7 @@ on:
       - br_UnifiedBus
       - develop_memStore
       - develop
+      - release/1.5
 
   pull_request_comment:
     types: [created]
@@ -32,6 +34,7 @@ on:
       - br_UnifiedBus
       - develop_memStore
       - develop
+      - release/1.5
 
 env:
   PR_ID: ${{ atomgit.event.pull_request.number }}
