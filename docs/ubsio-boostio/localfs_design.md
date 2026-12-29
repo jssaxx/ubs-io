@@ -93,11 +93,11 @@ LocalFS 同样在文件中保留完整 key，通过 value 在前、元数据在�
 | --- | --- | --- |
 | 文件内容 | KVEntry 的 protobuf 编码，包含 key 与 value | 原始 value、补零、完整 key、11 字节固定尾部 |
 | 写入数据准备 | ConcatSlicesToString 合并 slices，再 to_pb 生成编码缓冲区 | 写入向量直接引用原始 value 的完整对齐块，末段余量、补零和元数据拼入栈上尾块 |
-| 正常读取 | BatchLoad 读取编码内容，from_pb 解析，memcpy 将 value 复制到目标 slice | 按索引确定 value 长度，pread 直接读入调用方缓冲区 |
-| Direct I/O 适配 | use_uring 开启时读文件使用 O_DIRECT；UringFile::read 通过 4096 字节对齐临时缓冲区读取后复制到字符串 | 请求缓冲区、实际读取长度和偏移均按 512 字节对齐时使用 O_DIRECT，文件偏移直接等于 value 内偏移 |
+| 正常读取 | BatchLoad 读取编码内容，from_pb 解析，memcpy 将 value 复制到目标 slice | 按索引确定 value 长度，使用 pread 或 preadv 将主体读入调用方缓冲区 |
+| Direct I/O 适配 | use_uring 开启时读文件使用 O_DIRECT；UringFile::read 通过 4096 字节对齐临时缓冲区读取后复制到字符串 | 按 512 字节对齐的请求直接读入调用方缓冲区。仅长度未对齐的大块 local 读取通过 preadv 隔离末尾扇区 |
 | 元数据恢复 | ScanMeta 读取完整编码文件并 from_pb 解析 | 每个文件读取尾部至多 267 字节，重建 key、value 长度和容量记账 |
 
-LocalFS 对齐读取直接使用调用方缓冲区，正常 Get 路径只访问目标 value 范围，省去完整对象的反序列化与 value 中间复制。
+LocalFS 对齐读取直接使用调用方缓冲区。Get 只返回目标 value 范围内的数据，无需反序列化或复制完整对象。
 偏移从 0 开始，使 key 长度不影响 value 的对齐；部分读取同样按 value 内偏移定位。
 对齐写入通过 `pwritev` 从原始 value 片段和栈上尾块聚集写入，value 复制量最多为末段的 511 字节余量。
 恢复读取量受 key 长度上限约束，不随 value 大小增长。
@@ -213,7 +213,7 @@ sequenceDiagram
     alt 已提交记录
         P->>P: 获取引用并 Promote
         P-->>L: 文件快照
-        L->>L: open + pread，完成后释放引用
+        L->>L: open + pread 或 preadv，完成后释放引用
         L-->>C: 读取结果
     else 未命中或尚未提交
         P-->>L: BIO_NOT_EXISTS
@@ -222,7 +222,7 @@ sequenceDiagram
 ```
 
 local 的 Get、Exist 和 Stat 在策略元数据锁内定位条目并获取引用，Lookup 命中后立即提升到 LRU 热端。
-引用覆盖文件定位后的 open、pread 或 stat，操作结束时原子释放。
+引用覆盖文件定位后的 open、pread、preadv 或 stat，操作结束时原子释放。
 LRU 热度在索引命中时更新；文件访问的返回码由相应接口报告。
 Get 要求读满请求长度，GetWithRealLen 输出实际读取长度，进入接口时将输出长度初始化为 0。
 local 将读取范围限制在 value_len 内，追加的 key 与尾部不返回给调用方。
@@ -231,8 +231,18 @@ GetWithRealLen 返回 BIO_OK 并输出剩余 value 长度。
 shared 按 key 定位 v1 文件，从文件长度扣除固定尾部，以得到的 value 长度为读取边界。
 
 LocalFS 用 `pwritev` 写入 512 字节对齐的向量。SharedFS 用 `pwritev` 写入 value 和尾部。两者均按实际写入量推进偏移，收到 `EINTR` 时重试。
-读取在缓冲区地址、实际读取长度和 value 内偏移均满足 512 字节对齐时使用 O_DIRECT，其他请求使用缓冲 I/O。
-local 和 shared 的实际文件偏移均等于 value 内偏移；local 按 value 边界截断后的实际长度参与对齐判断。
+local 和 shared 的实际文件偏移均等于 value 内偏移。local 按 value 边界截断后的实际长度参与对齐判断。
+缓冲区地址、实际读取长度和偏移均按 512 字节对齐时，使用 `O_DIRECT` 和 `pread` 直接读入调用方缓冲区。
+对于 local，若只有长度未对齐且实际读取长度至少为 4 KiB，使用 `O_DIRECT` 和一次 `preadv` 提交两段缓冲区。
+前一段为调用方缓冲区内的完整 512 字节扇区，后一段为独立的 512 字节尾块。
+仅将尾块中属于请求范围且实际读到的字节复制到调用方缓冲区，最多复制 511 字节。
+例如读取 6 MiB + 256 B 的 value 时，前 6 MiB 直接写入目标，末尾只复制 256 B。
+即便末扇区包含补零、key 或文件尾部，这些字节也不会返回。调用方无需为向上取整的长度分配空间。
+
+新增的向量读在文件系统不支持直接打开或直接向量读时回退到缓冲 I/O。
+短读只补读未完成部分，已打开的文件在同一描述符上切换为缓冲模式。实际 I/O 错误仍按原接口返回。
+其余未对齐请求继续使用缓冲 I/O。此优化不改变文件布局、公共接口或读线程配置。
+
 LocalFS 的底层文件系统须支持 512 字节对齐的直接写入。直接创建或写入最终失败时，返回 `BIO_UFS_IOERR` 并回滚本次写入。
 调用返回后，调用方可以复用缓冲区。
 
@@ -482,7 +492,7 @@ UfsTracerType 统一定义入口与核心操作，在实际耗时操作前后使
 | SharedFS 文件发布 | UFS_TRACE_PUT_RENAME 统计 `rename` |
 | 索引定位与候选选择 | UFS_TRACE_LOOKUP、UFS_TRACE_EVICT_SELECT |
 | key 哈希 | UFS_TRACE_HASH_KEY 仅统计 SHA256 调用 |
-| 数据读取 | UFS_TRACE_GET_READ 统计 ReadValue 调用 ReadAvailable 的耗时及返回码 |
+| 数据读取 | UFS_TRACE_GET_READ 统计 ReadValue 调用 ReadAvailable 或 ReadWithTail 的耗时及返回码，包含短读补读和回退 |
 | 删除与淘汰 | UFS_TRACE_UNLINK 统计 unlink。UFS_TRACE_EVICT_FILE 仅统计 DeleteEvictionCandidate 调用 |
 | 恢复 | UFS_TRACE_RECOVER 统计恢复扫描和索引重建的总耗时 |
 

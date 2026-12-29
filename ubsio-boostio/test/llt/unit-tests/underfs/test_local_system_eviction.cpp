@@ -885,8 +885,11 @@ TEST_F(TestLocalEviction, in_flight_read_reference_skips_eviction_until_io_compl
     ReadGate gate;
     readGate = &gate;
     MOCKER(pread).stubs().will(invoke(BlockingRead));
-    std::vector<char> value(4097);
-    auto reading = std::async(std::launch::async, [&]() { return system.Get("busy", value.data(), value.size(), 0); });
+    // Force the pread path observed by the gate, independent of allocator alignment.
+    constexpr size_t length = 4097;
+    __attribute__((aligned(LOCAL_FILE_IO_ALIGNMENT))) char storage[length + 1]{};
+    char *value = storage + 1;
+    auto reading = std::async(std::launch::async, [&]() { return system.Get("busy", value, length, 0); });
     bool entered = false;
     {
         std::unique_lock<std::mutex> lock(gate.mutex);
@@ -906,7 +909,7 @@ TEST_F(TestLocalEviction, in_flight_read_reference_skips_eviction_until_io_compl
     }
     gate.wakeup.notify_all();
     EXPECT_EQ(reading.get(), BIO_OK);
-    EXPECT_EQ(value, std::vector<char>(4097, 'a'));
+    EXPECT_EQ(std::string(value, length), std::string(length, 'a'));
     ASSERT_EQ(system.CheckAndEvict(), BIO_OK);
     EXPECT_EQ(system.Exist("busy"), BIO_NOT_EXISTS);
     EXPECT_EQ(Usage().usedBytes, 0U);

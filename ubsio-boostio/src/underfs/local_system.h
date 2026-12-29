@@ -126,9 +126,12 @@ private:
 
     BResult EnsureDirectory(const std::string &path) const noexcept;
 
+    BResult ReadWithTail(int32_t fd, char *value, size_t len, uint64_t off, size_t &realLen) const noexcept;
+
 protected:
     static bool IsDirectIoAligned(const char *value, size_t len, uint64_t off) noexcept;
 
+    // realLen counts bytes already in value. Pass zero for a new read or the completed prefix to resume.
     BResult ReadAvailable(int32_t fd, char *value, size_t len, uint64_t off, size_t &realLen,
                           bool useDirectIo) const noexcept;
 
