@@ -28,19 +28,6 @@ KvOperation *KvOperation::gInstance = nullptr;
 std::mutex KvOperation::gLock;
 constexpr uint32_t BATCH_LIMIT = 1000;
 
-namespace {
-/* KV semantic mode key spec: device key is at least 4 bytes, user key is at most
- * 255 bytes. Reject at the KV entry so a bad key fails at put/get time instead of
- * failing later during eviction. */
-constexpr size_t KV_USER_KEY_MIN_LEN = 4;
-constexpr size_t KV_USER_KEY_MAX_LEN = 255;
-
-bool KvKeyValid(const std::string &key)
-{
-    return key.size() >= KV_USER_KEY_MIN_LEN && key.size() <= KV_USER_KEY_MAX_LEN;
-}
-} // namespace
-
 int32_t KvOperation::Initialize(const std::string &path)
 {
     std::lock_guard<std::mutex> guard(mMutex);
@@ -65,10 +52,6 @@ void KvOperation::UnInitialize(void)
 
 int32_t KvOperation::KvPutData(const std::string &key, void *value, size_t len)
 {
-    if (!KvKeyValid(key)) {
-        LOG_ERROR("Invalid kv key length:" << key.size() << ", expect 4..255.");
-        return UBSIO_KVC_INVALID_PARAM;
-    }
     ObjLocation location;
     CResult status =
         DlBioSdkApi::CalcLocation(tenantId, static_cast<uint64_t>(std::hash<std::string>{}(key)), &location);
@@ -81,10 +64,6 @@ int32_t KvOperation::KvPutData(const std::string &key, void *value, size_t len)
 
 int32_t KvOperation::KvGetData(const std::string &key, void *value, size_t len)
 {
-    if (!KvKeyValid(key)) {
-        LOG_ERROR("Invalid kv key length:" << key.size() << ", expect 4..255.");
-        return UBSIO_KVC_INVALID_PARAM;
-    }
     ObjLocation location;
     CResult status =
         DlBioSdkApi::CalcLocation(tenantId, static_cast<uint64_t>(std::hash<std::string>{}(key)), &location);
@@ -111,10 +90,6 @@ int32_t KvOperation::KvGetData(const std::string &key, void *value, size_t len)
 
 int32_t KvOperation::KvDeleteKey(const std::string &key)
 {
-    if (!KvKeyValid(key)) {
-        LOG_ERROR("Invalid kv key length:" << key.size() << ", expect 4..255.");
-        return UBSIO_KVC_INVALID_PARAM;
-    }
     ObjLocation location;
     CResult status =
         DlBioSdkApi::CalcLocation(tenantId, static_cast<uint64_t>(std::hash<std::string>{}(key)), &location);
@@ -127,10 +102,6 @@ int32_t KvOperation::KvDeleteKey(const std::string &key)
 
 bool KvOperation::KvExistKey(const std::string &key)
 {
-    if (!KvKeyValid(key)) {
-        LOG_ERROR("Invalid kv key length:" << key.size() << ", expect 4..255.");
-        return false;
-    }
     ObjLocation location;
     CResult status =
         DlBioSdkApi::CalcLocation(tenantId, static_cast<uint64_t>(std::hash<std::string>{}(key)), &location);
@@ -149,10 +120,6 @@ bool KvOperation::KvExistKey(const std::string &key)
 
 int32_t KvOperation::KvGetLengthKey(const std::string &key, uint32_t &length)
 {
-    if (!KvKeyValid(key)) {
-        LOG_ERROR("Invalid kv key length:" << key.size() << ", expect 4..255.");
-        return UBSIO_KVC_INVALID_PARAM;
-    }
     ObjLocation location;
     CResult status =
         DlBioSdkApi::CalcLocation(tenantId, static_cast<uint64_t>(std::hash<std::string>{}(key)), &location);
@@ -196,11 +163,6 @@ int32_t KvOperation::BatchKvGetData(const std::vector<std::string> &key, void **
     std::vector<uint32_t> good;
     good.reserve(keysCount);
     for (size_t i = 0; i < keysCount; ++i) {
-        if (!KvKeyValid(key[i])) {
-            LOG_ERROR("Invalid kv key length:" << key[i].size() << ", expect 4..255, index:" << i << ".");
-            results[i] = UBSIO_KVC_INVALID_PARAM;
-            continue;
-        }
         ObjStat stat;
         stat.size = 0;
         auto st = DlBioSdkApi::Stat(tenantId, keys[i], locationVec[i], &stat);
@@ -247,12 +209,6 @@ int32_t KvOperation::BatchKvGetData(const std::vector<std::string> &key, void **
 int32_t KvOperation::BatchKvExistKey(const std::vector<std::string> &key, bool *results)
 {
     uint32_t keysCount = key.size();
-    for (size_t i = 0; i < keysCount; ++i) {
-        if (!KvKeyValid(key[i])) {
-            LOG_ERROR("Invalid kv key length:" << key[i].size() << ", expect 4..255, index:" << i << ".");
-            return UBSIO_KVC_INVALID_PARAM;
-        }
-    }
     std::vector<ObjLocation> locationVec(keysCount);
     std::vector<const char *> keys(keysCount);
     for (size_t i = 0; i < keysCount; i++) {

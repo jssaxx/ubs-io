@@ -299,7 +299,8 @@ std::vector<bool> PyKvcKvBatchExist(const std::vector<std::string> &keys)
         LOG_ERROR("keys length exceeds limit");
         return result;
     }
-    auto results = new (std::nothrow) bool[keys.size()];
+    /* Result array must be value-initialized: on whole-batch failure the lower layer writes nothing. */
+    auto results = new (std::nothrow) bool[keys.size()]();
     if (results == nullptr) {
         LOG_ERROR("new bool array failed");
         return result;
@@ -311,7 +312,9 @@ std::vector<bool> PyKvcKvBatchExist(const std::vector<std::string> &keys)
         ret = KvcBatchExistKey(keys, results, 0);
     }
     if (ret != 0) {
+        /* Whole batch failed (e.g. an invalid key in the batch): results were not written, return all false. */
         LOG_ERROR("KvcBatchExistKey failed");
+        return result;
     }
     for (auto i = 0; i < keys.size(); i++) {
         result[i] = results[i];
